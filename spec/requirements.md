@@ -7415,3 +7415,10 @@ Task638最終驗收延續：必要非market sourceVector須COMPLETE，market PAR
 **User Story：** 作為SRPP日報使用者，我需要每輪日報在渲染前確認D-232全部階段包都已讀取並記錄，避免像2026-11-23 Claude午報只讀主體包就產出草稿；來源閘門與資產端發布身分必須一致。
 
 **驗收條件：** SRPP新增本機階段包渲染閘，日報渲染與preflight命令列自2026-11-30交易日起依rule_packs.json全部stage包核對同目錄timing.json.packs_read，缺包、timing缺或壞、交易日格式錯皆具名失敗並停在渲染前；兩軌同標準，只核自述紀錄，絕不是已閱讀證明，不涵蓋觸發型條件包，不改日曆、金融硬閘或交易授權。資產端只同步凍結manifest與必要bundle metadata，model／Swagger／formula／calculator bytes及金融golden expected保持，兩repo落地後才insert-only registry及乾淨main重建必要服務；原11-23草稿不改寫、不補報或寄信。
+
+
+### Task 642：D-237規則包條件包預設主工作自讀的規則包配套發布（延伸 Requirements 187／193）
+
+**User Story：** 作為SRPP日報使用者，我需要兩軌對六個可委派條件包採同一委派時機：預設由主工作自讀，只有明確條件成立才交給代理，避免各輪自行判斷造成做法不一致與額度浪費；來源規則與資產端發布身分必須一致。
+
+**驗收條件：** SRPP新增D-237：六個可委派條件包預設主工作自讀；同輪已觸發至少2個可委派條件包、該包凍結candidates.json至少5檔不重複標的、代理實際啟動時間減本輪原始started_at嚴格小於25分鐘三項同時成立才可委派，委派時packs_read記delegation_basis；D-233其餘界線、D-176、第35分鐘截止與3個並行槽不變，不改投資數值、門檻、資格、時限或交易授權。資產端只同步凍結manifest與必要bundle metadata，model／Swagger／formula／calculator bytes及金融golden expected保持，兩repo落地後才insert-only registry及乾淨main重建必要服務。

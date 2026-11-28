@@ -14427,3 +14427,10 @@ Task638 CORE_RETENTION另以同owner單一portfolio budget重演原日期floor�
 源端閘門只在本機日報渲染與preflight命令列執行：讀rule_packs.json的stage包清單，核對事實檔所在目錄timing.json.packs_read的自述紀錄（游標字串或手寫物件），2026-11-30起缺包fail closed並回補讀方式，2026-11-30前不擋。閘門不讀API、不做金融計算、不證明已讀、不涵蓋條件包，也不產交易授權。
 
 資產端不執行閘門、不新增producer/DB/API/排程，只等待唯一SRPP來源凍結後同步精確manifest，以既有generator產SQL與golden metadata。model／Swagger／正式policy projection／formula／calculator原bytes與各case金融輸出不變；本輪重新跑authority、必要golden、registry generator與backend測試，獨立spec/arch審查。兩repo feature/no-ff/push與remote readback後才merged SQL insert-only登錄、main正式設定business-services重建/recreate、JAR全文與環境/無關容器保留驗證；host 9090維護檢查與正式日報採用分開。
+
+
+### Task 642：D-237條件包委派時機與metadata authority發布
+
+源端只改規則文字與RULE_PACK_INDEX的agent_contract.delegation_policy：可委派條件包預設由主工作讀，三項可判定條件（觸發包數、凍結候選數、代理啟動分鐘）同時成立才委派，並在packs_read記判定依據。沒有新程式閘門、不讀API、不做金融計算，也不產交易授權。
+
+資產端不執行委派判定、不新增producer/DB/API/排程，只等待唯一SRPP來源凍結後同步精確manifest，以既有generator產SQL與golden metadata。model／Swagger／正式policy projection／formula／calculator原bytes與各case金融輸出不變；本輪重新跑authority、必要golden、registry generator與backend測試，獨立spec/arch審查。兩repo feature/no-ff/push與remote readback後才merged SQL insert-only登錄、main正式設定business-services重建/recreate、JAR全文與環境/無關容器保留驗證；host 9090維護檢查與正式日報採用分開。
