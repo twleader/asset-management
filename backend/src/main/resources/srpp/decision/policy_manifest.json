@@ -8,7 +8,7 @@
     "README.md": "b183bee749eb3ee4465ac9d842a804d66d3ee7523ceb51f76ee90cd07bbd89f6",
     "assumptions/bond_forward_yields.json": "1cb1e2ae47f25c247bd796801c3390b5cdd5b0927593b7962c3411db62fa7ccd",
     "assumptions/core_sell_watch_legacy_policies.json": "9806bd6d5a84f3ecf07ebba6f84be6eb098e939382ff0ec756b495e15eea9da9",
-    "assumptions/daily_runtime_contract.json": "c73450ddce7f0d9b61906a5e9703c4700c70054d0370e684813a8037cc4f4def",
+    "assumptions/daily_runtime_contract.json": "f92cb49ff6c80012e7196364150777c5eb817c4b6981987917dc8b3936d28d2d",
     "assumptions/financial.md": "c98c014847ea93647e6648390aa33a0e3a821005919ca7e8dc77931c18c2d608",
     "assumptions/market.md": "48942a68a9c1a1b3b50aa02fe22632bada67e63757c06127fdc08da73bb2836b",
     "assumptions/model_inputs.json": "2d9e2984580c8556ee67417c6f881c186cff17f2f4f11e479d0abcc35a87c845",
@@ -30,7 +30,7 @@
     "docs/CORE_TACTICAL_POLICY.md": "6c49efd5a74f46570b7666dbb5a2d945bc53f28df964d7460d0fbe8d65d9f0af",
     "docs/CURRENT_PLAN.md": "dbc3959a80afc8ab694114690e088ce044447b19357ea284fcbb869360791a79",
     "docs/D107_LAYERED_SWAGGER_PROPOSAL.md": "a53252d72d02719a7e651c11f2e97d0a7cc45f50ff47deacb8db98e38a8c2ccf",
-    "docs/DAILY_TRADING_AUTOMATION.md": "2eca7dd67494e1a6102076fd20f8baa957f15ae2834e2aeb31f82bbec78e13e4",
+    "docs/DAILY_TRADING_AUTOMATION.md": "48aa449a0b5e1ba6b30749a6650b049cd5565a001edd4e09b57cc1e39f6b9ccb",
     "docs/DATA_FETCH_RULES.md": "31814d8d0ffa77617bb8c405d950e64f36109cf20649dc2a65d2beba1d452aa0",
     "docs/DECISION_LOG.md": "32e705b264cb551e9ae820bb87239c93c252db2bf3164e77e74770a5d099c49d",
     "docs/EMAIL_CORE_TEMPLATE_SAMPLE.html": "94ba972851a025e4be88d21002c884a7705d643c2fb08dba7499706600322e09",
@@ -45,7 +45,7 @@
     "docs/POLITICAL_DECISION_INFLUENCE.md": "6f02c91aa2e595457014a6125194c3018fa4474a52da3d7864fd8cbd5e44b40a",
     "docs/PRE_RETIREMENT_PAYROLL_STANDARD.md": "f0496b340392e3f564895e12036bcdfdf4910c210613b095ac3831e6dea29a14",
     "docs/PROJECT_SPEC.md": "2a1051cc7b37b9e850db07a4fb95e5d53ac45f8ef4dceb5f4e52b0ce383f1e18",
-    "docs/PUBLIC_DECISION_SUMMARIES.md": "049d34b47c4c15eb0eefb6a32d023ab81f59eae7ebf648055c923aa3686f2364",
+    "docs/PUBLIC_DECISION_SUMMARIES.md": "69250d2f55b5094d87c7751f98939cc656648caab4971b5cb3ca28eb6245ef85",
     "docs/REPORT_OPTIONAL_EVIDENCE_D225.md": "b9f1f8150e89495ff6a253a9164f4ba870de16ba925abb485e8e6d15fae326c8",
     "docs/RESERVE_ALLOCATION_D222.md": "cf8d563c6894fc697c9aae3dc41013010acdec754cdaa7f835c5412c895e57c3",
     "docs/SCHEDULED_WATCHDOG_AGENT.md": "ade0176c7aee714532385ce19dbd0c17c206bd7bcebac0fe1574966ee59d8a80",
@@ -68,7 +68,7 @@
     "docs/schedule_entries/retired/claude-srpp-12-10.SKILL.md": "e818c758ab0c1eb067971f18819f8af6c76f30895a5cbf3c85d93056062201ff",
     "docs/schedule_entries/srpp-0905-claude.SKILL.md": "cb9d1cec8b7fd3bad0ad17cdac685ac8afbef7af6186b360f62885ab912b0bba",
     "docs/schedule_entries/srpp-1150-claude.SKILL.md": "c335304f9b1434daf9a8574859fee4187339591d58a828fa3d5cd7196711c810",
-    "docs/schedule_entries/srpp-daily.ENTRY.md": "eb5577a07e27890ef56d563338f079a5ba14096e7448d5fde2f9d61f29d5ba11",
+    "docs/schedule_entries/srpp-daily.ENTRY.md": "b1e7992e7be6328c20c46c123294da5aa49d86cb3ce489c95acfd77215baf20c",
     "docs/schedule_entries/srpp-us-watchdog.ENTRY.md": "41f35cd4bc2c22b5f6a5b276882eea413703ce0633f7a9c0bca01139b504f124",
     "docs/schedule_entries/srpp-watchdog.ENTRY.md": "908db57ba8a9e85dda7c932e43a0f2f9f25271093e9cf2295a6216ea9ce1ccd1",
     "docs/schedule_entries/us-22-00.EVIDENCE.md": "007073efb68cc29b0aa34578117646a36f4abeb9a93aef43c94141309798dfa6",
@@ -275,5 +275,5 @@
     "scripts/voo_bridge_proxy.py": "3a7bd68cc8202bbf039641afa13dac5a4b228cf04e7c63159cf1ffa9b2ddf590",
     "scripts/zero_target_high_zone_exit.py": "df834bdf5abcf2096877c0f91c6509f6bac3636aa52fe00873fcef90587f19bb"
   },
-  "POLICY_BUNDLE_SHA256": "bf5db33ff6f152786b8c2cac48ff2fe999755666f1be4e3ad6a38ee74b17ca46"
+  "POLICY_BUNDLE_SHA256": "feb00f111b8278261140519a33d8e5da3a5e26bdee481192c85c85c31548920a"
 }
