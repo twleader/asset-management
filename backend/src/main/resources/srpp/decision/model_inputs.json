@@ -646,7 +646,7 @@
         "dca_uses_total_deposits_by_debit_currency": true,
         "dca_other_bank_usd_merged": true,
         "twd_post_purchase_term_deposit_floor_twd": 800000,
-        "twd_post_purchase_total_deposit_floor_twd": 1550000,
+        "twd_post_purchase_total_deposit_floor_twd": 3050000,
         "twd_living_reserve_ceiling_twd": 2250000,
         "twd_living_reserve_floor_twd": 750000,
         "bull_refills_living_reserve_to_twd": 2250000,
@@ -1137,7 +1137,7 @@
     "stock_purchase_funding_policy_d150": {
       "decision": "D-236",
       "twd_term_deposit_floor_twd": 800000,
-      "twd_total_deposit_floor_twd": 1550000,
+      "twd_total_deposit_floor_twd": 3050000,
       "twd_living_reserve_ceiling_twd": 2250000,
       "twd_living_reserve_floor_twd": 750000,
       "bear_max_living_reserve_deployment_twd": 750000,
@@ -2738,7 +2738,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "00881",
@@ -2746,7 +2746,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "0056",
@@ -2754,7 +2754,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "00878",
@@ -2762,7 +2762,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "00713",
@@ -2770,7 +2770,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "00919",
@@ -2778,7 +2778,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "009826",
@@ -2786,7 +2786,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "006208",
@@ -2794,7 +2794,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "009804",
@@ -2802,7 +2802,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "00850",
@@ -2810,7 +2810,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "00882",
@@ -2818,7 +2818,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "00865B",
@@ -2826,7 +2826,7 @@
           "instrument_kind": "BOND_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "00719B",
@@ -2834,7 +2834,7 @@
           "instrument_kind": "BOND_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "00697B",
@@ -2842,7 +2842,7 @@
           "instrument_kind": "BOND_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "00679B",
@@ -2850,7 +2850,7 @@
           "instrument_kind": "BOND_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "00751B",
@@ -2858,7 +2858,7 @@
           "instrument_kind": "BOND_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "VOO",
@@ -2866,7 +2866,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "USD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "VT",
@@ -2874,7 +2874,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "USD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "SGOV",
@@ -2882,7 +2882,7 @@
           "instrument_kind": "BOND_ETF",
           "quote_currency": "USD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "f07f2aa9b79e30fa32e4281afa8ec19e66b95f1733d6e07af79a7255161dc780"
+          "source_sha256": "bb61e23be20c91dc240c4dbd75a4378034afb020c0f0194a2f0f2102586016f1"
         },
         {
           "stock_code": "GOOG",
@@ -2979,6 +2979,26 @@
       "same_wave_retest_once": true,
       "freeze_on_anchor_break": true,
       "new_wave_requires_closed_prior_evidence": true
+    },
+    "self_managed_funding_d238": {
+      "decision": "D-238",
+      "enabled": true,
+      "accepted_date": "2026-12-01",
+      "twd_total_deposit_floor_twd_2026_real": 3050000,
+      "floor_composition": "800000 emergency term deposit + 3 x 750000 living reserve; TWD term plus demand deposits across all own banks; inflation-indexed by the existing D-150 daily basis; qualified bear deployment of up to 1500000 living reserve lowers it to 1550000",
+      "d218_approved_wave_required": false,
+      "d218_stage_budget_required": false,
+      "d218_stabilization_basis": "D198_TWENTY_COMPLETED_SESSION_OBSERVATION",
+      "topup_execution_account": {"broker": "國泰證券", "subaccount": "HIGH_DIVIDEND_TOPUP"},
+      "topup_stop_rule": "CURRENT_WEIGHT_AT_OR_ABOVE_TARGET",
+      "topup_regime_blocks_only_when_verified": ["DEFENSIVE", "REBALANCE_BEAR_WINDOW"],
+      "pending_orders_self_managed": true,
+      "scheduled_dca_self_managed": true,
+      "self_managed_reminder": "如有未成交掛單或當月未扣款定期定額，請自行扣除",
+      "subaccount_00865B_basis": "ASSET_SNAPSHOT_BROKER_HOLDINGS",
+      "subaccount_00865B_broker_roles": {"國泰證券": "EMERGENCY", "富邦證券": "STRATEGIC"},
+      "missing_broker_row_is_not_zero": true,
+      "local_api_blocked_override": false
     },
     "voo_bridge_d220": {
       "decision": "D-220",

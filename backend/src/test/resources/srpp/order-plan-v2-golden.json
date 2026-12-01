@@ -152,12 +152,12 @@
           "demand": 4000000,
           "term": 1000000
         },
-        "headroom": "3446407.723595515625",
-        "headroomAfter": "3407111.803595515625",
+        "headroom": "1942931.327075046875",
+        "headroomAfter": "1903635.407075046875",
         "pass": "PASS",
         "postTotal": "4960704.08",
         "termFloor": "801854.0781442500000000",
-        "totalFloor": "1553592.2764044843750000"
+        "totalFloor": "3057068.6729249531250000"
       }
     },
     {
@@ -169,7 +169,7 @@
       "id": 12,
       "name": "second_buy_reduced",
       "reference": {
-        "commitment": "3416934.78",
+        "commitment": "1913458.38",
         "costOneLot": "9823.98",
         "costTwoLots": "19647.96",
         "fullStatus": "BLOCKED",
@@ -323,7 +323,7 @@
   "srppSources": {
     "execution_policy.py": "16fb30de344493be599d89541f0f76ee985bcd64996dada819bf0f701aad4a2d",
     "risk_evidence_evaluator.py": "bb8f3e765480706e575814a5f8c30a9d0d4074a97ebdc3e2a15bb37fecaa9d5e",
-    "trade_blocker_policy.py": "2d8b1ebde0fb95340f0bd937985a702e8c8b95836e1c8b5d3f221311e27b53b4"
+    "trade_blocker_policy.py": "ac57d9bf63f2e6acb4331528a3b3c147f35a1509211b2e2c379808283cc49f1b"
   },
   "tradingDate": "2026-10-08"
 }

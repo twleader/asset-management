@@ -79,7 +79,8 @@ public class DecisionInputCaptureAdapter implements DecisionInputCapturePort {
         // D-130 only pauses on a confirmed reserved bear window; absent state is disclosed, never invented.
         Evidence bear=new Evidence("UNAVAILABLE","RESERVED_BEAR_WINDOW_SOURCE_UNAVAILABLE");
         source(sources,vector,"bear-window",json(bear),"not-published",asOf,"NONE","UNAVAILABLE");
-        Evidence subaccounts=new Evidence("UNAVAILABLE","SUBACCOUNT_UNVERIFIED");source(sources,vector,"subaccounts",json(subaccounts),"missing-account-and-pending-source",asOf,"NONE","UNAVAILABLE");
+        D238Subaccounts.Result accountResult=D238Subaccounts.resolve(assetSource,D238Subaccounts.model(authority.modelBytes()));
+        Evidence subaccounts=accountResult.evidence();source(sources,vector,"subaccounts",accountResult.source(),subaccounts.verified()?SrppJcs.hash(accountResult.source()):"missing-account-and-pending-source",asOf,subaccounts.verified()?"COMPLETE":"NONE",subaccounts.verified()?"VERIFIED":"UNAVAILABLE");
         Map<String,BigDecimal> values=new TreeMap<>();BigDecimal bond=BigDecimal.ZERO;Map<Long,AssetSnapshotDto.StockResponse> holding=new HashMap<>();a.snapshot().stocks().forEach(s->holding.put(s.id(),s));
         boolean valuation=true;
         for(StockPriceService.LiveStockItem live:a.liveAssets().stocks()){
@@ -121,13 +122,13 @@ public class DecisionInputCaptureAdapter implements DecisionInputCapturePort {
             source(sources,vector,"radar:"+c,json(detail),detail==null?"missing":Objects.toString(detail.generatedAt(),"missing-time"),asOf,exact?"COMPLETE":"NONE",exact?"VERIFIED":"UNAVAILABLE");
             source(sources,vector,"daily:"+c,json(hs.get(c)),"daily-through-"+date.minusDays(1),asOf,closes.size()==p.lookback()?"COMPLETE":"PARTIAL",closes.size()==p.lookback()&&closes.stream().allMatch(v->v.trusted()&&v.price()!=null&&v.price().signum()>0)?"VERIFIED":"UNAVAILABLE");
             source(sources,vector,"dividends:"+c,json(ds.get(c)),"events-through-"+date,asOf,distributionVerified?"COMPLETE":"NONE",distributionVerified?"VERIFIED":"UNAVAILABLE");
-            source(sources,vector,"pending:"+c,json(pending),"not-published",asOf,"NONE","UNAVAILABLE");
+            source(sources,vector,"pending:"+c,json(new Evidence("UNAVAILABLE","00865B".equals(c)?"SUBACCOUNT_UNVERIFIED":"PENDING_ORDERS_UNAVAILABLE")),"not-published",asOf,"NONE","UNAVAILABLE");
             source(sources,vector,"tradability:"+c,json(tradability),"not-published",asOf,"NONE","UNAVAILABLE");
             ObjectNode minute=JsonNodeFactory.instance.objectNode();minute.set("capture",json(capture));minute.set("confirmation",json(confirmation));
             source(sources,vector,"minute:"+c,minute,capture==null?"missing":Objects.toString(capture.capturedAt(),"missing-time"),asOf,capture==null?"NONE":"COMPLETE",capture==null?"UNAVAILABLE":capture.status());
         }
         boolean fxValid=fxQualified(rate,date,asOf);
-        Input facts=new Input(date,request.slot(),asOf,sessions,a.liveAssets().liveTotalAssets(),total,term,bond,rate==null?null:rate.sellRate(),new Evidence(fxValid?"PASS":"UNAVAILABLE",fxValid?"CANONICAL_USD_TWD_CURRENT":"USD_TWD_SOURCE_UNAVAILABLE"),bear,Map.copyOf(symbols),budget,subaccounts,null);
+        Input facts=new Input(date,request.slot(),asOf,sessions,a.liveAssets().liveTotalAssets(),total,term,bond,rate==null?null:rate.sellRate(),new Evidence(fxValid?"PASS":"UNAVAILABLE",fxValid?"CANONICAL_USD_TWD_CURRENT":"USD_TWD_SOURCE_UNAVAILABLE"),bear,Map.copyOf(symbols),budget,subaccounts,accountResult.emergencyValue());
         input.set("facts",json(facts));return new Frozen(facts,input,vector,a.snapshot().id(),a.generatedAt().toString());
     }
     private List<LocalDate> previousSessions(LocalDate date,int n){List<LocalDate> dates=new ArrayList<>();for(int i=1;i<=100&&dates.size()<n;i++){LocalDate d=date.minusDays(i);Optional<Boolean>known=market.isTwTradingDayCachedOnly(d);if(known.isEmpty())return List.of();if(known.get())dates.add(d);}Collections.reverse(dates);return List.copyOf(dates);}

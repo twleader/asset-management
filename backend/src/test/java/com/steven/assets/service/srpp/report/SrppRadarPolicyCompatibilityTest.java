@@ -77,14 +77,18 @@ class SrppRadarPolicyCompatibilityTest {
     }
     private static ObjectNode topup(String version, JsonNode verification) throws Exception {
         var fixture = SrppReportStateTopupCalculatorTest.fullFixture();
-        ObjectNode sources = (ObjectNode) fixture.frozen().input().path("sources");
+        ObjectNode input = fixture.frozen().input(), vector = fixture.frozen().sourceVector();
+        ObjectNode sources = (ObjectNode) input.path("sources");
         for (var entry : sources.properties()) {
             if (entry.getKey().startsWith("market:台股:") && entry.getValue().path("radar").isObject()) {
                 radarPolicy((ObjectNode) entry.getValue().path("radar"), version, verification);
+                ((ObjectNode)vector.path(entry.getKey())).put("sha256",com.steven.assets.srpp.SrppJcs.hash(entry.getValue()));
             }
         }
-        return (ObjectNode) SrppReportModuleCalculator.calculateShared(fixture.frozen(), fixture.policy(),
-                SrppReportModuleCalculatorTest.model(), fixture.registered(), sources).get(6);
+        var frozen = new com.steven.assets.service.srpp.decision.DecisionInputCapturePort.Frozen(
+                fixture.frozen().facts(),input,vector,fixture.frozen().assetSnapshotId(),fixture.frozen().assetGeneratedAt());
+        return (ObjectNode) SrppReportModuleCalculator.calculateShared(frozen, fixture.policy(),
+                SrppReportStateTopupCalculatorTest.model(), fixture.registered(), sources).get(6);
     }
     @Test void topupDecisionAcceptsV2WithEachConservativeOfficialSmaStatus() throws Exception {
         ObjectNode expected = topup("EVIDENCE_GATE_V1", null);

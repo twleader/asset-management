@@ -37,7 +37,7 @@ class SrppReportReservationCachePostgresTest {
     }
     @Test void repeatedAllHistoryAndLegacyReadsFetchOnlyColdBodiesAndKeepEveryPriorReservation()throws Exception{
         publisher.publish(scope,qualified("09:05",AT,true),supported(),extras(),states(7,"09:05"),AT);
-        publisher.publish(scope,qualified("09:05",AT.plusSeconds(60),false),supported(),extras(),states(7,"09:05"),AT.plusSeconds(60));
+        publisher.publish(scope,blockedLater(AT.plusSeconds(60)),supported(),extras(),states(7,"09:05"),AT.plusSeconds(60));
         var capture=new SrppReportReservationCapture(mock(SrppDecisionRepository.class),repository);
         String first=read(()->SrppJcs.canonicalize(capture.readReportSource(7,DATE,"12:00",scope.policy())));
         assertThat(SrppJcs.parseStrict(first).path("rows")).isNotEmpty();verify(repository,times(2)).reservationBody(any());
@@ -50,7 +50,7 @@ class SrppReportReservationCachePostgresTest {
         publisher.publish(scope,qualified("09:05",AT,true),supported(),extras(),states(7,"09:05"),AT);
         var capture=new SrppReportReservationCapture(mock(SrppDecisionRepository.class),repository);
         var prior=read(()->capture.readReportSource(7,DATE,"12:00",scope.policy()));verify(repository,times(1)).reservationBody(any());
-        publisher.publish(scope,qualified("09:05",AT.plusSeconds(60),false),supported(),extras(),states(7,"09:05"),AT.plusSeconds(60));
+        publisher.publish(scope,blockedLater(AT.plusSeconds(60)),supported(),extras(),states(7,"09:05"),AT.plusSeconds(60));
         var later=read(()->capture.readReportSource(7,DATE,"12:00",scope.policy()));assertThat(later.path("rows")).isEqualTo(prior.path("rows"));verify(repository,times(2)).reservationBody(any());
         read(()->capture.readReportSource(7,DATE,"12:00",scope.policy()));verify(repository,times(2)).reservationBody(any());
     }
@@ -70,4 +70,17 @@ class SrppReportReservationCachePostgresTest {
         var changedPublished=new ReservationRef(ref.id(),ref.sharedId(),ref.scope(),ref.consumer(),ref.stateHash(),ref.inputHash(),ref.contentHash(),ref.status(),ref.publishedAt().plusSeconds(1));assertThat(repository.reservationBody(changedPublished)).isEmpty();
     }
     private <T> T read(Supplier<T> supplier){TransactionTemplate read=new TransactionTemplate(manager);read.setReadOnly(true);return read.execute(tx->supplier.get());}
+    /** Pending is self-managed under D-238; use its unchanged explicit tradability hard gate for a blocked later base. */
+    static com.steven.assets.service.srpp.decision.DecisionInputCapturePort.Frozen blockedLater(Instant at)throws Exception{
+        var original=qualified("09:05",at,false);var input=original.input();
+        var facts=(com.fasterxml.jackson.databind.node.ObjectNode)SrppReportModuleCalculator.normalize(MAPPER.valueToTree(original.facts()));
+        var tradability=(com.fasterxml.jackson.databind.node.ObjectNode)facts.path("symbols").path("00865B").path("tradability");
+        tradability.put("status","BLOCK").put("reason","EXPLICIT_TRADABILITY_BLOCK_FIXTURE");
+        input.set("facts",facts);
+        input.withObject("sources").set("tradability:00865B",tradability.deepCopy());
+        var vector=original.sourceVector();var receipt=vector.withObject("tradability:00865B");
+        receipt.put("revision",SrppJcs.hash(tradability)).put("sha256",SrppJcs.hash(tradability));
+        return new com.steven.assets.service.srpp.decision.DecisionInputCapturePort.Frozen(MAPPER.convertValue(facts,com.steven.assets.service.srpp.decision.DecisionFacts.Input.class),input,vector,original.assetSnapshotId(),original.assetGeneratedAt());
+    }
+
 }

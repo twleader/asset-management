@@ -15,7 +15,8 @@ public final class DailyDecisionCalculator {
     public static final Set<String> QUOTE_REFRESH_GAPS=Set.of("LIVE_PRICE_UNVERIFIED","LIVE_QUOTE_STALE","BEST_FIVE_UNVERIFIED","FUBON_OFFICIAL_CAPTURE_FAILED","FUBON_SOURCE_NOT_CAPTURED","PREMIUM_OR_PRICE_UNVERIFIED");
     private DailyDecisionCalculator() {}
     public record Quality(boolean suitable,String reason,BigDecimal rawDrawdown,BigDecimal drawdownPercent,BigDecimal high) {}
-    public static Result calculate(Policy p,Input in){
+    public static Result calculate(Policy p,Input in){return calculate(p,in,false);}
+    public static Result calculate(Policy p,Input in,boolean d238){
         Map<String,List<Receipt>> receipts=new LinkedHashMap<>();Map<String,SortedSet<String>> reasons=new LinkedHashMap<>();Map<String,Quality> qualities=new LinkedHashMap<>();
         BigDecimal roundBond=in.bondValue().add(in.budget().reservedBondValue()),roundAssets=in.totalAssets().subtract(in.budget().reservedFees());
         BigDecimal cash=in.totalDeposits().subtract(in.budget().reservedFunds()),factor=inflation(p,in.date());
@@ -24,7 +25,7 @@ public final class DailyDecisionCalculator {
             Symbol s=in.symbols().get(code);List<Receipt> r=new ArrayList<>();SortedSet<String>b=new TreeSet<>();receipts.put(code,r);reasons.put(code,b);
             if(s==null){add(r,b,"SOURCE","UNAVAILABLE","SYMBOL_SOURCE_UNAVAILABLE",List.of("assets"),true,Map.of());continue;}
             evidence(r,b,"POSITION",s.position(),List.of("assets"),true);
-            evidence(r,b,"PENDING",s.pending(),List.of("pending:"+code),true);
+            evidence(r,b,"PENDING",d238&&"00865B".equals(code)?new Evidence("PASS","D238_SELF_MANAGED_PENDING"):s.pending(),d238&&"00865B".equals(code)?List.of("policy"):List.of("pending:"+code),true);
             if("00865B".equals(code))evidence(r,b,"SUBACCOUNTS",in.subaccounts(),List.of("subaccounts"),true);
             evidence(r,b,"RADAR",s.radar(),List.of("radar:"+code),true);
             boolean reverse=Set.of("REDUCE_CANDIDATE","EXIT_CANDIDATE","AVOID").contains(Objects.toString(s.mediumAction(),""))||Set.of("REDUCE_CANDIDATE","EXIT_CANDIDATE","AVOID").contains(Objects.toString(s.mediumCandidateAction(),""));

@@ -119,7 +119,7 @@ class SrppReportRepositoryPostgresTest {
         var first=publisher.publish(scope,qualified("09:05",AT,true),supported(),extras(),states(7,"09:05"),AT);
         var payload=SrppJcs.parseStrict(first.getFirst().content());assertThat(payload.path("modules").get(5).path("data").path("legs").get(0).path("lots").asInt()).isEqualTo(2);
         java.nio.file.Files.writeString(java.nio.file.Path.of("/tmp/task489-report-actionable.json"),first.getFirst().content());
-        var blocked=publisher.publish(scope,qualified("09:05",AT.plusSeconds(60),false),supported(),extras(),states(7,"09:05"),AT.plusSeconds(60));
+        var blocked=publisher.publish(scope,blockedLater(AT.plusSeconds(60)),supported(),extras(),states(7,"09:05"),AT.plusSeconds(60));
         assertThat(SrppJcs.parseStrict(blocked.getFirst().content()).path("modules").get(5).path("data").path("legs")).allSatisfy(leg->assertThat(leg.path("lots").asInt()).isZero());
         var decisions=mock(com.steven.assets.repository.SrppDecisionRepository.class);var capture=new SrppReportReservationCapture(decisions,repository);var prior=readTransaction(()->capture.read(7,DATE,"12:00"));assertThat(prior).hasSize(2);int lots=0;for(var run:prior)for(var c:run.path("decision").path("candidates"))lots+=c.path("lots").asInt();assertThat(lots).isEqualTo(4);
     }
@@ -335,4 +335,17 @@ class SrppReportRepositoryPostgresTest {
         assertThat(updated.assetSnapshotId()).isEqualTo(old.assetSnapshotId());assertThat(second.getFirst().sharedId()).isNotEqualTo(first.getFirst().sharedId());assertThat(repository.latest(scope,"Codex").orElseThrow().id()).isEqualTo(second.getFirst().id());assertThat(repository.byId(7,first.getFirst().id()).orElseThrow().content()).isEqualTo(first.getFirst().content());
         assertThat(count("srpp_report_calculation_base")).isEqualTo(2);assertThat(count("srpp_report_calculation_package")).isEqualTo(4);
     }
+    /** Pending is self-managed under D-238; use its unchanged explicit tradability hard gate for a blocked later base. */
+    static com.steven.assets.service.srpp.decision.DecisionInputCapturePort.Frozen blockedLater(Instant at)throws Exception{
+        var original=qualified("09:05",at,false);var input=original.input();
+        var facts=(com.fasterxml.jackson.databind.node.ObjectNode)SrppReportModuleCalculator.normalize(MAPPER.valueToTree(original.facts()));
+        var tradability=(com.fasterxml.jackson.databind.node.ObjectNode)facts.path("symbols").path("00865B").path("tradability");
+        tradability.put("status","BLOCK").put("reason","EXPLICIT_TRADABILITY_BLOCK_FIXTURE");
+        input.set("facts",facts);
+        input.withObject("sources").set("tradability:00865B",tradability.deepCopy());
+        var vector=original.sourceVector();var receipt=vector.withObject("tradability:00865B");
+        receipt.put("revision",SrppJcs.hash(tradability)).put("sha256",SrppJcs.hash(tradability));
+        return new com.steven.assets.service.srpp.decision.DecisionInputCapturePort.Frozen(MAPPER.convertValue(facts,com.steven.assets.service.srpp.decision.DecisionFacts.Input.class),input,vector,original.assetSnapshotId(),original.assetGeneratedAt());
+    }
+
 }
