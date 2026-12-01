@@ -14434,3 +14434,7 @@ Task638 CORE_RETENTION另以同owner單一portfolio budget重演原日期floor�
 源端只改規則文字與RULE_PACK_INDEX的agent_contract.delegation_policy：可委派條件包預設由主工作讀，三項可判定條件（觸發包數、凍結候選數、代理啟動分鐘）同時成立才委派，並在packs_read記判定依據。沒有新程式閘門、不讀API、不做金融計算，也不產交易授權。
 
 資產端不執行委派判定、不新增producer/DB/API/排程，只等待唯一SRPP來源凍結後同步精確manifest，以既有generator產SQL與golden metadata。model／Swagger／正式policy projection／formula／calculator原bytes與各case金融輸出不變；本輪重新跑authority、必要golden、registry generator與backend測試，獨立spec/arch審查。兩repo feature/no-ff/push與remote readback後才merged SQL insert-only登錄、main正式設定business-services重建/recreate、JAR全文與環境/無關容器保留驗證；host 9090維護檢查與正式日報採用分開。
+
+### Task 644：BFF台股D-236 policy雜湊期望值來源
+
+SrppZeroTargetExitValidator.current新增(policy,hashes)多載：D-236時raw model／manifest的SHA-256分別比對hashes的modelInputsSha256／policyManifestSha256；單參數版本等同current(policy,policy)保留美股語意。routes只在Context.us時呼叫單參數current；台股SrppReportResponseValidator在routes前以current(sources.policy, authorityRevision)執行同一組檢查（manifest自我雜湊、投影雜湊、files對model、decision皆D-236、policyConfig）。理由：台股producer policy來源僅有rawModelBytes/rawManifestBytes/bundleHash/typedPolicy，雜湊位於authorityRevision，既有後端與BFF完整性檢查皆以此為準；t638合成夾具未覆蓋台股真實形狀。無新增端點、DB、排程或來源。

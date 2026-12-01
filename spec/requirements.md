@@ -7422,3 +7422,9 @@ Task638最終驗收延續：必要非market sourceVector須COMPLETE，market PAR
 **User Story：** 作為SRPP日報使用者，我需要兩軌對六個可委派條件包採同一委派時機：預設由主工作自讀，只有明確條件成立才交給代理，避免各輪自行判斷造成做法不一致與額度浪費；來源規則與資產端發布身分必須一致。
 
 **驗收條件：** SRPP新增D-237：六個可委派條件包預設主工作自讀；同輪已觸發至少2個可委派條件包、該包凍結candidates.json至少5檔不重複標的、代理實際啟動時間減本輪原始started_at嚴格小於25分鐘三項同時成立才可委派，委派時packs_read記delegation_basis；D-233其餘界線、D-176、第35分鐘截止與3個並行槽不變，不改投資數值、門檻、資格、時限或交易授權。資產端只同步凍結manifest與必要bundle metadata，model／Swagger／formula／calculator bytes及金融golden expected保持，兩repo落地後才insert-only registry及乾淨main重建必要服務。
+
+### Task 644：BFF台股計算包D-236 policy雜湊綁定修正（延伸 Requirements 187／193）
+
+**User Story：** 作為SRPP日報使用者，我需要9090公開入口在D-236規則包生效後仍能交付台股正式計算包，而不是因BFF驗證器向台股policy來源索取它本來就不帶的雜湊欄位而一律502，使兩軌日報退回本機後備計算。
+
+**驗收條件：** 台股路徑的D-236 policy綁定以回應根層authorityRevision.modelInputsSha256／policyManifestSha256為期望值，與後端envelope驗證同一事實來源；美股路徑維持以policy來源自身欄位為期望值；其他D-236檢查不放寬，期望雜湊缺漏或不符仍502。以台股producer四欄policy形狀的回歸測試及2026-12-01 09:05真實回應重播證明修正，部署後9090公開入口讀取當輪台股計算包得200。不改公式、政策、Swagger、規則包、registry或business-services。
