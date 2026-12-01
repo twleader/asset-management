@@ -117,6 +117,8 @@ final class SrppReportResponseValidator {
             if("VERIFIED".equals(text(source,"validation"))) verifiedSources.add(id);
         });
         JsonNode modules=root.get("modules");
+        // Task 644: TW policy sources hold raw bytes only; bind D-236 policy hashes to authorityRevision before routing.
+        if(sources.path("policy").has("rawManifestBytes"))SrppZeroTargetExitValidator.current(sources.path("policy"),authority);
         SrppZeroTargetExitValidator.routes(modules,new SrppZeroTargetExitValidator.Context(model,sources,vector,owner,q.tradingDate(),q.policyBundleSha256(),captured,false,q.reportSlot()));array(modules,12);if(modules.size()!=12)fail();
         Set<String> seen=new HashSet<>();int[] counts=new int[4];
         for(JsonNode module:modules){

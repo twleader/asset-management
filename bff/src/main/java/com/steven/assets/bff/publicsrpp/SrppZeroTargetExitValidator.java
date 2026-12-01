@@ -16,7 +16,10 @@ final class SrppZeroTargetExitValidator {
   Context(JsonNode model,JsonNode sources,JsonNode vector,long owner,String date,String policyHash,OffsetDateTime captured,boolean us){this(model,sources,vector,owner,date,policyHash,captured,us,captured.atZoneSameInstant(ZoneId.of("Asia/Taipei")).toLocalTime().isBefore(LocalTime.of(10,0))?"09:05":"12:00");}
  }
  private SrppZeroTargetExitValidator(){}
- static boolean current(JsonNode policy){
+ /** US policy sources carry their own expected hashes. */
+ static boolean current(JsonNode policy){return current(policy,policy);}
+ /** Task 644: TW producer policy sources carry only raw bytes; expected hashes come from the package authorityRevision. */
+ static boolean current(JsonNode policy,JsonNode hashes){
   JsonNode model=parse(policy.path("rawModelBytes")),manifest=parse(policy.path("rawManifestBytes"));
   boolean d236="D-236".equals(model.path("decision").asText())||"D-236".equals(manifest.path("decision").asText())||model.path("execution_policy").has("zero_target_high_zone_exit_d236");
   require(manifest.isObject()&&manifest.has("POLICY_BUNDLE_SHA256"));
@@ -25,7 +28,7 @@ final class SrppZeroTargetExitValidator {
   if(d236){
    require(SrppJcs.sha256Hex(text(policy,"rawModelBytes")).equals(manifest.path("files").path("assumptions/model_inputs.json").asText()));
    require(model.path("decision").equals(manifest.path("decision")));
-   require(SrppJcs.sha256Hex(text(policy,"rawModelBytes")).equals(text(policy,"modelInputsSha256"))&&SrppJcs.sha256Hex(text(policy,"rawManifestBytes")).equals(text(policy,"policyManifestSha256")));
+   require(SrppJcs.sha256Hex(text(policy,"rawModelBytes")).equals(text(hashes,"modelInputsSha256"))&&SrppJcs.sha256Hex(text(policy,"rawManifestBytes")).equals(text(hashes,"policyManifestSha256")));
   }
   if(d236){require("D-236".equals(model.path("decision").asText())&&"D-236".equals(manifest.path("decision").asText()));
    policyConfig(model);
@@ -34,7 +37,7 @@ final class SrppZeroTargetExitValidator {
  }
  static JsonNode parse(JsonNode n){if(!n.isTextual())return com.fasterxml.jackson.databind.node.MissingNode.getInstance();return SrppDailyContextResponseValidator.parseStrict(n.asText().getBytes(java.nio.charset.StandardCharsets.UTF_8));}
  static void routes(JsonNode modules,Context c){
-  if(c.sources.path("policy").has("rawManifestBytes"))current(c.sources.path("policy"));
+  if(c.us&&c.sources.path("policy").has("rawManifestBytes"))current(c.sources.path("policy"));
   boolean d236="D-236".equals(c.model.path("decision").asText())||c.model.path("execution_policy").has("zero_target_high_zone_exit_d236");
   Set<String> scopes=new HashSet<>(),physicalSells=new HashSet<>();
   for(JsonNode module:modules)for(JsonNode leg:module.path("data").path("legs")){
