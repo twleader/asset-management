@@ -23,7 +23,7 @@ public final class SrppReportEnvelopeValidator {
             require(state.equals(sources.path("core-state")));JsonNode rawPolicy=sources.path("policy");require(SrppJcs.sha256Hex(text(rawPolicy,"rawModelBytes")).equals(revision.path("modelInputsSha256").asText())&&SrppJcs.sha256Hex(text(rawPolicy,"rawManifestBytes")).equals(revision.path("policyManifestSha256").asText()));
             vector.fields().forEachRemaining(e->{JsonNode v=e.getValue();keys(v,Set.of("sourceId","revision","capturedAt","sha256","coverage","validation"));require(e.getKey().equals(text(v,"sourceId"))&&!text(v,"revision").isBlank());hash(v,"sha256");require(!Instant.parse(text(v,"capturedAt")).isAfter(at)&&SrppJcs.hash(sources.path(e.getKey())).equals(v.path("sha256").asText())&&Set.of("COMPLETE","PARTIAL","NONE").contains(text(v,"coverage"))&&Set.of("VERIFIED","UNAVAILABLE").contains(text(v,"validation")));});
             JsonNode modules=n.path("modules");require(modules.isArray()&&modules.size()==12);Set<String> seen=new HashSet<>();Map<String,Integer> counts=new HashMap<>();
-            for(JsonNode m:modules){keys(m,Set.of("moduleId","status","formulaVersion","scope","data","missing","reasonCodes","inputRefs","receipts"));String id=text(m,"moduleId"),status=text(m,"status");require(MODULES.contains(id)&&seen.add(id)&&Set.of("COMPLETE","PARTIAL","UNAVAILABLE","NOT_EVALUATED").contains(status)&&!text(m,"formulaVersion").isBlank()&&m.path("data").isObject()&&m.path("missing").isArray()&&m.path("reasonCodes").isArray()&&m.path("inputRefs").isArray()&&m.path("receipts").isArray());counts.merge(status,1,Integer::sum);references(m.path("inputRefs"),vector);require(m.path("scope").isArray());if("COMPLETE".equals(status)){require(m.path("missing").isEmpty());for(JsonNode ref:m.path("inputRefs"))require("VERIFIED".equals(vector.path(ref.asText()).path("validation").asText()));}keys(m.path("data"),Set.of("facts","legs","ranking","eventEvidenceIntegrationStatus"));require("NOT_BOUND".equals(m.path("data").path("eventEvidenceIntegrationStatus").asText()));validateFacts(m.path("data").path("facts"));walkRefs(m.path("receipts"),vector);walkRefs(m.path("data").path("legs"),vector);walkLegs(m.path("data"));if("GLOBAL_EQUITY_PACE".equals(id))satelliteLegs(m.path("data").path("legs"));}
+            for(JsonNode m:modules){keys(m,Set.of("moduleId","status","formulaVersion","scope","data","missing","reasonCodes","inputRefs","receipts"));String id=text(m,"moduleId"),status=text(m,"status");require(MODULES.contains(id)&&seen.add(id)&&Set.of("COMPLETE","PARTIAL","UNAVAILABLE","NOT_EVALUATED").contains(status)&&!text(m,"formulaVersion").isBlank()&&m.path("data").isObject()&&m.path("missing").isArray()&&m.path("reasonCodes").isArray()&&m.path("inputRefs").isArray()&&m.path("receipts").isArray());counts.merge(status,1,Integer::sum);references(m.path("inputRefs"),vector);require(m.path("scope").isArray());if("COMPLETE".equals(status)){require(m.path("missing").isEmpty());for(JsonNode ref:m.path("inputRefs"))require("VERIFIED".equals(vector.path(ref.asText()).path("validation").asText()));}keys(m.path("data"),Set.of("facts","legs","ranking","eventEvidenceIntegrationStatus"));require("NOT_BOUND".equals(m.path("data").path("eventEvidenceIntegrationStatus").asText()));validateFacts(m.path("data").path("facts"));walkRefs(m.path("receipts"),vector);walkRefs(m.path("data").path("legs"),vector);walkLegs(m.path("data"));d238Legs(id,m.path("data").path("legs"),SrppJcs.parseStrict(text(rawPolicy,"rawModelBytes")),vector);if("GLOBAL_EQUITY_PACE".equals(id))satelliteLegs(m.path("data").path("legs"));}
             validatePublicationContext(input,snapshot,identity,modules);
             require(seen.equals(MODULES));JsonNode coverage=n.path("coverage");keys(coverage,Set.of("requestedCount","completeCount","partialCount","unavailableCount","notEvaluatedCount"));require(coverage.path("requestedCount").asInt(-1)==12);Map<String,String> fields=Map.of("COMPLETE","completeCount","PARTIAL","partialCount","UNAVAILABLE","unavailableCount","NOT_EVALUATED","notEvaluatedCount");fields.forEach((status,field)->require(coverage.path(field).isIntegralNumber()&&coverage.path(field).asInt(-1)==counts.getOrDefault(status,0)));
             safeJson(n);return n;
@@ -63,6 +63,44 @@ public final class SrppReportEnvelopeValidator {
                     require(amount.compareTo(units.multiply(limit).multiply(spot))==0&&fee.compareTo(new java.math.BigDecimal("3").multiply(spot))==0);
                 }
             }else require(false);
+        }
+    }
+    /** D-238 exemptions are scoped to the published module, symbol and strategy. */
+    static void d238Legs(String module,JsonNode legs,JsonNode model,JsonNode vector){
+        JsonNode cfg=model.path("execution_policy").path("self_managed_funding_d238");
+        boolean enabled=cfg.path("enabled").isBoolean()&&cfg.path("enabled").booleanValue()
+                &&cfg.path("d218_stage_budget_required").isBoolean()&&!cfg.path("d218_stage_budget_required").booleanValue();
+        if(!enabled)return;
+        for(JsonNode leg:legs){
+            if(!"ACTIONABLE_FOR_REPORT".equals(leg.path("status").asText()))continue;
+            String symbol=leg.path("symbol").asText(),strategy=leg.path("strategy").asText();
+            boolean topup="DIVIDEND_TOPUP".equals(module)&&"DIVIDEND_TOPUP".equals(strategy)&&Set.of("0056","00713","00878","00919").contains(symbol);
+            boolean bond="BOND_D130_D195".equals(module)&&"00865B".equals(symbol)&&Set.of("STRATEGIC_FUBON","EMERGENCY_CATHAY").contains(strategy);
+            Set<String> shared=topup||bond?Set.of("assets","report-reservations","policy"):Set.of("assets","report-reservations","topup-state","policy");
+            Set<String> seen=new HashSet<>();
+            for(JsonNode r:leg.path("receipts")){
+                String rule=text(r,"ruleId");require(seen.add(rule));Set<String> refs=new HashSet<>();r.path("inputRefs").forEach(v->require(refs.add(v.asText())));
+                if("SHARED_CURRENCY_CAPACITY".equals(rule))require(refs.equals(shared)&&"PASS".equals(text(r,"status")));
+                if(!(topup||bond))continue;
+                if(bond&&"PENDING".equals(rule))require(refs.equals(Set.of("policy"))&&"PASS".equals(text(r,"status"))&&"D238_SELF_MANAGED_PENDING".equals(text(r,"reason")));
+                if(bond&&"SUBACCOUNTS".equals(rule))require(refs.equals(Set.of("subaccounts"))&&"PASS".equals(text(r,"status")));
+                if(topup){
+                    require(refs.equals("SHARED_CURRENCY_CAPACITY".equals(rule)?shared:Set.of("market:台股:"+symbol,"assets","policy","ledger","report-reservations","classifications")));
+                    boolean optional="TRADABILITY".equals(rule)&&"UNAVAILABLE".equals(text(r,"status"))&&"D144_OFFICIAL_SOURCE_UNAVAILABLE_BEST_LEVEL_LIMIT_ONLY".equals(text(r,"reason"));
+                    require(optional||"PASS".equals(text(r,"status")));
+                    if("D218_STABILIZATION".equals(rule)){
+                        require(!"00919".equals(symbol)&&r.path("values").size()==1);JsonNode v=r.path("values").get(0);
+                        require("d218Stabilized".equals(text(v,"name"))&&symbol.equals(text(v,"subject"))&&"BOOLEAN".equals(text(v,"unit"))&&"EXACT".equals(text(v,"quality"))&&"1".equals(text(v,"value")));
+                    }
+                }
+                if(topup||Set.of("SHARED_CURRENCY_CAPACITY","PENDING","SUBACCOUNTS").contains(rule))for(String ref:refs)require("VERIFIED".equals(vector.path(ref).path("validation").asText()));
+            }
+            if(topup||bond)require("BUY".equals(leg.path("action").asText())&&seen.contains("SHARED_CURRENCY_CAPACITY")&&seen.contains("PENDING"));
+            if(bond)require(seen.contains("SUBACCOUNTS"));
+            if(topup){
+                Set<String> required=new HashSet<>(Set.of("QUOTE","RADAR","STRATEGIC_PRICE","TIER","STOP","REGIME","TRADABILITY","QUOTAS","PENDING","RESERVATIONS","SCHEDULED_DCA","FUNDING","DEPTH","ALLOCATION","CLASSIFICATION","EXECUTION_ACCOUNT","SHARED_CURRENCY_CAPACITY"));
+                if(!"00919".equals(symbol))required.add("D218_STABILIZATION");require(seen.equals(required));
+            }
         }
     }
     private static void references(JsonNode values,JsonNode vector){require(values.isArray());for(JsonNode v:values){require(v.isTextual());if(!vector.has(v.textValue()))throw new IllegalArgumentException("Missing report source reference: "+v.textValue());}}

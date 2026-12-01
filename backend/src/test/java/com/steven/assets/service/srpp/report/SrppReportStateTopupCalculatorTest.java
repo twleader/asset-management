@@ -12,7 +12,8 @@ import static org.assertj.core.api.Assertions.*;
 
 class SrppReportStateTopupCalculatorTest {
     static final ObjectMapper J=new ObjectMapper().findAndRegisterModules().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
-    static JsonNode model()throws Exception{return SrppReportModuleCalculatorTest.model();}
+    /** Legacy wave contract regression; D238 has a separate positive and negative suite. */
+    static JsonNode model()throws Exception{ObjectNode m=(ObjectNode)SrppReportModuleCalculatorTest.model();m.withObject("execution_policy").remove("self_managed_funding_d238");return m;}
     static JsonNode golden()throws Exception{return J.readTree(SrppReportStateTopupCalculatorTest.class.getResourceAsStream("/srpp/report-state-topup-golden.json"));}
     static BigDecimal n(JsonNode node){return new BigDecimal(node.asText());}
     static void compare(JsonNode actual,JsonNode expected,String label){assertThat(actual).as(label).isNotNull();if(expected.isObject()){for(var e:expected.properties())compare(actual.get(e.getKey()),e.getValue(),label+":"+e.getKey());}else if(expected.isArray()){assertThat(actual.size()).as(label).isEqualTo(expected.size());for(int i=0;i<expected.size();i++)compare(actual.get(i),expected.get(i),label+":"+i);}else if(expected.isBoolean()||expected.isNull()||expected.isTextual()&&!expected.asText().matches("-?[0-9]+(\\.[0-9]+)?"))assertThat(actual).as(label).isEqualTo(expected);else assertThat(n(actual).subtract(n(expected)).abs()).as(label).isLessThanOrEqualTo(new BigDecimal("0.000000001"));}

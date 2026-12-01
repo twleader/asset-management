@@ -16,6 +16,10 @@ JAVA_SOURCES = (
     "backend/src/main/java/com/steven/assets/service/srpp/report/SrppDividendStabilization.java",
     "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportModuleCalculator.java",
     "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportTopupSizing.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/decision/D238Subaccounts.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/decision/DailyDecisionCalculator.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/decision/DecisionInputCaptureAdapter.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportFubonOverlay.java",
 )
 ZERO_TARGET_JAVA_SOURCES = (
     "backend/src/main/java/com/steven/assets/service/srpp/report/SrppZeroTargetExitContext.java",

@@ -323,7 +323,7 @@ class SrppOrderPlanV2ServiceTest {
         var f = frame(true, true, null, null);
         var sharedAll = SrppReportModuleCalculator.calculateShared(f, POLICY, model(), supported(), f.input().path("sources"));
         var split = SrppReportModuleCalculator.calculateSharedBeforeCapacity(f, POLICY, model(), supported(), f.input().path("sources"));
-        SrppReportModuleCalculator.sharedFunds(split);SrppReportModuleCalculator.namedCashRotationFinalGates(split, model(), f.facts().date());
+        SrppReportModuleCalculator.sharedFunds(split,SrppReportModuleCalculator.selfManagedCapacity(f,POLICY,model(),split));SrppReportModuleCalculator.namedCashRotationFinalGates(split, model(), f.facts().date());
         assertThat(SrppJcs.canonicalize(split)).isEqualTo(SrppJcs.canonicalize(sharedAll));
     }
 

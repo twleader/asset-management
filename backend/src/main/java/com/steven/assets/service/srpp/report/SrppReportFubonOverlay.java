@@ -13,19 +13,23 @@ public final class SrppReportFubonOverlay {
         if(input.path("ownerUserId").asLong()!=raw.path("ownerUserId").asLong()||!old.date().toString().equals(raw.path("tradingDate").asText()))throw new SrppReportProblem("UPSTREAM_INVALID");
         raw.put("policyBundleSha256",sources.path("policy").path("bundleHash").asText());
         sources.set("fubon-account",raw);receipt(vector,"fubon-account",raw,old.capturedAt().toString(),capture.verified());
+        boolean d238=D238Subaccounts.enabled(D238Subaccounts.model(sources.path("policy").path("rawModelBytes").asText()));
         Map<String,Symbol> symbols=new TreeMap<>();
         for(var entry:old.symbols().entrySet()){
             Symbol s=entry.getValue();Evidence pending=capture.pendingFor(s.code(),"fubon");
             // 00865B's combined strategy/emergency typed gate needs both official broker accounts.
             // Its source cannot be upgraded by one Fubon account observation.
-            if("00865B".equals(s.code()))pending=new Evidence("UNAVAILABLE","SUBACCOUNT_UNVERIFIED");
+            boolean selfManaged="00865B".equals(s.code())&&d238;
+            if(d238&&!selfManaged&&raw.path("activeCount").asLong()>0)pending=new Evidence("UNAVAILABLE","EXACT_UNLINKED_PENDING_CAPACITY_UNVERIFIED");
+            if("00865B".equals(s.code()))pending=selfManaged?new Evidence("PASS","D238_SELF_MANAGED_PENDING"):new Evidence("UNAVAILABLE","SUBACCOUNT_UNVERIFIED");
             Symbol replacement=new Symbol(s.code(),s.quote(),s.book(),s.closes(),s.distributions(),s.distributionVerified(),s.currentValue(),s.position(),pending,s.radar(),s.valuation(),s.tradability(),s.mediumAction(),s.mediumCandidateAction(),s.intraday());symbols.put(entry.getKey(),replacement);
-            ObjectNode p=JsonNodeFactory.instance.objectNode();p.put("status",pending.status());p.put("reason",pending.reason());p.put("sourceId","fubon-account");p.put("broker","fubon");if(raw.hasNonNull("accountFingerprint"))p.set("accountFingerprint",raw.get("accountFingerprint"));p.put("symbol",s.code());sources.set("pending:"+s.code(),p);receipt(vector,"pending:"+s.code(),p,old.capturedAt().toString(),pending.verified());
+            ObjectNode p=JsonNodeFactory.instance.objectNode();p.put("status",pending.status());p.put("reason",pending.reason());p.put("sourceId","fubon-account");p.put("broker","fubon");if(raw.hasNonNull("accountFingerprint"))p.set("accountFingerprint",raw.get("accountFingerprint"));p.put("symbol",s.code());if(selfManaged){p.put("status","UNAVAILABLE");p.put("reason","SUBACCOUNT_UNVERIFIED");}
+            sources.set("pending:"+s.code(),p);receipt(vector,"pending:"+s.code(),p,old.capturedAt().toString(),!selfManaged&&pending.verified());
         }
         Budget originalBudget=old.budget();
         // Any active unlinked order may consume shared cash or quotas. Until exact links
         // reconcile that observation, retain every prior reservation and block funding.
-        Budget budget=raw.path("activeCount").asLong()>0?new Budget(originalBudget.strategyToday(),originalBudget.strategyWeek(),originalBudget.emergencyToday(),false,originalBudget.reservedFunds(),originalBudget.strategicReservedValues(),originalBudget.emergencyReservedValue(),originalBudget.reservedBondValue(),originalBudget.reservedFees()):originalBudget;
+        Budget budget=!d238&&raw.path("activeCount").asLong()>0?new Budget(originalBudget.strategyToday(),originalBudget.strategyWeek(),originalBudget.emergencyToday(),false,originalBudget.reservedFunds(),originalBudget.strategicReservedValues(),originalBudget.emergencyReservedValue(),originalBudget.reservedBondValue(),originalBudget.reservedFees()):originalBudget;
         Input facts=new Input(old.date(),old.slot(),old.capturedAt(),old.sessions(),old.totalAssets(),old.totalDeposits(),old.termDeposits(),old.bondValue(),old.fx(),old.fxEvidence(),old.bearWindow(),symbols,budget,old.subaccounts(),old.emergencyValue());
         input.set("facts",SrppReportModuleCalculator.normalize(new ObjectMapper().findAndRegisterModules().valueToTree(facts)));
         return new DecisionInputCapturePort.Frozen(facts,input,vector,original.assetSnapshotId(),original.assetGeneratedAt());

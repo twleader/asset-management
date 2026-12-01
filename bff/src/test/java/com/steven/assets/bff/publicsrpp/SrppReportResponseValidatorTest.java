@@ -171,6 +171,30 @@ class SrppReportResponseValidatorTest {
    assertThatThrownBy(()->validateProducer(n)).as(mutation).isInstanceOf(RuntimeException.class);
   }
  }
+ @Test void d238TopupReceiptContractAllowsMissingLegacySourceOnlyForNamedPolicy() throws Exception {
+  ObjectNode n=d218Producer();ObjectNode leg=(ObjectNode)activeLeg(n,6);
+  JsonNode bundle=SrppDailyContextResponseValidator.parseStrict(n.path("inputSnapshot").path("inputBundleJcs").asText().getBytes(StandardCharsets.UTF_8));
+  ObjectNode model=(ObjectNode)new com.fasterxml.jackson.databind.ObjectMapper().readTree(bundle.path("sources").path("policy").path("rawModelBytes").asText());
+  model.withObject("execution_policy").putObject("self_managed_funding_d238").put("enabled",true).put("d218_stage_budget_required",false);
+  java.util.Set<String> sources=new java.util.HashSet<>();bundle.path("sources").fieldNames().forEachRemaining(sources::add);java.util.Set<String> verified=new java.util.HashSet<>(sources);verified.remove("topup-state");
+  for(JsonNode r:leg.path("receipts")){
+   var refs=(com.fasterxml.jackson.databind.node.ArrayNode)r.path("inputRefs");for(int i=refs.size()-1;i>=0;i--)if(refs.get(i).asText().equals("topup-state"))refs.remove(i);
+   if(r.path("ruleId").asText().equals("D218_STABILIZATION"))((ObjectNode)r).putArray("values").add(fact("d218Stabilized","0056","1","BOOLEAN"));
+   if(r.path("ruleId").asText().equals("TRADABILITY"))((ObjectNode)r).put("status","UNAVAILABLE").put("reason","D144_OFFICIAL_SOURCE_UNAVAILABLE_BEST_LEVEL_LIMIT_ONLY");
+  }
+  var method=SrppReportResponseValidator.class.getDeclaredMethod("leg",String.class,JsonNode.class,java.util.Set.class,java.util.Set.class,JsonNode.class,JsonNode.class,String.class);method.setAccessible(true);
+  method.invoke(null,"DIVIDEND_TOPUP",leg,sources,verified,model,bundle.path("sources"),"2026-11-16");
+  for(String mutation:java.util.List.of("disabled","unknown","source","refs")){
+   ObjectNode m=model.deepCopy(),l=leg.deepCopy();var v=new java.util.HashSet<>(verified);
+   if(mutation.equals("disabled"))m.withObject("execution_policy").withObject("self_managed_funding_d238").put("enabled",false);
+   if(mutation.equals("source"))v.remove("assets");
+   for(JsonNode r:l.path("receipts")){
+    if(mutation.equals("unknown")&&r.path("ruleId").asText().equals("TRADABILITY"))((ObjectNode)r).put("reason","UNKNOWN");
+    if(mutation.equals("refs")&&r.path("ruleId").asText().equals("SHARED_CURRENCY_CAPACITY"))((com.fasterxml.jackson.databind.node.ArrayNode)r.path("inputRefs")).add("topup-state");
+   }
+   assertThatThrownBy(()->method.invoke(null,"DIVIDEND_TOPUP",l,sources,v,m,bundle.path("sources"),"2026-11-16")).as(mutation).isInstanceOf(java.lang.reflect.InvocationTargetException.class);
+  }
+ }
  private static ObjectNode d218Producer() throws Exception {
   ObjectNode root=producer("full-codex"),snapshot=(ObjectNode)root.path("inputSnapshot");
   ObjectNode bundle=(ObjectNode)SrppDailyContextResponseValidator.parseStrict(snapshot.path("inputBundleJcs").asText().getBytes(StandardCharsets.UTF_8));
