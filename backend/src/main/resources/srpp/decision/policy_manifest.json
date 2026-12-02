@@ -8,7 +8,7 @@
     "README.md": "d23909c36338c1ab827e787c21cc5154dd4c62b90d2cb0c68b7d4c725a0dd148",
     "assumptions/bond_forward_yields.json": "1cb1e2ae47f25c247bd796801c3390b5cdd5b0927593b7962c3411db62fa7ccd",
     "assumptions/core_sell_watch_legacy_policies.json": "9806bd6d5a84f3ecf07ebba6f84be6eb098e939382ff0ec756b495e15eea9da9",
-    "assumptions/daily_runtime_contract.json": "0e062403fae640d6fe671fe6b165844cd8a836cb8afa7cacbc6eb5484584cd70",
+    "assumptions/daily_runtime_contract.json": "a3f5bcbac7c8af662a20a7f219b74bb570a66df5696dd80106b8dae6c6ae3e80",
     "assumptions/financial.md": "cee0dc972a26de79ec926ab3d1f050f92127b50f93753d9fd52a9757fb43105d",
     "assumptions/market.md": "48942a68a9c1a1b3b50aa02fe22632bada67e63757c06127fdc08da73bb2836b",
     "assumptions/model_inputs.json": "c91f15fda7199b28ca88b4d3a53d22d29de0ca6911bad4a4ce218b8f6792eef7",
@@ -55,7 +55,7 @@
     "docs/TRADE_BLOCKER_POLICY.md": "c95f020cb215d258fbbdd7ad3270d42d002020edf11d6e1ca87063e4ab71625b",
     "docs/USD_ASSET_FX_PREFERENCE.md": "1d365987bdc60aa7724f159b2210ee811cef551c151ae4d81d29723fbab0b898",
     "docs/US_EARNINGS_RISK_REPORT.md": "3628247713bfd9a918b98a1b2c956d3b2c61debdcbb90cb4acb3e33caf44e99a",
-    "docs/US_REPORT_EVIDENCE.md": "5bd250b93b7e09c2abd0bcd5130aca5ee164812a7d1711eb95f193f897780024",
+    "docs/US_REPORT_EVIDENCE.md": "df9f546ae684e1b638d3a55921bb721faf618855e2d772b5b6f8276fdbd06cd8",
     "docs/US_TECH_DIP_REVIEW.md": "c5cae25381ebbf485d7b778a6b73203411143b161f20983417bd9810b43eee90",
     "docs/VOO_TAIWAN_BRIDGE.md": "48459ed7efdde83fb98ae87142fc6df0627a72754a390b34ad02f29ff9c9feb5",
     "docs/WEEKLY_MARKET_OUTLOOK_AUTOMATION.md": "6880430288d3db9f0468d919e7fea316b66a31d9073a3a6e640444e600f25e30",
@@ -228,9 +228,10 @@
     "scripts/test_strategic_buy_gate.py": "807db1f44375033edaa5cb28dbb57ac6410625ae54ab85e7b6e002f07d37ccc8",
     "scripts/test_swagger_split.py": "0fd7433a85889023f37383aa8b256aaa18e8964def923a1cc72361db24dfe12a",
     "scripts/test_trade_blocker_policy.py": "3717ccab9503e3579066b99f4e674d6327aaaee4ae1910ca278482e8d1f63bc7",
+    "scripts/test_us_cboe_book.py": "d652fd1d8d32d8b4f3e31d8791a6e290c3b053606af1604059736c96b67c9f39",
     "scripts/test_us_core_sell_guard.py": "7b5e8fa2eb862469ce2aec8b0955fe87c9b91c12fd06b57a9466a64f84aae42e",
     "scripts/test_us_earnings_risk.py": "5696ae5297afa0001918f3da7f77ab380775db986aaaf19917c6c1bde20fdbab",
-    "scripts/test_us_quote_pair.py": "ddf092182ae4c5f82c02e2fd79e382103f4f936a8e472f1721301de1699a08ec",
+    "scripts/test_us_quote_pair.py": "ff64b728ac02f0f739dd49f5e75649cb3f72ad76969027c399bfcc58ebbd3095",
     "scripts/test_us_report_api.py": "beab0323e847a8c1628ccd2750f826898a30b1a8874036ded57f3a05f3bb60e3",
     "scripts/test_us_session.py": "215cb2ca95bfa6ee6f9a2d84972763ffb2576d57c9da26d83f7f9dbc412acf89",
     "scripts/test_us_tactical_order_check.py": "e63b8dd3d3e9a502d29c2f87f54f789a71e360c04ef8d611aadb2bf922ce6168",
@@ -250,8 +251,9 @@
     "scripts/test_zero_target_high_zone_exit.py": "993361f84b102444236f917997339f1eed51f521e504a1135de121d1bf5df9e7",
     "scripts/trade_blocker_policy.py": "ac57d9bf63f2e6acb4331528a3b3c147f35a1509211b2e2c379808283cc49f1b",
     "scripts/transition_ledger.py": "d77697d00bf8649a0989607f540b626245b239b79fe71784fab3e2ab69567a91",
+    "scripts/us_cboe_book.py": "33c2f4074096b7a19f46d6b0452b372456515fcd1e97825ce8b12a216929b865",
     "scripts/us_earnings_risk.py": "a26af7480a7416d34a23e1a4645322f82b1009706ed09ac4823a410eb3c35980",
-    "scripts/us_quote_pair.py": "240c67f9eba2ce6f4989133991a2c23720123236952136e47a91d65ad725f236",
+    "scripts/us_quote_pair.py": "8e5af2003af4f2159068abd66a0f8c29ce69969a0443297ddfea7758bbb0451e",
     "scripts/us_report_api.py": "34378df2af18e2f0d2b096ff126818b0f3ed3f39a92f363b2115c4b488e72f53",
     "scripts/us_session.py": "b066955b98e50b46885d99aa3e7c7725ae3862e88ea585898b7623a9e3fc9b7f",
     "scripts/us_tactical_order_check.py": "931aedbef8b7970a7996af1af80dfd70448a4c24e64c16fd5b3b495a801fb86d",
@@ -275,5 +277,5 @@
     "scripts/voo_bridge_proxy.py": "3a7bd68cc8202bbf039641afa13dac5a4b228cf04e7c63159cf1ffa9b2ddf590",
     "scripts/zero_target_high_zone_exit.py": "df834bdf5abcf2096877c0f91c6509f6bac3636aa52fe00873fcef90587f19bb"
   },
-  "POLICY_BUNDLE_SHA256": "f074c8806111da7ea51f02968c87362e1c4ee5c326684bfe9bb3f7de302cdac8"
+  "POLICY_BUNDLE_SHA256": "b6b9803593b133d2619e363ec75ae0c84400ca26c3bff67e83796ddbfb1d1079"
 }
