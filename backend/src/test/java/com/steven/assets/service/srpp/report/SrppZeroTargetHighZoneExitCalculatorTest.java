@@ -27,6 +27,32 @@ class SrppZeroTargetHighZoneExitCalculatorTest {
             String out=System.getProperty("srpp.d236.core.export");if(out!=null){Path dir=Path.of(out);Files.createDirectories(dir);ObjectNode wire=J.objectNode();wire.set("result",result);wire.set("sources",c.sources());wire.set("sourceVector",c.sourceVector());wire.set("model",SrppReportModuleCalculator.normalize(c.model()));wire.put("ownerUserId",c.ownerUserId()).put("tradingDate",c.date().toString()).put("capturedAt",c.capturedAt().toString()).put("market",c.market()).put("policyBundleSha256",c.policyHash()).put("synthetic",true);Files.writeString(dir.resolve(us?"core-us.json":"core-tw.json"),SrppJcs.canonicalize(wire)+"\n");}
         }
     }
+    @Test void unavailableUsStateReportsOneBlockingReasonAndRetainsEveryGateReceipt()throws Exception{
+        var context=context(fixture(true));
+        ((ObjectNode)context.sourceVector().path("zero-target-exit-state"))
+                .put("coverage","NONE").put("validation","UNAVAILABLE");
+
+        JsonNode result=SrppZeroTargetHighZoneExitCalculator.calculate(context);
+        assertThat(result.path("coverage").asText()).isEqualTo("PARTIAL");
+        JsonNode leg=result.path("legs").get(0);
+        assertThat(leg.path("status").asText()).isEqualTo("BLOCKED");
+        assertThat(leg.path("units").asText()).isEqualTo("0");
+        for(String field:List.of("amount","limitPrice","fees"))assertThat(leg.path(field).isNull()).as(field).isTrue();
+
+        String sharedReason="D236_SOURCE_UNAVAILABLE:zero-target-exit-state";
+        List<String> reasons=new ArrayList<>();
+        leg.path("blockingReasons").forEach(reason->reasons.add(reason.asText()));
+        assertThat(reasons).doesNotHaveDuplicates().contains(sharedReason);
+
+        List<String> affectedRules=new ArrayList<>();
+        for(JsonNode receipt:leg.path("receipts")){
+            if(!sharedReason.equals(receipt.path("reason").asText()))continue;
+            assertThat(receipt.path("status").asText()).isEqualTo("UNAVAILABLE");
+            affectedRules.add(receipt.path("ruleId").asText());
+        }
+        assertThat(affectedRules).doesNotHaveDuplicates().contains("POSITION","PENDING","EXECUTION_ACCOUNT");
+        assertThat(leg.path("receipts").size()).isEqualTo(SrppZeroTargetHighZoneExitCalculator.GATES.size());
+    }
     @Test void belowHighAndConsumedCoreWaitLocally()throws Exception{
         ObjectNode x=fixture(false);x.withObject("/sources/market:台股:2881/radar/stock").put("week52Position","0.9499");assertThat(SrppZeroTargetHighZoneExitCalculator.calculate(context(x)).path("legs").get(0).path("units").asText()).isEqualTo("0");
         x=fixture(false);JsonNode plan=x.path("sources").path("zero-target-exit-state").path("plans").get(0);ObjectNode order=x.withObject("/sources/zero-target-exit-state/pending").withArray("orders").addObject();order.put("orderId","PENDING").put("symbol","2881").put("market","台股").put("side","SELL").put("brokerId",3).put("accountFingerprint","A").put("remainingShares","900").put("limitPrice","100").put("currency","TWD");assertThat(SrppZeroTargetHighZoneExitCalculator.calculate(context(x)).path("legs").get(0).path("units").asText()).isEqualTo("0");
