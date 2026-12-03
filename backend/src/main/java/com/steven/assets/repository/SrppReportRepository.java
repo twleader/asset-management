@@ -42,6 +42,15 @@ public class SrppReportRepository {
     public Optional<Package> latest(Scope s, String consumer) {
         return jdbc.query("SELECT * FROM srpp_report_calculation_package WHERE owner_user_id=? AND consumer=? AND trading_date=? AND report_slot=? AND policy_bundle_sha256=? AND swagger_sha256=? AND calculator_version=? AND status='FINAL' ORDER BY published_at DESC,id DESC LIMIT 1", (r,n)->pkg(r), s.owner(), consumer, s.date(), s.slot(), s.policy(), s.swagger(), s.calculator()).stream().findFirst();
     }
+    /** Checks publication metadata without loading an existing immutable package body. */
+    public boolean bothConsumersPublished(Scope scope) {
+        Long consumers = jdbc.queryForObject("""
+                SELECT count(DISTINCT consumer) FROM srpp_report_calculation_package
+                WHERE owner_user_id=? AND trading_date=? AND report_slot=? AND policy_bundle_sha256=?
+                  AND swagger_sha256=? AND calculator_version=? AND status='FINAL' AND consumer IN ('Codex','Claude')
+                """, Long.class, scope.owner(), scope.date(), scope.slot(), scope.policy(), scope.swagger(), scope.calculator());
+        return consumers != null && consumers == 2;
+    }
     @Transactional(readOnly=true)
     public void visitPriorReportReservations(long owner, LocalDate from, LocalDate date, String slot, Consumer<String> visitor) {
         // One consumer copy per shared base. Never discard an earlier actionable revision without an exact fill link.
@@ -63,10 +72,13 @@ public class SrppReportRepository {
         visitRows("SELECT DISTINCT ON (shared_calculation_id) " + RESERVATION_METADATA + " FROM srpp_report_calculation_package WHERE owner_user_id=? AND (trading_date<? OR (trading_date=? AND report_slot<?)) ORDER BY shared_calculation_id,published_at,id",
                 visitor, SrppReportRepository::reservationRef, owner, date, date, slot);
     }
+    static final String RESERVATION_IDENTITY = "owner_user_id=? AND id=? AND shared_calculation_id=? AND consumer=? AND trading_date=? AND report_slot=? AND policy_bundle_sha256=? AND swagger_sha256=? AND calculator_version=? AND consumer_state_sha256=? AND input_snapshot_sha256=? AND content_sha256=? AND status=? AND published_at=?";
     public Optional<String> reservationBody(ReservationRef ref) {
         Scope s=ref.scope();
-        return jdbc.query("SELECT content_jcs FROM srpp_report_calculation_package WHERE owner_user_id=? AND id=? AND shared_calculation_id=? AND consumer=? AND trading_date=? AND report_slot=? AND policy_bundle_sha256=? AND swagger_sha256=? AND calculator_version=? AND consumer_state_sha256=? AND input_snapshot_sha256=? AND content_sha256=? AND status=? AND published_at=?",
-                (row,n)->row.getString(1), s.owner(), ref.id(), ref.sharedId(), ref.consumer(), s.date(), s.slot(), s.policy(), s.swagger(), s.calculator(), ref.stateHash(), ref.inputHash(), ref.contentHash(), ref.status(), Timestamp.from(ref.publishedAt())).stream().findFirst();
+        return jdbc.query("SELECT content_jcs FROM srpp_report_calculation_package WHERE " + RESERVATION_IDENTITY,
+                (row,n)->row.getString(1), s.owner(), ref.id(), ref.sharedId(), ref.consumer(), s.date(), s.slot(),
+                s.policy(), s.swagger(), s.calculator(), ref.stateHash(), ref.inputHash(), ref.contentHash(),
+                ref.status(), Timestamp.from(ref.publishedAt())).stream().findFirst();
     }
     private void visit(String sql, Consumer<String> visitor, Object... parameters) {
         visitRows(sql,visitor,row->row.getString(1),parameters);

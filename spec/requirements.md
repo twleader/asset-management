@@ -7362,6 +7362,16 @@ SRPP 兩軌完成逐腿判斷後，需要 9090 直接算出最終張數、限價
 9. 金融OpenAPI升1.30.0，report-calculations description明載latest純讀當前同owner DB完整static快照比對、不符/缺失503 CONTEXT_NOT_READY；fixed calculationRunId僅歷史immutable scope驗證，不受當前static fence。503描述同步，不新增route/欄位/寫入；Task504完整renderer／consumer identity／runtime／bundle／authority／registry發布鏈驗最後hash。
 
 
+### Task 647：重啟時重用已驗證的日報預留摘要（延伸 Requirement 187）
+
+**User Story：** 作為 SRPP 日報使用者，我希望 business-services 重新部署後能沿用原來源已驗證的預留摘要，避免冷啟動重新載入數千份歷史包而延誤同一規則包下的午報計算結果。
+
+- 保留 Task 629 的完整歷史 metadata 選取範圍、順序、同 owner、shared-base 去重、版本比對及失敗行為。只允許由相同不可變 package reference 驗證成功後衍生的 canonical 摘要跨重啟重用。快取不得補入此次 DB 查詢未選到的來源。
+- 以 PostgreSQL 保存每個來源 package 至多一份可重建的摘要，綁定完整 metadata SHA-256 與格式版本。命中需核對同 owner、package identity、格式、大小及 canonical 摘要的身分綁定 checksum。缺失、不符、損毀、超限或 cache 不可用時依原流程驗原始 body，原來源故障仍整輪 fail closed。 每次持久摘要讀寫含取 JDBC 連線及 I/O 等待最多 3 秒，首個實際故障後該 owner 同一次掃描旁路持久快取，其餘來源仍完整驗證。
+- 一次性補齊未驗歷史資料後，由原背景 producer 自然執行再驗收。對本輪正式主要帳戶，以服務健康後 120 秒內、且仍在午報合法時窗時取得兩軌最新 HTTP 200 FINAL 與分軌 verifier PASS 為目標。須另外證明新程序確實讀到持久摘要，已存在的午報包重播不得單獨當成冷啟動驗收。
+- 原 `SrppReportProducerScheduler.java` 已由 V3 公式身分綁定，保留檔案完整 bytes。新增獨立 `ApplicationReadyEvent` listener，排序在既有產包 listener 之前，只在交易日台北時間 14:00 後且當日精確 12:00 scope 雙軌皆已存在時，每冷啟動、每 scope 至多一次核對同 owner 的既有預留並重建摘要；使用既有交易鎖及 `readReportSource`，不啟動發布或新增 cron。衍生表資料隨原 package 資料排除於一般備份，備份保留衍生表 schema。
+- API 格式、Swagger、SRPP hash、公式、可交易性閘門、不可變 package bytes、GET 唯讀語意及寄信／下單邊界均保留。
+
 ### Task 631 事件反彈退潮規則包發布（延伸 Requirements 187／199）
 
 **User Story：** 作為 SRPP 日報使用者，我需要台美事件反彈風險提示與資產端正式規則包身分一致，且保留既有交易限制。

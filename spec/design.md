@@ -14367,6 +14367,14 @@ BFF validator 對 ACTIONABLE 債券／VT 腿要求 D215_FX PASS，並核對精�
 
 - 金融OpenAPI description屬可觀察契約：升1.30.0，latest僅以同owner當前DB static全文匹配的已發布包回200，缺失/不符503 CONTEXT_NOT_READY；fixedrun不跟當前快照比。更新503描述與version contract assertions；所有generated mirrors與SRPP schema identity/runtime/policy/asset authority由Task504同步，無新增route/schema fields，維持完整L0/D207。
 
+### Task 647：已驗證預留摘要的耐重啟快取
+
+- 以 PostgreSQL 衍生表持久化 Task 629 已驗摘要。表每個不可變 package ID 至多一列，外鍵隨來源 package 移除摘要，使用明示 owner、既有 ReservationRef 的完整 metadata SHA-256、正整數投影格式版、canonical 摘要原文、SHA-256 checksum。checksum 綁 owner、package ID、metadata hash、版本及摘要原文，供完整性查核。此表與 immutable 原包共用正式 PostgreSQL 信任邊界。
+- 先使用既有程序內快取；記憶體未命中時，以跨週或週內既有 metadata cursor 選出的 ref 查讀相同身分的持久摘要，每個 miss 只查一列小型摘要，避免每 ref 大型 body IO。持久摘要只含已驗的 `bondCandidates`／`reportRows`，驗證 canonical、型別、身分與 64 KiB UTF-8 byte 上限才可命中。只在既有 envelope/hash/metadata/leg 驗證成功後保存；競爭或重試採同來源冪等，既有 ledger 及 reservation 稽核不更動。相同來源重驗後可修復失效摘要。
+- 持久摘要讀寫使用獨立 JDBC connection 的 autocommit 單筆操作，離開操作即歸還連線。不得用會加入 producer 主交易的 transaction-aware connection，也不得在 PostgreSQL 主交易中吞掉 SQLException 繼續跑；摘要 SQL 故障不使原產包交易進入 aborted。每次 cache 讀寫的 caller 端等待上限 3 秒，涵蓋取得 JDBC 連線及 SQL／網路 I/O；JDBC statement 超時另限 2 秒。全程序共享 1 個同時 worker、零佇列，忙碌拒收、取連線失敗、SQL／網路錯誤或逾時均視為持久層故障。逾時取消工作，遲到的讀取結果不得採用，可能遲到完成的寫入限已從同一精確來源完整驗證、冪等的投影。每次 owner 掃描首次持久層 I/O 故障後，該次掃描停用持久層，其餘來源繼續原路徑，避免每份歷史包重複等連線。cache miss／錯誤回原本完整驗證，不跳過安全閘門。避免把整輪原始包或摘要陣列載入記憶體。既有 process-local admission cap、clone 與全掃成功後 prune 持續有效。每次掃描記錄記憶體命中、持久命中、完整 body 讀取及錯誤計數，僅用安全統計。
+- 原 `SrppReportProducerScheduler.java` 受 V3 公式身分綁定，保留完整 bytes。獨立且有明示順序的 `ApplicationReadyEvent` listener 在既有產包 listener 前執行，每次冷啟動至多執行一次。只在台北當日 14:00 後、可由現有快取式台股日曆確認交易日且正式 registry bundle 與嵌入 authority／Swagger 一致時，取現有快照且 ACTIVE 的 owner，使用當日 12:00 與目前 calculator 身分查 Codex、Claude 都已發布的精確 scope。取得原 owner/date 鎖後確認兩軌皆在，只用既有 `readReportSource` 暖同 owner 的摘要，單 owner 失敗具名記錄後繼續，不新增 cron、不呼叫 publisher 或其他來源。如果不是該 scope，交回原產包 listener。一般 DB 備份透過既有 `ProcessBackupDatabaseProcess` 排除可重建衍生表資料，保留 schema，避免還原時 FK 指向本已排除的歷史 package 資料。
+- 首次升級自然補齊後再從正式部署重啟驗收，須看到新程序對已補齊的 ref 持久命中、原始 body 讀取為零或具名新／未存 ref。兩軌都以同日期、12:00、同 owner、原 bundle/Swagger hash 經最新 GET 及直接同 owner L0 獨立驗證，記錄健康時間與首次成功時間。若已超過 13:30，該日不得冒稱合法午報實測；14:00 後已存在雙軌包可能使 producer 略過，僅重播既有包不證明 cache 被載入。用隔離等價重啟整合測試或下一合法午報執行提供行為證據。
+
 ### Task 630 美股交易雷達通知
 
 既有設定 API 與 BFF 使用 `(stockCode, market)`，市場擴為台股及美股，保留 owner 隔離與既有狀態選項。`PriceStreamService` 從既有 `price-update` 分流；美股只接受明示 `LIVE` 且 `closed=false` 的個股事件，並且通知評估只採用品質合格的美股 `LIVE` 決策，避免收盤回填或失效報價改動基準。同一輪台股 `0000` 展開全部台股設定，其他事件依市場與代號選 active 設定；台股展開與美股事件可同輪處理，單一市場組一次 `MarketSnapshot`、單一設定評估一次。Email 沿用收件人合併機制，由 `StockDecision.market()` 提供各列市場。無 DB、行情 producer、排程或交易雷達規則變更。
