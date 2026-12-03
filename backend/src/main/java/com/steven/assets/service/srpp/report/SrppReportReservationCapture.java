@@ -26,14 +26,19 @@ public class SrppReportReservationCapture {
     private final SrppReportRepository reports;
     private final SrppReportReservationProjectionCache projections;
     @Autowired
+    public SrppReportReservationCapture(SrppDecisionRepository decisions,SrppReportRepository reports,
+                                        SrppReportReservationProjectionStore durable){
+        this(decisions,reports,new SrppReportReservationProjectionCache(durable));
+    }
     public SrppReportReservationCapture(SrppDecisionRepository decisions,SrppReportRepository reports){this(decisions,reports,new SrppReportReservationProjectionCache());}
     SrppReportReservationCapture(SrppDecisionRepository decisions,SrppReportRepository reports,SrppReportReservationProjectionCache projections){this.decisions=decisions;this.reports=reports;this.projections=projections;}
     @Transactional(readOnly=true)
     public List<ObjectNode> read(long owner,LocalDate date,String slot){
         LocalDate from=date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));List<ObjectNode> out=new ArrayList<>();
         for(var run:decisions.reservations(owner,from,date))if(run.date().isBefore(date)||run.slot().compareTo(slot)<0)out.add((ObjectNode)SrppJcs.parseStrict(run.content()));
+        var scan=new SrppReportReservationProjectionCache.Scan();
         reports.visitPriorReportReservationMetadata(owner,from,date,slot,ref -> {
-            ObjectNode summary=projection(owner,ref);ObjectNode legacy=JsonNodeFactory.instance.objectNode();legacy.set("identity",identity(ref));legacy.put("calculationRunId",ref.id().toString());legacy.putObject("decision").set("candidates",summary.path("bondCandidates"));
+            ObjectNode summary=projection(owner,ref,scan);ObjectNode legacy=JsonNodeFactory.instance.objectNode();legacy.set("identity",identity(ref));legacy.put("calculationRunId",ref.id().toString());legacy.putObject("decision").set("candidates",summary.path("bondCandidates"));
             out.add(legacy);
         });
         logCache(owner);
@@ -43,8 +48,9 @@ public class SrppReportReservationCapture {
     public ObjectNode readReportSource(long owner,LocalDate date,String slot,String currentPolicy){
         ObjectNode source=JsonNodeFactory.instance.objectNode();source.put("ownerUserId",owner);source.put("tradingDate",date.toString());source.put("policyBundleSha256",currentPolicy);source.put("status","VERIFIED");source.put("verified",true);source.put("coverage","COMPLETE");ArrayNode rows=source.putArray("rows");Set<String> seen=new HashSet<>();
         Set<SrppReportReservationProjectionCache.Key> missingKeys=projections.ownerKeys(owner);
+        var scan=new SrppReportReservationProjectionCache.Scan();
         reports.visitUnlinkedReportReservationMetadata(owner,date,slot,ref -> {
-            var key=SrppReportReservationProjectionCache.key(ref);ObjectNode summary=projection(owner,ref);
+            var key=SrppReportReservationProjectionCache.key(ref);ObjectNode summary=projection(owner,ref,scan);
             // This bounded initial snapshot only shrinks, even when admissions saturate
             // or another reader admits new entries during the metadata traversal.
             missingKeys.remove(key);
@@ -70,9 +76,9 @@ public class SrppReportReservationCapture {
         if(!missing.isEmpty())source.put("status","UNAVAILABLE").put("verified",false).put("coverage","PARTIAL");
         return source;
     }
-    private ObjectNode projection(long owner,ReservationRef ref){
+    private ObjectNode projection(long owner,ReservationRef ref,SrppReportReservationProjectionCache.Scan scan){
         if(ref==null||ref.scope()==null||ref.scope().owner()!=owner)throw new SrppReportProblem("UPSTREAM_INVALID");
-        return projections.get(SrppReportReservationProjectionCache.key(ref),()->loadProjection(ref));
+        return projections.get(ref,scan,()->loadProjection(ref));
     }
     private ObjectNode loadProjection(ReservationRef ref){
         String raw=reports.reservationBody(ref).orElseThrow(()->new SrppReportProblem("UPSTREAM_INVALID"));
@@ -104,5 +110,5 @@ public class SrppReportReservationCapture {
         var s=ref.scope();ObjectNode identity=JsonNodeFactory.instance.objectNode();identity.put("ownerUserId",s.owner()).put("consumer",ref.consumer()).put("tradingDate",s.date().toString()).put("reportSlot",s.slot()).put("policyBundleSha256",s.policy()).put("swaggerSha256",s.swagger());
         return (ObjectNode)SrppJcs.parseStrict(SrppJcs.canonicalize(identity));
     }
-    private void logCache(long owner){var s=projections.stats();LOG.info("SRPP reservation projection cache owner={} cumulativeHits={} cumulativeMisses={} admissionRejected={} entries={} bytes={}",owner,s.hits(),s.misses(),s.admissionRejected(),s.entries(),s.bytes());}
+    private void logCache(long owner){var s=projections.stats();LOG.info("SRPP reservation projection cache owner={} cumulativeHits={} cumulativeMisses={} admissionRejected={} entries={} bytes={} durableHits={} durableErrors={} bodyLoads={}",owner,s.hits(),s.misses(),s.admissionRejected(),s.entries(),s.bytes(),s.durableHits(),s.durableErrors(),s.bodyLoads());}
 }

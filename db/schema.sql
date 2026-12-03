@@ -45,7 +45,7 @@
 --   asset-postgres 是多個 worktree 共用的可變狀態，本檔因此可能短暫含尚未 merge 的表；
 --   那不影響它的標準地位——那些 changeset 其後都會 land，本檔的下一次重產也會自動收斂。
 --
--- 產生當下表數：129 張（對照：SELECT count(*) FROM pg_tables WHERE schemaname='public';）
+-- 產生當下表數：130 張（對照：SELECT count(*) FROM pg_tables WHERE schemaname='public';）
 --
 --
 --
@@ -2849,6 +2849,25 @@ CREATE TABLE public.srpp_report_calculation_package (
 
 
 --
+-- Name: srpp_report_reservation_projection; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.srpp_report_reservation_projection (
+    package_id uuid NOT NULL,
+    owner_user_id bigint NOT NULL,
+    metadata_sha256 character(64) NOT NULL,
+    projection_version integer NOT NULL,
+    projection_jcs text NOT NULL,
+    projection_checksum character(64) NOT NULL,
+    CONSTRAINT srpp_report_reservation_projection_metadata_sha256_check CHECK ((metadata_sha256 ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT srpp_report_reservation_projection_owner_user_id_check CHECK (((owner_user_id >= 1) AND (owner_user_id <= '9007199254740991'::bigint))),
+    CONSTRAINT srpp_report_reservation_projection_projection_checksum_check CHECK ((projection_checksum ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT srpp_report_reservation_projection_projection_jcs_check CHECK (((octet_length(projection_jcs) >= 2) AND (octet_length(projection_jcs) <= 65536))),
+    CONSTRAINT srpp_report_reservation_projection_projection_version_check CHECK ((projection_version > 0))
+);
+
+
+--
 -- Name: srpp_settings_draft; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5314,6 +5333,14 @@ ALTER TABLE ONLY public.srpp_report_calculation_package
 
 
 --
+-- Name: srpp_report_reservation_projection srpp_report_reservation_projection_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.srpp_report_reservation_projection
+    ADD CONSTRAINT srpp_report_reservation_projection_pkey PRIMARY KEY (package_id);
+
+
+--
 -- Name: srpp_settings_draft srpp_settings_draft_id_owner_user_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7392,6 +7419,14 @@ ALTER TABLE ONLY public.srpp_report_calculation_package
 
 ALTER TABLE ONLY public.srpp_report_calculation_package
     ADD CONSTRAINT srpp_report_package_base_identity_fk FOREIGN KEY (shared_calculation_id, owner_user_id, trading_date, report_slot, policy_bundle_sha256, swagger_sha256, calculator_version) REFERENCES public.srpp_report_calculation_base(id, owner_user_id, trading_date, report_slot, policy_bundle_sha256, swagger_sha256, calculator_version);
+
+
+--
+-- Name: srpp_report_reservation_projection srpp_report_reservation_projection_package_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.srpp_report_reservation_projection
+    ADD CONSTRAINT srpp_report_reservation_projection_package_id_fkey FOREIGN KEY (package_id) REFERENCES public.srpp_report_calculation_package(id) ON DELETE CASCADE;
 
 
 --

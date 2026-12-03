@@ -21,10 +21,11 @@ final class ProcessBackupDatabaseProcess implements BackupDatabaseProcess {
     static final long RESTORE_TIMEOUT_SECONDS = 900;
     static final long VALIDATE_TIMEOUT_SECONDS = 300;
 
-    /** Drive data exclusions: Tasks 498/542. Schema/triggers and canonical US import/state remain backed up. */
+    /** Drive data exclusions: Tasks 498/542/647. Schema/triggers and canonical US import/state remain backed up. */
     static final String EXCLUDED_DATA_AI_FLOW_RUN = "public.ai_flow_run";
     static final String EXCLUDED_DATA_AI_FLOW_EVENT = "public.ai_flow_event";
     static final String EXCLUDED_DATA_SRPP_REPORT_PACKAGE = "public.srpp_report_calculation_package";
+    static final String EXCLUDED_DATA_SRPP_REPORT_RESERVATION_PROJECTION = "public.srpp_report_reservation_projection";
     static final String EXCLUDED_DATA_SRPP_REPORT_BASE = "public.srpp_report_calculation_base";
     static final String EXCLUDED_DATA_SRPP_US_REPORT_PACKAGE = "public.srpp_us_report_package";
     static final String EXCLUDED_DATA_SRPP_US_WATCH_TRANSITION = "public.srpp_us_watch_transition";
@@ -32,6 +33,7 @@ final class ProcessBackupDatabaseProcess implements BackupDatabaseProcess {
             EXCLUDED_DATA_AI_FLOW_RUN,
             EXCLUDED_DATA_AI_FLOW_EVENT,
             EXCLUDED_DATA_SRPP_REPORT_PACKAGE,
+            EXCLUDED_DATA_SRPP_REPORT_RESERVATION_PROJECTION,
             EXCLUDED_DATA_SRPP_REPORT_BASE,
             EXCLUDED_DATA_SRPP_US_REPORT_PACKAGE,
             EXCLUDED_DATA_SRPP_US_WATCH_TRANSITION);
