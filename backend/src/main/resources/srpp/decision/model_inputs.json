@@ -359,7 +359,7 @@
         "VT": 350,
         "VOO": 700
       },
-      "funding": "All three legs use all own-bank USD deposits (demand plus term), pooled without a per-bank or demand/term split. The actual debit bank is disclosed but never a gate. USD is investment-only and carries no TWD living-reserve allocation. D-234 (Steven 2026-11-22): once pooled USD deposits cannot cover an instruction, Cathay debits that VT/VOO instruction in TWD instead; the TWD equivalent (USD amount x same-round verified bank spot selling rate, plus fee) is then a TWD funding commitment on its debit date and must keep the D-152 TWD post-buy floors (term 800,000 / total 1,550,000, inflation-indexed).",
+      "funding": "All three legs use all own-bank USD deposits (demand plus term), pooled without a per-bank or demand/term split. The actual debit bank is disclosed but never a gate. USD is investment-only and carries no TWD living-reserve allocation. D-234 (Steven 2026-11-22): once pooled USD deposits cannot cover an instruction, Cathay debits that VT/VOO instruction in TWD instead; the TWD equivalent (USD amount x same-round verified bank spot selling rate, plus fee) is then a TWD funding commitment on its debit date and must keep the D-238 TWD post-buy floors (term 800,000 / total 3,050,000, inflation-indexed).",
       "stop": "Do not redeem, transfer, exchange or alter a broker instruction automatically. The report checks the applicable total-deposit rule and reveals a shortfall; Steven handles any term-deposit redemption.",
       "vt_role_note": "The VT leg is a small maintenance-scale recurring buy on the now-satellite VT (2.5% target under D-214). It is bounded by the ordinary equity_purchase_room individual-target and global-equity-group cap (28% under D-220), so it cannot push VT further over its target or upper band even while active; it does not use the VOO weekly/monthly batch cadence. D-234 (2026-11-22): it counts toward the separate VT build cap in global_equity_build_cadence_d141.VT, which builds VT to its 2.5% target through 2027-06-30.",
       "voo_target_band_effect": "The two VOO legs remain inside VOO's global_equity_build_cadence_d141 monthly baseline (see that block's own scheduled_dca, now 700 USD-equivalent/month). Strategic target and monitoring bands still govern separate discretionary buys; they do not fabricate, redirect or accelerate a recurring debit."
@@ -728,7 +728,7 @@
       "tradability_unavailable_note": "TRADABILITY_SOURCE_UNAVAILABLE stays L2 and its only effect is the limit price: take the first level on the opposite side of the book, rounded to a legal tick. Lot count is untouched. A hit on a disposition/attention list remains a full L1 block.",
       "twd_demand_deposit_balance_is_a_gate": false,
       "twd_total_deposits_post_purchase_is_a_gate": true,
-      "twd_deposit_balance_note": "D-152 removes a per-bank, demand-versus-term availability gate. A TWD buy instead passes only when the post-purchase snapshot retains at least TWD 800,000 in term deposits and at least TWD 1,550,000 in total TWD deposits. The report may disclose bank and deposit-type detail, but Steven—not the report—handles any redemption needed to make the actual debit.",
+      "twd_deposit_balance_note": "D-152 removes a per-bank, demand-versus-term availability gate. A TWD buy instead passes only when the post-purchase snapshot retains at least TWD 800,000 in term deposits and at least TWD 3,050,000 in total TWD deposits under D-238, subject to the D-224 qualified bear branch. The report may disclose bank and deposit-type detail, but Steven—not the report—handles any redemption needed to make the actual debit.",
       "twd_funding_gate_preserves": [
         "L0 item 3: /api/assets/latest holdings, totals and per-bank snapshot.deposits reconciliation remains a whole-round hard gate - that is data integrity, not an availability test",
         "deposit amounts still feed total assets, the cash weight and all allocation maths",
@@ -1108,8 +1108,8 @@
     "three_year_living_reserve": 2250000,
     "purchasing_power_base_year": 2026,
     "annual_inflation_rate": 0.0225,
-    "retirement_cash_formula": "D-193 separates the emergency reserve from ordinary spending: protect a 2026-08-real TWD 800,000 term-deposit sleeve plus TWD 800,000 of Taiwan-listed 00865B in TWD; retain a separate TWD 750,000 living-cash floor. TWD security purchases must leave at least TWD 800,000 in term deposits and TWD 1,550,000 in total TWD bank deposits.",
-    "deployable_cash_formula": "For a TWD stock or ETF purchase, use settled all-bank TWD deposits only if the post-purchase balance retains the daily elapsed-time indexed 2026-08-real TWD 800,000 term-deposit floor and TWD 1,550,000 total-deposit floor (emergency term-deposit target plus the TWD 750,000 living floor). Emergency 00865B is segregated, is not a bank deposit, and cannot fund ordinary investment or living expenses. USD is investment-only. No report redeems, transfers, converts, or orders.",
+    "retirement_cash_formula": "D-193 separates the emergency reserve from ordinary spending: protect a 2026-08-real TWD 800,000 term-deposit sleeve plus TWD 800,000 of Taiwan-listed 00865B in TWD; retain a separate TWD 750,000 living-cash floor. D-238 ordinarily requires TWD security purchases to leave at least TWD 800,000 in term deposits and TWD 3,050,000 total TWD deposits. Under D-224 a qualified bear window may lower the total floor to TWD 2,300,000 only through verified living term deposits.",
+    "deployable_cash_formula": "For a TWD stock or ETF purchase, use settled all-bank TWD deposits only if the post-purchase balance retains the daily elapsed-time indexed 2026-08-real TWD 800,000 term-deposit floor and D-238 TWD 3,050,000 ordinary total-deposit floor, or at least TWD 2,300,000 under the D-224 verified bear branch. Emergency 00865B is segregated, is not a bank deposit, and cannot fund ordinary investment or living expenses. USD is investment-only. No report redeems, transfers, converts, or orders.",
     "twd_policy_amount_basis_d150": {
       "decision": "D-152",
       "base_year": 2026,
@@ -1150,7 +1150,7 @@
       "bull_refill_requirement": "Qualified bull market: rebuild the living-reserve component to the daily elapsed-time indexed nominal equivalent of 2026-08-real TWD 2,250,000; a shortfall is reported and never creates an automatic sale or order.",
       "bear_deployment_rule": "D-224: qualified bear markets may use at most one indexed year of verified living term deposits. Protect remaining living term deposits and all living demand deposits.",
       "bank_pooling": "Aggregate all own settled deposits by currency across banks. No single-bank veto; assume zero transfer fees within user-confirmed free monthly allowances. No transfer is executed.",
-      "twd_deposit_balance_note": "D-193: after every TWD stock or ETF buy, retain at least the indexed TWD 800,000 emergency term-deposit sleeve and TWD 1,550,000 total TWD deposits (that sleeve plus the separate 750,000 TWD living floor). The emergency 800,000 TWD-value Taiwan-listed 00865B sleeve is separately designated, is not a bank deposit, and is not an ordinary funding source.",
+      "twd_deposit_balance_note": "D-238: retain the indexed TWD 800,000 emergency term-deposit sleeve and ordinarily TWD 3,050,000 total TWD deposits; the D-224 verified bear branch may lower the total floor to TWD 2,300,000. The emergency 800,000 TWD-value Taiwan-listed 00865B sleeve is separately designated, is not a bank deposit, and is not an ordinary funding source.",
       "twd_funding_gate_preserves": []
     },
     "per_symbol_radar_gate_d150": {
@@ -1206,7 +1206,7 @@
     "crash_trigger_drawdown": 0.25,
     "crash_deployment_limit": null,
     "crash_tranches": null,
-    "crash_deployment_rule": "D-152 has no fixed order size. A qualified bear market may use up to TWD 1,500,000 from the three-year living reserve for low buys, but must leave TWD 800,000 in term deposits and at least TWD 1,550,000 in total TWD deposits after the purchase. USD remains investment-only. Then eligible cash and up to the capacity above the 5% non-emergency bond floor of eligible bond ETFs may be used: fill four-fund high-dividend deficits to the 13.33333333% target first, then route remaining capacity to VOO and 0050 at 4:1 after all costs.",
+    "crash_deployment_rule": "D-152 has no fixed order size. Under D-224 a qualified bear window may use up to an indexed TWD 750,000 cumulatively from verified living term deposits, retaining the remaining living term deposits and all living demand deposits. Keep TWD 800,000 in emergency term deposits and at least TWD 2,300,000 in total TWD deposits after the purchase. USD remains investment-only. Then eligible cash and up to the capacity above the 5% non-emergency bond floor of eligible bond ETFs may be used: fill four-fund high-dividend deficits to the 13.33333333% target first, then route remaining capacity to VOO and 0050 at 4:1 after all costs.",
     "dynamic_allocation_policy_d141": {
       "clarified_by": "D-192",
       "normal_equity_floor": 0.5,
@@ -1500,7 +1500,7 @@
         }
       ],
       "target_or_upper_band_stops_dca": false,
-      "funding_source": "D-152: USD legs pool all own-bank USD deposits (demand plus term); the TWD leg and all TWD stock buys check post-purchase TWD term deposits >=800,000 and total TWD deposits >=1,550,000. The actual debit bank is disclosure only. USD is investment-only. A report never performs the redemption, exchange, transfer or broker action.",
+      "funding_source": "D-152: USD legs pool all own-bank USD deposits (demand plus term); the TWD leg and all TWD stock buys check post-purchase TWD term deposits >=800,000 and total TWD deposits ordinarily >=3,050,000 under D-238. The actual debit bank is disclosure only. USD is investment-only. A report never performs the redemption, exchange, transfer or broker action.",
       "retirement_date_is_mandatory_conversion_deadline": false,
       "disposal_window_start_age": 70,
       "disposal_window_start": "2040-10-15",
@@ -2060,7 +2060,7 @@
     },
     "living_runway_policy_d145": {
       "decision": "D-236",
-      "purpose": "The 2026-08-real TWD 2,250,000 three-year living reserve is daily elapsed-time indexed for live nominal checks and replenished in a qualified bull market. In a qualified bear market, up to the daily elapsed-time indexed 2026-08-real TWD 1,500,000 may be used for low buys, but its daily elapsed-time indexed 2026-08-real TWD 750,000 one-year floor is never crossed.",
+      "purpose": "The 2026-08-real TWD 2,250,000 three-year living reserve is daily elapsed-time indexed for live nominal checks and replenished in a qualified bull market. Under D-224 a qualified bear window may deploy up to the indexed 2026-08-real TWD 750,000 cumulatively from verified living term deposits, retaining the remaining living term deposits and all living demand deposits.",
       "permanent_reserve_instrument": "D193_EMERGENCY_RESERVE_800K_TWD_TERM_DEPOSIT_PLUS_800K_TWD_VALUE_TAIWAN_LISTED_00865B",
       "permanent_reserve_twd": 1600000,
       "amount_basis": "2026_08_REAL_TWD_ELAPSED_DAY_INDEXED_FOR_LIVE_GATES",
@@ -2071,11 +2071,11 @@
       "living_reserve_floor_twd": 750000,
       "living_reserve_refill_months": 0,
       "floor_follows_scenario_spending": false,
-      "floor_note": "Hard living cash floor remains TWD 750,000 in 2026-08-real terms. The D-193 emergency term-deposit sleeve is TWD 800,000; together they form the TWD 1,550,000 post-purchase bank-deposit floor. The emergency 00865B sleeve is segregated outside bank deposits.",
+      "floor_note": "Hard living cash floor remains TWD 750,000 in 2026-08-real terms. The D-193 emergency term-deposit sleeve is TWD 800,000; the distinct D-238 purchase funding floor is TWD 3,050,000 ordinarily and at least TWD 2,300,000 in the qualified D-224 bear branch. The emergency 00865B sleeve is segregated outside bank deposits.",
       "refill_normal": "Outside a qualified bull market, retain at least the TWD 750,000 floor. No automatic sale, redemption or order is authorized merely because the TWD 2,250,000 ceiling is not full.",
       "refill_at_qualified_high": "When equity or bonds are at a qualified high, refill all the way to the 2,250,000 ceiling in one action while selling is cheap.",
-      "bear_window_behaviour": "DEPLOY_UP_TO_TWO_YEARS_KEEP_750K_FLOOR",
-      "bear_window_note": "A verified bear window may deploy up to the TWD 1,500,000 difference between the ceiling and floor for low buys. The runway may not fall below TWD 750,000; preserving that floor is a safety limit, not authorization to force a sale or a purchase.",
+      "bear_window_behaviour": "DEPLOY_UP_TO_ONE_YEAR_OF_VERIFIED_LIVING_TERM_DEPOSITS",
+      "bear_window_note": "Under D-224 a verified bear window may deploy at most one indexed year (TWD 750,000) cumulatively from verified living term deposits. Preserve the remaining living term deposits and all living demand deposits; the separate operating runway floor does not create deployment capacity.",
       "bond_high_signal_modeled": false,
       "bond_high_note": "The Monte Carlo has only an equity high signal, so only the equity branch of 'either stocks or bonds at a high' is simulated. Daily operations may still use qualified bond high evidence. Modelling fewer full refills is the conservative direction; tracked in review/OPEN_ISSUES.md."
     },
@@ -2985,7 +2985,7 @@
       "enabled": true,
       "accepted_date": "2026-12-01",
       "twd_total_deposit_floor_twd_2026_real": 3050000,
-      "floor_composition": "800000 emergency term deposit + 3 x 750000 living reserve; TWD term plus demand deposits across all own banks; inflation-indexed by the existing D-150 daily basis; qualified bear deployment of up to 1500000 living reserve lowers it to 1550000",
+      "floor_composition": "800000 emergency term deposit + 3 x 750000 living reserve; TWD term plus demand deposits across all own banks; inflation-indexed by the existing D-150 daily basis; D-224 qualified bear deployment of up to 750000 from verified living term deposits can lower it to 2300000",
       "d218_approved_wave_required": false,
       "d218_stage_budget_required": false,
       "d218_stabilization_basis": "D198_TWENTY_COMPLETED_SESSION_OBSERVATION",
