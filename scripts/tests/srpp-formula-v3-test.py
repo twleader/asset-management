@@ -37,6 +37,8 @@ class FormulaV3Test(unittest.TestCase):
                         for name in value.get("sourceSha256", {})}
             declared.update("asset-management/" + name for name in GEN.ZERO_TARGET_JAVA_SOURCES)
             declared.update("SRPP/" + name for name in GEN.ZERO_TARGET_PYTHON_SOURCES)
+            declared.update("asset-management/" + name for name in GEN.CATHAY_PLANNING_JAVA_SOURCES)
+            declared.add("SRPP/" + GEN.CATHAY_PLANNING_PYTHON_SOURCE)
             for name in declared:
                 prefix, relative = name.split("/", 1)
                 destination = (root if prefix == "asset-management" else srpp) / relative
@@ -57,6 +59,10 @@ class FormulaV3Test(unittest.TestCase):
                                  set(value["calculations"]["dividendStabilization"]["sourceSha256"]))
                 self.assertEqual("ZERO_TARGET_HIGH_ZONE_EXIT_D236", value["calculations"]["zeroTargetHighZoneExit"]["calculationId"])
                 self.assertIn("SRPP/scripts/correction_dip.py", value["calculations"]["zeroTargetHighZoneExit"]["sourceSha256"])
+                planning = value["calculations"]["cathayUsFundingPlanning"]
+                self.assertEqual("CATHAY_US_FUNDING_PLANNING", planning["calculationId"])
+                self.assertEqual({"asset-management/" + source for source in GEN.CATHAY_PLANNING_JAVA_SOURCES}
+                                 | {"SRPP/" + GEN.CATHAY_PLANNING_PYTHON_SOURCE}, set(planning["sourceSha256"]))
                 python_source.write_text("# changed isolated source\n")
                 with self.assertRaisesRegex(ValueError, "FORMULA_V3_SOURCE_OR_ARTIFACT_DRIFT"):
                     GEN.generate(srpp, True)
@@ -68,12 +74,17 @@ class FormulaV3Test(unittest.TestCase):
                         "backend/src/main/java/com/steven/assets/service/srpp/report/FileSrppReportConsumerState.java",
                         "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/VooCompletedEvidenceProof.java",
                         GEN.ZERO_TARGET_JAVA_SOURCES[0],
+                        *GEN.CATHAY_PLANNING_JAVA_SOURCES,
                         "bff/src/main/java/com/steven/assets/bff/publicsrpp/SrppCompletionReserveAllocation.java"):
                     source = root / name
                     source.write_text("// changed independent strategy source\n")
                     with self.assertRaisesRegex(ValueError, "FORMULA_V3_SOURCE_OR_ARTIFACT_DRIFT"):
                         GEN.generate(srpp, True)
                     GEN.generate(srpp, False)
+                (srpp / GEN.CATHAY_PLANNING_PYTHON_SOURCE).write_text("# changed independent planning source\n")
+                with self.assertRaisesRegex(ValueError, "FORMULA_V3_SOURCE_OR_ARTIFACT_DRIFT"):
+                    GEN.generate(srpp, True)
+                GEN.generate(srpp, False)
                 (root / GEN.JAVA_SOURCES[0]).unlink()
                 with self.assertRaises(FileNotFoundError):
                     GEN.generate(srpp, True)

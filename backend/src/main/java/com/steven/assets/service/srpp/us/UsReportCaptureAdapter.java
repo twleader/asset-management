@@ -27,8 +27,12 @@ public class UsReportCaptureAdapter implements UsReportCapturePort {
     private final StockPriceHistoryRepository history;private final StockDividendHistoryRepository dividends;
     private final TechnicalIndicatorService indicators;private final UsReportCalendar calendar;private final SrppReportAuthority authority;
     private final PublishedSwaggerIdentity swagger;private final ObjectMapper mapper;private final Clock clock;
-    @Autowired public UsReportCaptureAdapter(LatestAssetsService assets,PriceQueryService prices,TradingRadarService radar,StockPriceHistoryRepository history,StockDividendHistoryRepository dividends,TechnicalIndicatorService indicators,UsReportCalendar calendar,SrppReportAuthority authority,PublishedSwaggerIdentity swagger,ObjectMapper mapper){this(assets,prices,radar,history,dividends,indicators,calendar,authority,swagger,mapper,Clock.systemUTC());}
-    UsReportCaptureAdapter(LatestAssetsService assets,PriceQueryService prices,TradingRadarService radar,StockPriceHistoryRepository history,StockDividendHistoryRepository dividends,TechnicalIndicatorService indicators,UsReportCalendar calendar,SrppReportAuthority authority,PublishedSwaggerIdentity swagger,ObjectMapper mapper,Clock clock){this.assets=assets;this.prices=prices;this.radar=radar;this.history=history;this.dividends=dividends;this.indicators=indicators;this.calendar=calendar;this.authority=authority;this.swagger=swagger;this.mapper=mapper;this.clock=clock;}
+    private final UsdTwdLiveRateService bankFx;
+
+    @Autowired public UsReportCaptureAdapter(LatestAssetsService assets,PriceQueryService prices,TradingRadarService radar,StockPriceHistoryRepository history,StockDividendHistoryRepository dividends,TechnicalIndicatorService indicators,UsReportCalendar calendar,SrppReportAuthority authority,PublishedSwaggerIdentity swagger,ObjectMapper mapper,UsdTwdLiveRateService bankFx){this(assets,prices,radar,history,dividends,indicators,calendar,authority,swagger,mapper,Clock.systemUTC(),bankFx);}
+    UsReportCaptureAdapter(LatestAssetsService assets,PriceQueryService prices,TradingRadarService radar,StockPriceHistoryRepository history,StockDividendHistoryRepository dividends,TechnicalIndicatorService indicators,UsReportCalendar calendar,SrppReportAuthority authority,PublishedSwaggerIdentity swagger,ObjectMapper mapper){this(assets,prices,radar,history,dividends,indicators,calendar,authority,swagger,mapper,Clock.systemUTC(),null);}
+    UsReportCaptureAdapter(LatestAssetsService assets,PriceQueryService prices,TradingRadarService radar,StockPriceHistoryRepository history,StockDividendHistoryRepository dividends,TechnicalIndicatorService indicators,UsReportCalendar calendar,SrppReportAuthority authority,PublishedSwaggerIdentity swagger,ObjectMapper mapper,Clock clock){this(assets,prices,radar,history,dividends,indicators,calendar,authority,swagger,mapper,clock,null);}
+    UsReportCaptureAdapter(LatestAssetsService assets,PriceQueryService prices,TradingRadarService radar,StockPriceHistoryRepository history,StockDividendHistoryRepository dividends,TechnicalIndicatorService indicators,UsReportCalendar calendar,SrppReportAuthority authority,PublishedSwaggerIdentity swagger,ObjectMapper mapper,Clock clock,UsdTwdLiveRateService bankFx){this.assets=assets;this.prices=prices;this.radar=radar;this.history=history;this.dividends=dividends;this.indicators=indicators;this.calendar=calendar;this.authority=authority;this.swagger=swagger;this.mapper=mapper;this.clock=clock;this.bankFx=bankFx;}
     @Override
     @Transactional(propagation=Propagation.NOT_SUPPORTED)
     public Frozen capture(long owner,LocalDate date,Set<String> watchedSymbols,LocalDate earliestBasis){
@@ -92,6 +96,8 @@ public class UsReportCaptureAdapter implements UsReportCapturePort {
         }
         boolean d236=SrppZeroTargetHighZoneExitCalculator.current(model);
         if(d236)for(JsonNode row:symbols)if(!row.has("book"))((ObjectNode)row).putObject("book").put("available",false).put("reason","D236_US_NATIVE_BOOK_CANONICAL_SOURCE_UNAVAILABLE");
+        boolean fundingPlanningEnabled=CathayUsFundingPlanning.enabled(model);
+        UsdTwdLiveRateService.LiveRate planningRate=fundingPlanningEnabled && asset!=null ? cachedBankRate() : null;
         Instant at=clock.instant();tactical.put("asof",at.toString());
         if(asset!=null&&!freshAssets(asset,at)){
             asset=null;rawAssets=NullNode.instance;held.clear();gaps.add("ASSETS_CURRENT_ROUND_STALE");universe.clear();universe.addAll(listed);universe.addAll(watched);array(universeSource,"holdingSymbols",held);array(universeSource,"symbols",universe);tactical.putNull("total_assets_twd");
@@ -104,6 +110,10 @@ public class UsReportCaptureAdapter implements UsReportCapturePort {
         universeSource.set("reasonCodes",gaps.deepCopy());universeSource.put("coverage",gaps.isEmpty()?"COMPLETE":"PARTIAL");gaps.forEach(tacticalGaps::add);
         ObjectNode authored=J.objectNode().put("rawModelBytes",authority.decision().modelBytes()).put("rawManifestBytes",authority.decision().manifestBytes()).put("bundleHash",authority.decision().policy().bundleHash()).put("modelInputsSha256",authority.decision().policy().modelHash()).put("policyManifestSha256",authority.decision().policy().manifestHash()).put("watchPolicySha256",UsCoreSellCalculator.watchPolicyFingerprint(policy));
         source(sources,vector,"assets",rawAssets,at,asset==null?"NONE":valuationComplete?"COMPLETE":"PARTIAL",asset==null?"UNAVAILABLE":"VERIFIED");
+        if(fundingPlanningEnabled){
+            ObjectNode planning=CathayUsFundingPlanning.evaluate(owner,date,at,rawAssets,model,CathayUsFundingPlanning.quote(planningRate));
+            source(sources,vector,CathayUsFundingPlanning.SOURCE,planning,at,CathayUsFundingPlanning.coverage(planning),CathayUsFundingPlanning.validation(planning));
+        }
         source(sources,vector,"policy",authored,at,"COMPLETE","VERIFIED");source(sources,vector,"swagger",J.objectNode().put("sha256",swagger.sha256().orElseThrow(()->new UsReportProblem("CONTEXT_NOT_READY"))),at,"COMPLETE","VERIFIED");
         source(sources,vector,"calendar",calendarSource,at,days.isEmpty()?"NONE":"COMPLETE",days.isEmpty()?"UNAVAILABLE":"VERIFIED");
         source(sources,vector,"universe",universeSource,at,gaps.isEmpty()?"COMPLETE":"PARTIAL",gaps.isEmpty()?"VERIFIED":"UNAVAILABLE");source(sources,vector,"market",market,at,"PARTIAL","VERIFIED");source(sources,vector,"us-tactical",tactical,at,candidates.isEmpty()&&gaps.isEmpty()?"COMPLETE":"PARTIAL",candidates.isEmpty()&&gaps.isEmpty()?"VERIFIED":"UNAVAILABLE");
@@ -112,6 +122,10 @@ public class UsReportCaptureAdapter implements UsReportCapturePort {
             source(sources,vector,id,unavailable,at,"NONE","UNAVAILABLE");
         }
         return new Frozen(sources,vector,at);
+    }
+    private UsdTwdLiveRateService.LiveRate cachedBankRate(){
+        if(bankFx==null)return null;
+        try{return bankFx.getCachedLiveRate();}catch(RuntimeException unavailable){return null;}
     }
     private static final class AssetsStale extends RuntimeException {}
     private static boolean freshAssets(LatestAssetsDto.Response a,Instant at){return a.generatedAt()!=null&&!a.generatedAt().isAfter(at)&&Duration.between(a.generatedAt(),at).compareTo(Duration.ofSeconds(300))<=0;}

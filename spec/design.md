@@ -12867,6 +12867,8 @@ Pure calculator fixtures must include genuinely ACTIONABLE injected verifiedpend
 
 ## Requirement 187／Task 489：SRPP D-201 report-calculations
 
+Task 654 由美股 `UsReportCaptureAdapter` 在既有 owner fence 複用已驗 frozen assets，結束擷取時讀既有唯讀即期 USD/TWD 快取。專用純計算重用 D-152 各幣別已交割資金和通膨底線，並建立 `cathay-funding-planning` 及同名 JCS 收據。來源由新政策開關顯式啟用，衍生值與缺口保留明確類型。transport schema、backend/BFF 驗證按市場與政策範圍接收，歷史包原本欄位集合仍合法。來源保持規劃用途，既有 US 模組、下單相關門檻與台股報告不變。未完整驗證跨策略委託／預留時不計算實際可下單額。
+
 Task 653：SRPP 台股既有 writer 發布可追溯的前序觀察版本，asset producer 以實際重用的 frozen base cutoff 讀相符版本，驗同身分、包／行情來源、有界讀取及未來時間。正式 GET 不參與寫入。
 
 Task 652：外部行情服務從既有盤後背景入口對 VOO 固定 320 個完成交易日逐日比對，供既有完成週與 D-222 最後 252 根，並以 Vanguard 正典金額還原。資產服務依明確交易日與截止讀取，重算標準化內容及原始來源的 SHA-256，並使用同一份收據視圖產出市場來源；需求與舊資料表隔離。

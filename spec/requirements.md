@@ -6121,6 +6121,8 @@ D-201台股報告跨年度歷史交易日應由既有年度日曆來源在背景
 
 **Task 614 gateway 大型報告傳輸修正（共用 Requirement 199）：**exact GET `/api/public/srpp/report-calculations` 與 `/api/public/srpp/us-report-calculations` 必須以 `proxy_buffering off` 直接串流既有 BFF 回應，避免兩個 consumer 並行各約 9 MB 時爭用 gateway 16 MiB `/tmp` 而在 HTTP 200 後截斷。只限這兩個既有 location，不放大 tmpfs／buffer／資源；method/allowlist/timeout/header、GET 純讀、owner、schema、Swagger 與 bundle 不變。以隔離 Nginx、synthetic upstream、16 MiB tmpfs、兩個慢 client 的實際傳輸回歸：舊 buffering on 可重現 temp 寫入失敗／不完整回應，修後兩路各完整 JSON、Content-Length 與 SHA256 一致；非法 method／descendant 維持拒絕，不用正式資料或第二套 stack。
 
+**Task 654 國泰美股複委託規劃基準：**政策開關啟用時，美股正式報告發布同 owner、同輪資產和可核驗銀行現貨的美元及新台幣資金上限。各幣別先扣已知待付款，台幣保留既有通膨指數化 D-238 底線。合計以有效銀行 USD 買入價折算為新台幣，作為扣除未核驗承諾前的規劃上限。無合格匯率仍各自顯示幣別上限。任一幣別已知待付未覆蓋時合計為 null。國泰掛單與全策略預留未完整驗證，實際可下單額為 null，每筆交易仍依原交割幣別規則。台股不啟用此來源，既有歷史政策正式包維持可讀，無背景 vendor fetch 或 GET 寫入。
+
 ### Requirement 188／Tasks 490、493：API logs 的 API 名稱「全部」篩選與 30 天保留確認
 
 Task 493 的 business 參數型別轉換錯誤由既有 `GlobalExceptionHandler` 統一處理 `MethodArgumentTypeMismatchException`，回 400 與固定 detail「Invalid request parameter」，不得回傳 raw value 或型別診斷；API logs controller 不新增局部 exception handler。此 framework 參數錯誤映射共用於 business controllers，既有業務例外映射不變。
