@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from fubon_broker_service.order_results import OrderResultsService, OrderResultsError
 from fubon_broker_service.order_results_adapter import OrderResultsGatewayAdapter
+from fubon_broker_service.order_results_port import OrderPortfolioCapture
 from fubon_broker_service.sdk_gateway import SdkGateway, SdkCallError, AccountingRead, AccountingPair, OrderPortfolioRead, SelectedAccount
 from fubon_broker_service.app import create_app
 from helpers import ready_config, response, account, TOKEN
@@ -85,12 +86,34 @@ def test_exact_internal_route_token_body_query_method_before_read(tmp_path):
         assert client.post(path,headers=h).status_code==200 and gate.calls==1
 
 def test_service_accepts_neutral_port_without_sdk_or_secret_dependency():
-    from fubon_broker_service.order_results_port import OrderPortfolioCapture
     class NeutralPort:
         def read_order_portfolio(self, query_date):
             return OrderPortfolioCapture(query_date,'a'*24,(),dict(queryDate=query_date.isoformat(),accountFingerprint='a'*24,positions=[],emptyConfirmed=True))
     payload=OrderResultsService(NeutralPort(),now=lambda:NOW).read()
     assert payload['verifiedZero'] and payload['accountFingerprint']=='a'*24
+
+@pytest.mark.parametrize(("source_date", "reason"), [
+    ("2026/08/20", "STALE_SOURCE_DATE"),
+    ("2026/02/30", "INVALID_SOURCE_DATE"),
+])
+def test_neutral_port_preserves_stale_and_invalid_source_date_codes(source_date, reason):
+    orders = {key: value for key, value in row(date=source_date).items()
+              if key not in {"account", "branch_no"}}
+
+    class NeutralPort:
+        def read_order_portfolio(self, query_date):
+            fingerprint = "a" * 24
+            return OrderPortfolioCapture(query_date, fingerprint, (orders,), {
+                "queryDate": query_date.isoformat(),
+                "accountFingerprint": fingerprint,
+                "positions": [],
+                "emptyConfirmed": True,
+            })
+
+    with pytest.raises(OrderResultsError) as failed:
+        OrderResultsService(NeutralPort(), now=lambda: NOW).read()
+    assert failed.value.reason == reason
+
 
 @pytest.mark.parametrize('name,rows',[('knownzero',[]),('partial',[row()])])
 def test_neutral_boundary_keeps_original_java_fixture_and_revision_exact(name,rows):

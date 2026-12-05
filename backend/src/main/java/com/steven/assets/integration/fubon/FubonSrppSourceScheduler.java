@@ -3,6 +3,8 @@ import com.fasterxml.jackson.databind.node.*;
 import com.steven.assets.service.MarketDataService;
 import com.steven.assets.repository.BrokerRepository;
 import com.steven.assets.service.fubon.*;
+import com.steven.assets.service.fubon.FubonSrppObservationPort.FailureCode;
+import com.steven.assets.service.fubon.FubonSrppObservationPort.Unavailable;
 import com.steven.assets.srpp.SrppJcs;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -29,11 +31,42 @@ public class FubonSrppSourceScheduler {
         if(brokers.findByCode("fubon").filter(b->Boolean.TRUE.equals(b.getActive())).isEmpty())return;
         if(!inFlight.compareAndSet(false,true))return;
         try{
-            ObjectNode payload;String status,account=null,revision;
-            try{payload=adapter.observe();validate(payload,now.toLocalDate(),clock.instant());status="VERIFIED";account=payload.path("accountFingerprint").asText();revision=payload.path("revision").asText();}
-            catch(RuntimeException failure){payload=JsonNodeFactory.instance.objectNode();payload.put("schemaVersion",1);payload.put("broker","fubon");payload.put("queryDate",now.toLocalDate().toString());payload.put("capturedAt",clock.instant().toString());payload.put("complete",false);payload.put("verifiedZero",false);payload.put("reason","FUBON_OFFICIAL_CAPTURE_FAILED");status="UNAVAILABLE";revision=SrppJcs.hash(payload);payload.put("revision",revision);}
-            writer.append(new FubonSrppSourceStore.Observation(UUID.randomUUID(),owner.ownerId(),now.toLocalDate(),account,Instant.parse(payload.path("capturedAt").asText()),status,revision,payload));
-        }finally{inFlight.set(false);}
+            ObjectNode payload = capture(now.toLocalDate());
+            boolean verified = payload.path("complete").booleanValue();
+            writer.append(new FubonSrppSourceStore.Observation(UUID.randomUUID(), owner.ownerId(), now.toLocalDate(),
+                    verified ? payload.path("accountFingerprint").asText() : null,
+                    Instant.parse(payload.path("capturedAt").asText()), verified ? "VERIFIED" : "UNAVAILABLE",
+                    payload.path("revision").asText(), payload));
+        } finally {
+            inFlight.set(false);
+        }
     }
+
+    private ObjectNode capture(LocalDate date) {
+        ObjectNode payload;
+        try {
+            payload = adapter.observe();
+        } catch (Unavailable unavailable) {
+            return failedCapture(date, unavailable.code());
+        } catch (RuntimeException unexpected) {
+            return failedCapture(date, FailureCode.UPSTREAM_UNAVAILABLE);
+        }
+        try {
+            validate(payload, date, clock.instant());
+            return payload;
+        } catch (RuntimeException invalid) {
+            return failedCapture(date, FailureCode.LOCAL_VALIDATION_FAILED);
+        }
+    }
+
+    private ObjectNode failedCapture(LocalDate date, FailureCode code) {
+        ObjectNode payload = JsonNodeFactory.instance.objectNode();
+        payload.put("schemaVersion", 1).put("broker", "fubon").put("queryDate", date.toString())
+                .put("capturedAt", clock.instant().toString()).put("complete", false).put("verifiedZero", false)
+                .put("reason", "FUBON_OFFICIAL_CAPTURE_FAILED").put("failureCode", code.name());
+        payload.put("revision", SrppJcs.hash(payload));
+        return payload;
+    }
+
     static void validate(ObjectNode payload,LocalDate date,Instant now){FubonSrppSourceContract.validate(payload,date,now);}
 }

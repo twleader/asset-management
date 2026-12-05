@@ -1,6 +1,7 @@
 package com.steven.assets.service.srpp.report;
 
 import com.fasterxml.jackson.databind.node.*;
+import com.steven.assets.service.fubon.FubonSrppObservationPort.FailureCode;
 import com.steven.assets.service.fubon.FubonSrppSourceStore;
 import org.springframework.stereotype.Component;
 import java.time.*;
@@ -16,7 +17,22 @@ public class PersistedSrppReportFubonCapture implements SrppReportFubonCapturePo
         if(latest.isEmpty())return unavailable(owner,date,"FUBON_SOURCE_NOT_CAPTURED");
         var row=latest.get();
         if(row.owner()!=owner||!date.equals(row.date()))return unavailable(owner,date,"FUBON_SOURCE_IDENTITY_MISMATCH");
-        if(!"VERIFIED".equals(row.status()))return unavailable(owner,date,row.payload().path("reason").asText("FUBON_LATEST_CAPTURE_FAILED"));
+        if (!"VERIFIED".equals(row.status())) {
+            ObjectNode failed = row.payload();
+            if (!"FUBON_OFFICIAL_CAPTURE_FAILED".equals(failed.path("reason").textValue())) {
+                return unavailable(owner, date, "FUBON_LATEST_CAPTURE_FAILED");
+            }
+            Capture result = unavailable(owner, date, "FUBON_OFFICIAL_CAPTURE_FAILED");
+            String code = failed.path("failureCode").textValue();
+            if (code == null || !"UNAVAILABLE".equals(row.status())) return result;
+            try {
+                ObjectNode source = result.source();
+                source.put("failureCode", FailureCode.valueOf(code).name());
+                return new Capture(source, false);
+            } catch (IllegalArgumentException unknown) {
+                return result;
+            }
+        }
         if(row.capturedAt().isAfter(at)||Duration.between(row.capturedAt(),at).compareTo(Duration.ofSeconds(120))>0)return unavailable(owner,date,"FUBON_SOURCE_STALE");
         ObjectNode payload=row.payload();
         if(!payload.path("complete").asBoolean()||!date.toString().equals(payload.path("queryDate").asText())||row.accountFingerprint()==null||!row.accountFingerprint().equals(payload.path("accountFingerprint").asText())||!row.revision().equals(payload.path("revision").asText()))return unavailable(owner,date,"FUBON_SOURCE_IDENTITY_MISMATCH");

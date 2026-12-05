@@ -26,6 +26,37 @@ class SrppReportFubonCaptureTest {
     @Test void latestFailureNeverFallsBackToEarlierKnownZero()throws Exception{
         var p=fixture("knownzero");when(store.latest(7,DATE)).thenReturn(Optional.of(row(p,"UNAVAILABLE",AT)));assertThat(capture.capture(7,DATE,AT).verified()).isFalse();verify(store,times(1)).latest(7,DATE);
     }
+    @Test void failedRowExposesOnlyAllowlistedClassificationAndNeverConfirmsZero() {
+        ObjectNode failed = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
+                .put("reason", "FUBON_OFFICIAL_CAPTURE_FAILED").put("complete", false).put("verifiedZero", false)
+                .put("failureCode", "UPSTREAM_TIMEOUT").put("extraDetails", "synthetic-private");
+        when(store.latest(7, DATE)).thenReturn(Optional.of(row(failed, "UNAVAILABLE", AT)));
+        var result = capture.capture(7, DATE, AT);
+        assertThat(result.verified()).isFalse();
+        assertThat(result.pendingFor("00679B", "fubon").verified()).isFalse();
+        assertThat(result.source().path("reason").asText()).isEqualTo("FUBON_OFFICIAL_CAPTURE_FAILED");
+        assertThat(result.source().path("failureCode").asText()).isEqualTo("UPSTREAM_TIMEOUT");
+        assertThat(result.source().toString()).doesNotContain("synthetic-private", "orders", "verifiedZero");
+    }
+
+    @Test void olderAndInvalidFailureClassificationsKeepOnlyTheKnownMainCode() {
+        ObjectNode legacy = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
+                .put("reason", "FUBON_OFFICIAL_CAPTURE_FAILED");
+        for (ObjectNode failed : List.of(legacy, legacy.deepCopy().put("failureCode", "UPSTREAM_TIMEOUT synthetic-private"),
+                legacy.deepCopy().put("failureCode", 504))) {
+            when(store.latest(7, DATE)).thenReturn(Optional.of(row(failed, "UNAVAILABLE", AT)));
+            var result = capture.capture(7, DATE, AT);
+            assertThat(result.verified()).isFalse();
+            assertThat(result.source().path("reason").asText()).isEqualTo("FUBON_OFFICIAL_CAPTURE_FAILED");
+            assertThat(result.source().has("failureCode")).isFalse();
+        }
+        var tampered = legacy.deepCopy().put("reason", "synthetic-private").put("failureCode", "UPSTREAM_TIMEOUT");
+        when(store.latest(7, DATE)).thenReturn(Optional.of(row(tampered, "UNAVAILABLE", AT)));
+        var result = capture.capture(7, DATE, AT);
+        assertThat(result.source().path("reason").asText()).isEqualTo("FUBON_LATEST_CAPTURE_FAILED");
+        assertThat(result.source().has("failureCode")).isFalse();
+    }
+
     @Test void hashTamperingUnknownStatusAndAccountNeverUpgradeToKnownZero()throws Exception{
         for(String field:List.of("revision","status","accountFingerprint")){
             var p=fixture("partial");if(field.equals("status")){((ObjectNode)p.path("orders").get(0)).put("status",9);ObjectNode raw=p.deepCopy();raw.remove("revision");p.put("revision",SrppJcs.hash(raw));}else p.put(field,field.equals("revision")?"a".repeat(64):"b".repeat(24));when(store.latest(7,DATE)).thenReturn(Optional.of(row(p,"VERIFIED",AT)));assertThat(capture.capture(7,DATE,AT).verified()).as(field).isFalse();
