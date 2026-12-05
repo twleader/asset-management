@@ -34851,6 +34851,310 @@ Task497 A2 sealed symbol-rule-facts response；不讀 current market source。
     "fx": {
       "$ref": "#/components/schemas/SrppUsFrozenValue",
       "description": "正式USD/TWD LiveRate雙向匯率及時效證據，US股票floor必要；債券腿不借此依賴。"
+    },
+    "cathay-funding-planning": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "新政策啟用時才封存的國泰美股複委託雙幣別規劃來源。仍按單筆正式交割幣別檢查，承諾不齊時未計算可下單額。舊政策包可缺此來源。",
+      "required": [
+        "ownerUserId",
+        "sessionDate",
+        "broker",
+        "scope",
+        "settledTwd",
+        "settledUsd",
+        "knownPayablesTwd",
+        "knownPayablesUsd",
+        "termDepositsTwd",
+        "termFloorTwd",
+        "totalFloorTwd",
+        "twdUpperBoundBeforeCommitments",
+        "usdUpperBoundBeforeCommitments",
+        "combinedTwdUpperBoundBeforeCommitments",
+        "bankFx",
+        "pendingAndReservationsVerified",
+        "executableBuyCapacity",
+        "tradeAuthorization",
+        "reasonCodes"
+      ],
+      "properties": {
+        "ownerUserId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "與不可變包身分相同的正整數 owner id。"
+        },
+        "sessionDate": {
+          "type": "string",
+          "format": "date",
+          "description": "與報告身分相同的紐約 session 日期。"
+        },
+        "broker": {
+          "type": "string",
+          "const": "CATHAY_SECURITIES",
+          "description": "固定 CATHAY_SECURITIES。"
+        },
+        "scope": {
+          "type": "string",
+          "const": "US_SUB_BROKERAGE_PLANNING",
+          "description": "固定 US_SUB_BROKERAGE_PLANNING。"
+        },
+        "settledTwd": {
+          "description": "已交割新台幣存款，原幣 TWD。 來源未知時為 null。",
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SrppDecimal",
+              "description": "來源可核驗時使用原幣或指定折算幣別的十進位字串。"
+            },
+            {
+              "type": "null",
+              "description": "缺必要來源時固定 null。"
+            }
+          ]
+        },
+        "settledUsd": {
+          "description": "已交割美元存款，原幣 USD。 來源未知時為 null。",
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SrppDecimal",
+              "description": "來源可核驗時使用原幣或指定折算幣別的十進位字串。"
+            },
+            {
+              "type": "null",
+              "description": "缺必要來源時固定 null。"
+            }
+          ]
+        },
+        "knownPayablesTwd": {
+          "description": "已知新台幣未交割應付，原幣 TWD，負值或零。 來源未知時為 null。",
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SrppDecimal",
+              "description": "來源可核驗時使用原幣或指定折算幣別的十進位字串。"
+            },
+            {
+              "type": "null",
+              "description": "缺必要來源時固定 null。"
+            }
+          ]
+        },
+        "knownPayablesUsd": {
+          "description": "已知美元未交割應付，原幣 USD，負值或零。 來源未知時為 null。",
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SrppDecimal",
+              "description": "來源可核驗時使用原幣或指定折算幣別的十進位字串。"
+            },
+            {
+              "type": "null",
+              "description": "缺必要來源時固定 null。"
+            }
+          ]
+        },
+        "termDepositsTwd": {
+          "description": "已交割新台幣定存，原幣 TWD。 來源未知時為 null。",
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SrppDecimal",
+              "description": "來源可核驗時使用原幣或指定折算幣別的十進位字串。"
+            },
+            {
+              "type": "null",
+              "description": "缺必要來源時固定 null。"
+            }
+          ]
+        },
+        "termFloorTwd": {
+          "description": "同輪依既有每日通膨計算之台幣定存保護底線。 來源未知時為 null。",
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SrppDecimal",
+              "description": "來源可核驗時使用原幣或指定折算幣別的十進位字串。"
+            },
+            {
+              "type": "null",
+              "description": "缺必要來源時固定 null。"
+            }
+          ]
+        },
+        "totalFloorTwd": {
+          "description": "同輪依既有每日通膨計算之台幣總存款保護底線。 來源未知時為 null。",
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SrppDecimal",
+              "description": "來源可核驗時使用原幣或指定折算幣別的十進位字串。"
+            },
+            {
+              "type": "null",
+              "description": "缺必要來源時固定 null。"
+            }
+          ]
+        },
+        "twdUpperBoundBeforeCommitments": {
+          "description": "已扣已知待付、保護底線後之台幣規劃上限，尚未扣未核驗的掛單與預留。 來源未知時為 null。",
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SrppDecimal",
+              "description": "來源可核驗時使用原幣或指定折算幣別的十進位字串。"
+            },
+            {
+              "type": "null",
+              "description": "缺必要來源時固定 null。"
+            }
+          ]
+        },
+        "usdUpperBoundBeforeCommitments": {
+          "description": "已扣已知待付後之美元規劃上限，尚未扣未核驗的掛單與預留。 來源未知時為 null。",
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SrppDecimal",
+              "description": "來源可核驗時使用原幣或指定折算幣別的十進位字串。"
+            },
+            {
+              "type": "null",
+              "description": "缺必要來源時固定 null。"
+            }
+          ]
+        },
+        "combinedTwdUpperBoundBeforeCommitments": {
+          "description": "台幣上限加美元上限乘銀行買入價。僅為規劃折算值，無合格即期匯率、來源未知或任一幣別已知待付未覆蓋時為 null。",
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SrppDecimal",
+              "description": "來源可核驗時使用原幣或指定折算幣別的十進位字串。"
+            },
+            {
+              "type": "null",
+              "description": "缺必要來源時固定 null。"
+            }
+          ]
+        },
+        "bankFx": {
+          "description": "截止時點前已核驗銀行即期買賣價；缺合格匯率時固定 null。",
+          "anyOf": [
+            {
+              "type": "null",
+              "description": "缺經核驗銀行現貨時固定 null。"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "同輪台北商業日的即期美元買／賣價、銀行來源與時間。",
+              "required": [
+                "pair",
+                "baseCurrency",
+                "quoteCurrency",
+                "date",
+                "buyRate",
+                "sellRate",
+                "source",
+                "polledAt",
+                "sourceUpdatedAt",
+                "liveUpdateStatus",
+                "quoteStatus"
+              ],
+              "properties": {
+                "pair": {
+                  "type": "string",
+                  "const": "USD/TWD",
+                  "description": "固定 USD/TWD。"
+                },
+                "baseCurrency": {
+                  "type": "string",
+                  "const": "USD",
+                  "description": "固定 USD。"
+                },
+                "quoteCurrency": {
+                  "type": "string",
+                  "const": "TWD",
+                  "description": "固定 TWD。"
+                },
+                "date": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "截止時點的台北日期。"
+                },
+                "buyRate": {
+                  "$ref": "#/components/schemas/SrppDecimal",
+                  "description": "正值銀行即期美元買入價，美元折新台幣規劃用。"
+                },
+                "sellRate": {
+                  "$ref": "#/components/schemas/SrppDecimal",
+                  "description": "正值銀行即期美元賣出價，保留同輪原始驗證。"
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "BANK_OF_TAIWAN",
+                    "MEGA_BANK"
+                  ],
+                  "description": "來源固定字典 BANK_OF_TAIWAN 或 MEGA_BANK。"
+                },
+                "polledAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "同輪銀行快取取得時點，不得晚於截止時間。"
+                },
+                "sourceUpdatedAt": {
+                  "description": "台銀固定 null；兆豐須為同一台北日且不得晚於截止時間。",
+                  "anyOf": [
+                    {
+                      "type": "null",
+                      "description": "台銀即期資料沒有供應者時間戳。"
+                    },
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "兆豐同輪現貨的供應者時間戳。"
+                    }
+                  ]
+                },
+                "liveUpdateStatus": {
+                  "type": "string",
+                  "const": "ACTIVE",
+                  "description": "匯率輪詢心跳新鮮，固定 ACTIVE。"
+                },
+                "quoteStatus": {
+                  "type": "string",
+                  "const": "LIVE",
+                  "description": "當輪現貨狀態，固定 LIVE。"
+                }
+              }
+            }
+          ]
+        },
+        "pendingAndReservationsVerified": {
+          "type": "boolean",
+          "const": false,
+          "description": "國泰委託與全策略預留尚無完整同輪來源，固定 false。"
+        },
+        "executableBuyCapacity": {
+          "type": "null",
+          "description": "實際可下單額未知，固定 null。"
+        },
+        "tradeAuthorization": {
+          "type": "boolean",
+          "const": false,
+          "description": "資金規劃來源無交易授權，固定 false。"
+        },
+        "reasonCodes": {
+          "type": "array",
+          "description": "逐項缺口，不重複。CATHAY_PENDING_AND_RESERVATIONS_UNVERIFIED 必填，其他為 CATHAY_PLANNING_ASSETS_UNAVAILABLE、CATHAY_TWD_TERM_FLOOR_UNMET、CATHAY_KNOWN_PAYABLES_NOT_COVERED、CATHAY_PLANNING_BANK_FX_UNAVAILABLE。",
+          "uniqueItems": true,
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "description": "逐列允許 CATHAY_PENDING_AND_RESERVATIONS_UNVERIFIED、CATHAY_PLANNING_ASSETS_UNAVAILABLE、CATHAY_TWD_TERM_FLOOR_UNMET、CATHAY_KNOWN_PAYABLES_NOT_COVERED 或 CATHAY_PLANNING_BANK_FX_UNAVAILABLE。",
+            "enum": [
+              "CATHAY_PENDING_AND_RESERVATIONS_UNVERIFIED",
+              "CATHAY_PLANNING_ASSETS_UNAVAILABLE",
+              "CATHAY_TWD_TERM_FLOOR_UNMET",
+              "CATHAY_KNOWN_PAYABLES_NOT_COVERED",
+              "CATHAY_PLANNING_BANK_FX_UNAVAILABLE"
+            ]
+          }
+        }
+      }
     }
   }
 }
@@ -34870,6 +35174,7 @@ Task497 A2 sealed symbol-rule-facts response；不讀 current market source。
 | `report-reservations` | 否 | `SrppUsFrozenValue` | 否 |  | 同owner當輪預留列，ACTIVE SELL與正式掛單exact linked去重，不能把未知當零。 |
 | `classifications` | 否 | `SrppUsFrozenValue` | 否 |  | 同L0股票及基金分類，供zero-target資格與股票floor重演。 |
 | `fx` | 否 | `SrppUsFrozenValue` | 否 |  | 正式USD/TWD LiveRate雙向匯率及時效證據，US股票floor必要；債券腿不借此依賴。 |
+| `cathay-funding-planning` | 否 | `object` | 否 |  | 新政策啟用時才封存的國泰美股複委託雙幣別規劃來源。仍按單筆正式交割幣別檢查，承諾不齊時未計算可下單額。舊政策包可缺此來源。 |
 
 ### `SrppUsSourceReceipt`
 

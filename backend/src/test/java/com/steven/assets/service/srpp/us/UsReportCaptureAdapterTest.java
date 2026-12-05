@@ -44,6 +44,35 @@ class UsReportCaptureAdapterTest {
     }
     @Test void nonNullStaleOrFutureAssetsCannotSupplyMoneyOrHoldingMembership(){for(Instant generated:List.of(AT.minusSeconds(301),AT.plusSeconds(1))){ObjectNode source=assets();source.put("generatedAt",generated.toString());var f=captureWithClock(source,Clock.fixed(AT,ZoneOffset.UTC));assertThat(f.sources().path("assets").isNull()).isTrue();assertThat(f.sourceVector().path("assets").path("validation").asText()).isEqualTo("UNAVAILABLE");assertThat(f.sources().path("us-tactical").path("total_assets_twd").isNull()).isTrue();assertThat(f.sources().path("universe").path("holdingSymbols")).isEmpty();assertThat(f.sources().path("universe").path("reasonCodes")).extracting(n->n.asText()).contains("ASSETS_CURRENT_ROUND_STALE");}}
     @Test void assetsAreRecheckedAtCaptureEndAndFiveMinuteBoundaryRemainsInclusive(){for(long seconds:List.of(300L,301L)){var calls=new java.util.concurrent.atomic.AtomicInteger();Clock clock=new Clock(){public ZoneId getZone(){return ZoneOffset.UTC;}public Clock withZone(ZoneId zone){return this;}public Instant instant(){return calls.getAndIncrement()==0?AT:AT.plusSeconds(seconds);}};var f=captureWithClock(assets(),clock);if(seconds==300){assertThat(f.sources().path("assets").isNull()).isFalse();assertThat(f.sources().path("universe").path("holdingSymbols")).extracting(n->n.asText()).containsExactly("GOOGL");}else{assertThat(f.sources().path("assets").isNull()).isTrue();assertThat(f.sourceVector().path("assets").path("coverage").asText()).isEqualTo("NONE");assertThat(f.sources().path("market").path("symbols")).isEmpty();assertThat(f.sources().path("us-tactical").path("candidates")).isEmpty();assertThat(f.sources().path("us-tactical").path("total_assets_twd").isNull()).isTrue();assertThat(f.sources().path("universe").path("symbols")).isEmpty();assertThat(f.sources().path("universe").path("reasonCodes")).extracting(n->n.asText()).contains("ASSETS_CURRENT_ROUND_STALE");}}}
+    @Test void publishesSameOwnerPlanningSourceAndReadsOnlyTheBankCacheWhenPolicyEnablesIt(){
+        var model=AUTHORITY.model().deepCopy();
+        ((ObjectNode)model.path("execution_policy")).putObject("cathay_us_funding_planning").put("enabled",true);
+        var authority=mock(com.steven.assets.service.srpp.report.SrppReportAuthority.class);
+        when(authority.model()).thenReturn(model);when(authority.decision()).thenReturn(AUTHORITY.decision());
+        var assets=mock(LatestAssetsService.class);
+        when(assets.getLatestForOwner(7)).thenReturn(SrppReportFixtures.MAPPER.convertValue(assets(),LatestAssetsDto.Response.class));
+        var rates=mock(UsdTwdLiveRateService.class);
+        when(rates.getCachedLiveRate()).thenReturn(new UsdTwdLiveRateService.LiveRate("USD/TWD","USD","TWD",DAY,
+                new java.math.BigDecimal("31"),new java.math.BigDecimal("32"),"BANK_OF_TAIWAN",AT.minusSeconds(1),null,"ACTIVE","LIVE"));
+        var radar=mock(TradingRadarService.class);var prices=mock(PriceQueryService.class);
+        when(prices.getLiveBatch(anySet(),anyMap())).thenReturn(Map.of());
+        var swagger=mock(PublishedSwaggerIdentity.class);when(swagger.sha256()).thenReturn(Optional.of(SWAGGER));
+        var adapter=new UsReportCaptureAdapter(assets,prices,radar,mock(StockPriceHistoryRepository.class),
+                mock(StockDividendHistoryRepository.class),mock(TechnicalIndicatorService.class),calendar(),authority,swagger,
+                SrppReportFixtures.MAPPER,Clock.fixed(AT,ZoneOffset.UTC),rates);
+        var frozen=adapter.capture(7,DAY,Set.of(),null);
+        String id="cathay-funding-planning";var planning=frozen.sources().path(id);var receipt=frozen.sourceVector().path(id);
+        assertThat(planning.path("ownerUserId").longValue()).isEqualTo(7);
+        assertThat(planning.path("settledTwd").asText()).isEqualTo("100000");
+        assertThat(planning.path("twdUpperBoundBeforeCommitments").asText()).isEqualTo("0");
+        assertThat(planning.path("bankFx").path("buyRate").asText()).isEqualTo("31");
+        assertThat(planning.path("executableBuyCapacity").isNull()).isTrue();
+        assertThat(receipt.path("sha256").asText()).isEqualTo(com.steven.assets.srpp.SrppJcs.hash(planning));
+        assertThat(receipt.path("coverage").asText()).isEqualTo("COMPLETE");
+        verify(assets).getLatestForOwner(7);
+        verify(rates).getCachedLiveRate();verifyNoMoreInteractions(rates);
+    }
+
     private static UsReportCapturePort.Frozen captureWithClock(ObjectNode source,Clock clock){var assets=mock(LatestAssetsService.class);when(assets.getLatestForOwner(7)).thenReturn(SrppReportFixtures.MAPPER.convertValue(source,LatestAssetsDto.Response.class));var radar=mock(TradingRadarService.class);ObjectNode list=JsonNodeFactory.instance.objectNode();list.putArray("stocks");when(radar.getListForOwner(7)).thenReturn(SrppReportFixtures.MAPPER.convertValue(list,TradingRadarDto.ListResponse.class));var prices=mock(PriceQueryService.class);when(prices.getLiveBatch(anySet(),anyMap())).thenReturn(Map.of());var history=mock(StockPriceHistoryRepository.class);when(history.findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc(any(),any(),any(),any())).thenReturn(List.of());var swagger=mock(PublishedSwaggerIdentity.class);when(swagger.sha256()).thenReturn(Optional.of(SWAGGER));var adapter=new UsReportCaptureAdapter(assets,prices,radar,history,mock(StockDividendHistoryRepository.class),mock(TechnicalIndicatorService.class),calendar(),AUTHORITY,swagger,SrppReportFixtures.MAPPER,clock);return adapter.capture(7,DAY,Set.of(),null);}
     @Test void nonNullButInvalidL0NeverRetainsAssetsMoneyOrHoldingMembership(){
         ObjectNode invalid=assets();invalid.put("generatedAt",Instant.now().toString());invalid.withObject("liveAssets").put("liveStockValue",9999);var assets=mock(LatestAssetsService.class);when(assets.getLatestForOwner(7)).thenReturn(SrppReportFixtures.MAPPER.convertValue(invalid,LatestAssetsDto.Response.class));var radar=mock(TradingRadarService.class);ObjectNode list=JsonNodeFactory.instance.objectNode();list.putArray("stocks");when(radar.getListForOwner(7)).thenReturn(SrppReportFixtures.MAPPER.convertValue(list,TradingRadarDto.ListResponse.class));var prices=mock(PriceQueryService.class);when(prices.getLiveBatch(anySet(),anyMap())).thenReturn(Map.of());var swagger=mock(PublishedSwaggerIdentity.class);when(swagger.sha256()).thenReturn(Optional.of(SWAGGER));var adapter=new UsReportCaptureAdapter(assets,prices,radar,mock(StockPriceHistoryRepository.class),mock(StockDividendHistoryRepository.class),mock(TechnicalIndicatorService.class),calendar(),AUTHORITY,swagger,SrppReportFixtures.MAPPER);var f=adapter.capture(7,DAY,Set.of(),null);

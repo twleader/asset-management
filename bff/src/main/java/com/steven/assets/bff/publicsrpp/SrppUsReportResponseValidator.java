@@ -3,6 +3,7 @@ package com.steven.assets.bff.publicsrpp;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.http.MediaType;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.HashSet;
@@ -40,6 +41,7 @@ final class SrppUsReportResponseValidator {
   JsonNode state=b.get("stateBefore");if(!state.equals(sources.get("core-state"))||!state.path("ownerUserId").equals(i.path("ownerUserId"))||!q.consumer().equals(state.path("consumer").asText())||!"US".equals(state.path("market").asText()))fail();
   boolean d236=SrppZeroTargetExitValidator.current(policy);
   JsonNode model=SrppZeroTargetExitValidator.parse(policy.path("rawModelBytes"));
+  validatePlanning(sources,v,i,model,captured);
   JsonNode modules=r.get("modules");if(!modules.isArray()||modules.size()!=(d236?3:2))fail();Set<String> seen=new HashSet<>();
   SrppZeroTargetExitValidator.routes(modules,new SrppZeroTargetExitValidator.Context(model,sources,v,owner,q.sessionDate(),q.policyBundleSha256(),captured,true,q.reportSlot()));
   for(JsonNode m:modules){fields(m,"moduleId","coverage","data","reasonCodes","inputRefs");String id=text(m,"moduleId"),coverage=text(m,"coverage");if(!(d236?Set.of("CORE_SELL_GUARD","US_TACTICAL","ZERO_TARGET_EXIT"):Set.of("CORE_SELL_GUARD","US_TACTICAL")).contains(id)||!seen.add(id)||!Set.of("COMPLETE","PARTIAL","UNAVAILABLE").contains(coverage)||!m.get("data").isObject())fail();texts(m.get("reasonCodes"));texts(m.get("inputRefs"));for(JsonNode ref:m.get("inputRefs"))if(!ids.contains(ref.textValue())||"COMPLETE".equals(coverage)&&!verified.contains(ref.textValue()))fail();if(!"COMPLETE".equals(coverage)&&m.get("reasonCodes").isEmpty())fail();if(!coverage.equals(m.get("data").path("coverage").asText())||!m.get("reasonCodes").equals(m.get("data").path("reasonCodes")))fail();if("COMPLETE".equals(coverage)&&!m.get("reasonCodes").isEmpty())fail();if("CORE_SELL_GUARD".equals(id)&&"COMPLETE".equals(coverage)&&(!verified.contains("core-state")||!"VERIFIED".equals(state.path("status").asText())||!state.path("ledger").isObject()||!state.path("importLedgerSha256").isTextual()))fail();
@@ -47,6 +49,33 @@ final class SrppUsReportResponseValidator {
    if("CORE_SELL_GUARD".equals(id))for(JsonNode row:m.get("data").path("results"))if(row.path("timing_pass").asBoolean()!= "CORE_SELL_READY".equals(row.path("status").asText()))fail();
    if("US_TACTICAL".equals(id))for(JsonNode row:m.get("data").path("results")){Set<String> blocking=new HashSet<>(),supported=new HashSet<>();row.path("blockingReasons").forEach(x->blocking.add(x.asText()));for(JsonNode gate:row.path("gateEvidence"))if("BLOCKED".equals(gate.path("status").asText())){if(gate.path("sourceRefs").isEmpty()||gate.path("reasons").isEmpty())fail();gate.path("reasons").forEach(x->supported.add(x.asText()));}if(!blocking.equals(supported))fail();if(!"PASS_FOR_REPORT_REVIEW".equals(row.path("status").asText()))for(String key:Set.of("units","amount_usd","fees_usd","settlement_twd"))if(!row.path(key).isNull())fail();}}
   ObjectNode projection=((ObjectNode)r).deepCopy();projection.remove("contentSha256");if(!text(r,"contentSha256").equals(SrppJcs.sha256Hex(SrppJcs.canonicalize(projection))))fail();
+ }
+ private static void validatePlanning(JsonNode sources,JsonNode vector,JsonNode identity,JsonNode model,OffsetDateTime captured){
+  String id="cathay-funding-planning";
+  JsonNode option=model.path("execution_policy").path("cathay_us_funding_planning").path("enabled");
+  boolean enabled=option.isBoolean()&&option.booleanValue();
+  if(enabled!=sources.has(id))fail();
+  if(!enabled)return;
+  JsonNode plan=sources.path(id),receipt=vector.path(id),fx=plan.path("bankFx");
+  if(!plan.path("ownerUserId").equals(identity.path("ownerUserId"))||!plan.path("sessionDate").equals(identity.path("sessionDate"))
+     ||!time(receipt,"capturedAt").isEqual(captured))fail();
+  boolean assets=plan.path("settledTwd").isTextual(),live=fx.isObject();
+  String expectedCoverage=assets?(live?"COMPLETE":"PARTIAL"):"NONE";
+  if(!expectedCoverage.equals(text(receipt,"coverage"))||!(assets?"VERIFIED":"UNAVAILABLE").equals(text(receipt,"validation")))fail();
+  if((assets&&sources.path("assets").isNull())||(!assets&&live))fail();
+  for(String amount:Set.of("settledTwd","settledUsd","knownPayablesTwd","knownPayablesUsd","termDepositsTwd","termFloorTwd",
+      "totalFloorTwd","twdUpperBoundBeforeCommitments","usdUpperBoundBeforeCommitments"))if(assets!=plan.path(amount).isTextual())fail();
+  Set<String> reasons=new HashSet<>();plan.path("reasonCodes").forEach(value->reasons.add(value.asText()));
+  boolean uncovered=reasons.contains("CATHAY_KNOWN_PAYABLES_NOT_COVERED");
+  if(uncovered&&!assets||(live&&!uncovered)!=plan.path("combinedTwdUpperBoundBeforeCommitments").isTextual())fail();
+  if(!reasons.contains("CATHAY_PENDING_AND_RESERVATIONS_UNVERIFIED")||assets==reasons.contains("CATHAY_PLANNING_ASSETS_UNAVAILABLE")
+     ||live==reasons.contains("CATHAY_PLANNING_BANK_FX_UNAVAILABLE"))fail();
+  if(live){
+   ZoneId taipei=ZoneId.of("Asia/Taipei");var valuationDate=captured.atZoneSameInstant(taipei).toLocalDate();var polled=time(fx,"polledAt");
+   if(!valuationDate.toString().equals(text(fx,"date"))||polled.isAfter(captured)||Duration.between(polled,captured).compareTo(Duration.ofSeconds(6))>0)fail();
+   if("BANK_OF_TAIWAN".equals(text(fx,"source"))){if(!fx.path("sourceUpdatedAt").isNull())fail();}
+   else {var providerTime=time(fx,"sourceUpdatedAt");if(providerTime.isAfter(captured)||!valuationDate.equals(providerTime.atZoneSameInstant(taipei).toLocalDate()))fail();}
+  }
  }
  private static void fields(JsonNode n,String...keys){if(n==null||!n.isObject()||n.size()!=keys.length)fail();for(String k:keys)if(!n.has(k))fail();}
  private static String text(JsonNode n,String k){JsonNode v=n==null?null:n.get(k);if(v==null||!v.isTextual()||v.textValue().isEmpty())fail();return v.textValue();}

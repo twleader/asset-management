@@ -39,6 +39,14 @@ ZERO_TARGET_JAVA_SOURCES = (
 )
 ZERO_TARGET_PYTHON_SOURCES = ("scripts/zero_target_high_zone_exit.py", "scripts/correction_dip.py",
                               "scripts/execution_policy.py", "scripts/reserve_allocation.py")
+CATHAY_PLANNING_JAVA_SOURCES = (
+    "backend/src/main/java/com/steven/assets/service/srpp/report/CathayUsFundingPlanning.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/report/SrppPooledFunding.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportCaptureAdapter.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportEnvelopeValidator.java",
+    "bff/src/main/java/com/steven/assets/bff/publicsrpp/SrppUsReportResponseValidator.java",
+)
+CATHAY_PLANNING_PYTHON_SOURCE = "scripts/cathay_us_funding_planning.py"
 PYTHON_SOURCE = "scripts/dividend_stabilization.py"
 FIXTURE = ROOT / "spec/fixtures/srpp_formula_manifest_v3.json"
 CATALOG = ROOT / "backend/src/main/java/com/steven/assets/srpp/SrppFormulaCatalog.java"
@@ -135,6 +143,12 @@ def expected(srpp_root: Path) -> str:
                          for path in watch_python})
     legacy["calculations"]["taiwanCoreWatch"] = {
         "calculationId": "TW_CORE_WATCH_D174_VERIFIED_READ_PROJECTION", "sourceSha256": watch_hashes}
+    planning_hashes = {"asset-management/" + path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+                       for path in CATHAY_PLANNING_JAVA_SOURCES}
+    planning_hashes["SRPP/" + CATHAY_PLANNING_PYTHON_SOURCE] = hashlib.sha256(
+        (srpp_root / CATHAY_PLANNING_PYTHON_SOURCE).read_bytes()).hexdigest()
+    legacy["calculations"]["cathayUsFundingPlanning"] = {
+        "calculationId": "CATHAY_US_FUNDING_PLANNING", "sourceSha256": planning_hashes}
     return canonical(legacy)
 
 
