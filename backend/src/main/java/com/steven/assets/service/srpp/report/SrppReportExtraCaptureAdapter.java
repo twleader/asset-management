@@ -74,7 +74,27 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
             var dividendRows=dividends.findByStockSinceYear(code,m,date.getYear()-2);
             if(financialDividends(dividendRows,model,code,date))body.set("dividends",json(dividendRows));
             else body.putNull("dividends");
-            if(Set.of("VOO","0050","00881","VT","00865B","00719B","00697B").contains(code)){
+            if ("VOO".equals(code)) {
+                captureVooPriceBases(body, rows, dividendRows);
+                try {
+                    if (fxHistory == null) {
+                        body.putObject("usdFxPurchase").put("evaluated", false);
+                    } else {
+                        var rate = mapper.treeToValue(frozenSources.path("fx"), UsdTwdLiveRateService.LiveRate.class);
+                        if (d215FxRows == null) {
+                            d215FxRows = fxHistory.findByCurrencyAndRateDateBetweenOrderByRateDateAsc(
+                                    "USD", date.minusYears(2), date.minusDays(1));
+                        }
+                        var tw = calendarSessions.get("台股");
+                        LocalDate completedTw = tw.isEmpty() ? null : tw.getLast();
+                        body.set("usdFxPurchase", json(UsdFxPurchaseContext.forAsset("VOO", "美股", "USD",
+                                UsdFxPurchaseContext.live(rate, at, completedTw, d215FxRows, null))));
+                    }
+                } catch (Exception unavailable) {
+                    body.putObject("usdFxPurchase").put("evaluated", false)
+                            .put("reason", "D222_FX_SELECTION_CONTEXT_UNAVAILABLE");
+                }
+            } else if(Set.of("0050","00881","VT","00865B","00719B","00697B").contains(code)){
                 try{
                     List<StockPriceHistory> desc=new ArrayList<>(rows);desc.sort(Comparator.comparing(StockPriceHistory::getTradingDate).reversed());
                     var adjustment=new DistributionAdjustedPriceService();
@@ -84,15 +104,7 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
                     for(var row:priceOnly.rowsDesc()){ObjectNode raw=(ObjectNode)json(row);raw.put("trusted",trustedDates.contains(row.getTradingDate()));priceRows.add(raw);}
                     for(var row:totalReturn.rowsDesc()){ObjectNode raw=(ObjectNode)json(row);raw.put("trusted",trustedDates.contains(row.getTradingDate()));adjustedRows.add(raw);}
                     body.put("priceOnlyBasis",m.equals("台股")?"TW_SPLIT_STOCK_PRICE":"STORED_PRICE_ONLY").put("priceOnlyBasisStatus","AVAILABLE").put("adjustedBasisStatus","AVAILABLE");
-                    if("VOO".equals(code)){try{
-                        if(fxHistory==null)body.putObject("usdFxPurchase").put("evaluated",false);
-                        else {
-                            var rate=mapper.treeToValue(frozenSources.path("fx"),UsdTwdLiveRateService.LiveRate.class);
-                            if(d215FxRows==null)d215FxRows=fxHistory.findByCurrencyAndRateDateBetweenOrderByRateDateAsc("USD",date.minusYears(2),date.minusDays(1));var fxRows=d215FxRows;
-                            List<LocalDate> tw=calendarSessions.get("台股");LocalDate completedTw=tw.isEmpty()?null:tw.getLast();
-                            body.set("usdFxPurchase",json(UsdFxPurchaseContext.forAsset("VOO","美股","USD",UsdFxPurchaseContext.live(rate,at,completedTw,fxRows,null))));
-                        }
-                    }catch(Exception fxUnavailable){body.putObject("usdFxPurchase").put("evaluated",false).put("reason","D222_FX_SELECTION_CONTEXT_UNAVAILABLE");}}
+
                 }catch(Exception unavailable){body.put("priceOnlyBasisStatus","UNAVAILABLE").put("adjustedBasisStatus","UNAVAILABLE");}
             }
             // Existing business indicator-series computes from canonical persisted rows; no vendor IO.
@@ -129,15 +141,54 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
         Instant completedAt=Instant.now();vector.forEach(v->((ObjectNode)v).put("capturedAt",completedAt.toString()));return new ExtraCapture(sources,vector);
     }
     private static final Set<String> D215_FX_CODES=Set.of("VT","00865B","00719B","00697B"),D215_PRICE_ONLY_BONDS=Set.of("00865B","00719B","00697B");
+    /** D-222 still requires the total-return basis; independent evidence cannot satisfy that gate. */
+    private void captureVooPriceBases(ObjectNode body, List<StockPriceHistory> rows,
+                                      List<com.steven.assets.model.StockDividendHistory> dividends) {
+        if (rows.isEmpty()) {
+            body.put("priceOnlyBasisStatus", "UNAVAILABLE").put("adjustedBasisStatus", "UNAVAILABLE")
+                    .put("adjustedBasisReason", SrppReportMediumDipCalculator.ADJUSTED_PRICE_BASIS_UNAVAILABLE);
+            return;
+        }
+        try {
+            priceOnly(body, rows, dividends, "美股");
+        } catch (RuntimeException unavailable) {
+            body.remove("priceOnlyDaily");
+            body.put("priceOnlyBasisStatus", "UNAVAILABLE");
+        }
+        try {
+            List<StockPriceHistory> desc = new ArrayList<>(rows);
+            desc.sort(Comparator.comparing(StockPriceHistory::getTradingDate).reversed());
+            var adjusted = new DistributionAdjustedPriceService().adjust(desc, dividends);
+            writePriceRows(body, "adjustedDaily", adjusted.rowsDesc(), rows);
+            body.put("adjustedBasisStatus", "AVAILABLE");
+        } catch (RuntimeException unavailable) {
+            body.remove("adjustedDaily");
+            body.put("adjustedBasisStatus", "UNAVAILABLE")
+                    .put("adjustedBasisReason", SrppReportMediumDipCalculator.ADJUSTED_PRICE_BASIS_UNAVAILABLE);
+        }
+    }
+
     /** Price-only (split-adjusted, no cash dividend) completed rows for the D-215 exception basis; trusted flag per canonical row. */
     private void priceOnly(ObjectNode body,List<StockPriceHistory> rows,List<com.steven.assets.model.StockDividendHistory> dividendRows,String m){
         List<StockPriceHistory> desc=new ArrayList<>(rows);desc.sort(Comparator.comparing(StockPriceHistory::getTradingDate).reversed());
         var basis=new DistributionAdjustedPriceService().priceReturnBasis(desc,dividendRows,m);
-        Set<LocalDate> trustedDates=new HashSet<>();for(var row:rows)if(prices.isTrustedClose(row))trustedDates.add(row.getTradingDate());
-        ArrayNode priceRows=body.putArray("priceOnlyDaily");
-        for(var row:basis.rowsDesc()){ObjectNode raw=(ObjectNode)json(row);raw.put("trusted",trustedDates.contains(row.getTradingDate()));priceRows.add(raw);}
-        body.put("priceOnlyBasis",m.equals("台股")?"TW_SPLIT_STOCK_PRICE":"STORED_PRICE_ONLY").put("priceOnlyBasisStatus","AVAILABLE");
+        writePriceRows(body, "priceOnlyDaily", basis.rowsDesc(), rows);
+        body.put("priceOnlyBasis", m.equals("台股") ? "TW_SPLIT_STOCK_PRICE" : "STORED_PRICE_ONLY")
+                .put("priceOnlyBasisStatus", "AVAILABLE");
     }
+
+    private void writePriceRows(ObjectNode body, String field, List<StockPriceHistory> basisRows,
+                                List<StockPriceHistory> originalRows) {
+        Set<LocalDate> trusted = new HashSet<>();
+        for (var row : originalRows) if (prices.isTrustedClose(row)) trusted.add(row.getTradingDate());
+        ArrayNode result = body.putArray(field);
+        for (var row : basisRows) {
+            ObjectNode raw = (ObjectNode) json(row);
+            raw.put("trusted", trusted.contains(row.getTradingDate()));
+            result.add(raw);
+        }
+    }
+
     public record SourceQuality(String coverage,String validation){}
     /** Composite validation proves captured identity and provenance; each calculator still checks its own horizon/age/gates. */
     public static SourceQuality assess(JsonNode body,LocalDate date,Instant at){

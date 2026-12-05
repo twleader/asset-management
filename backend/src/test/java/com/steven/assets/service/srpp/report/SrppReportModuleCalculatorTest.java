@@ -159,7 +159,9 @@ class SrppReportModuleCalculatorTest {
         assertThat(allocation.path("missing").toString()).contains("D222_MARKET_ALLOCATION_REQUIRED");
     }
     @Test void d222ProductionTaiwanCorePathCannotPassAnUnselectedTarget() throws Exception {
-        FrozenFixture base=fixture();ObjectNode state=MAPPER.createObjectNode().put("verified",true).put("consumer","Codex").put("ownerUserId",base.frozen.input().path("ownerUserId").asLong());state.putArray("items").addObject().put("stock_code","0050").put("market","台股").putObject("state");
+        FrozenFixture base=fixture();
+        ObjectNode state=coreWrapper(base.frozen);
+        state.withObject("stateBefore").withArray("items").addObject().put("stock_code","0050").put("market","台股").putObject("state");
         JsonNode result=SrppReportModuleCalculator.calculateCore(base.frozen,model(),state,"Codex");assertThat(result.path("missing").toString()).contains("D222_MARKET_SELECTION_REQUIRED:0050");assertThat(result.path("data").path("facts").toString()).doesNotContain("\"timingPass\",\"subject\":\"0050\",\"value\":\"1\"");
     }
     @Test void productionBearFloorExcludesEmergencyAndFundsAcrossD222AndD224() throws Exception {
@@ -372,7 +374,92 @@ class SrppReportModuleCalculatorTest {
         assertThat(policy.path("low_point_sell_protection_d208")).isEqualTo(lowPoint);
     }
 
+    @Test void verifiedCoreStateCannotBorrowOuterItemsOrAnotherReportIdentity() throws Exception {
+        JsonNode c = d209Case("high_zone_k_below_80_original_gates_pass");
+        ObjectNode body = c.path("body").deepCopy();
+        JsonNode watch = c.path("state");
+        ObjectNode canonical = d208Module(body, watch);
+        assertThat(canonical.path("data").path("facts").toString()).contains("highWater");
+        for (String field : List.of("status", "ownerUserId", "consumer", "tradingDate", "reportSlot")) {
+            ObjectNode result = d208Module(body, watch, wrapper -> {
+                switch (field) {
+                    case "status" -> wrapper.put("status", "UNAVAILABLE");
+                    case "ownerUserId" -> wrapper.put("ownerUserId", 8);
+                    case "consumer" -> wrapper.put("consumer", "Claude");
+                    case "tradingDate" -> wrapper.put("tradingDate", "2026-09-21");
+                    case "reportSlot" -> wrapper.put("reportSlot", "12:00");
+                    default -> throw new AssertionError(field);
+                }
+                wrapper.put("verified", true).set("items", wrapper.path("stateBefore").path("items"));
+            });
+            assertThat(result.path("missing").toString()).as(field).contains("CONSUMER_CORE_STATE_UNAVAILABLE");
+            assertThat(result.path("data").path("facts")).isEmpty();
+        }
+        assertThat(d208Module(body, watch, wrapper -> wrapper.putArray("items").addObject()
+                .put("stock_code", "00881").put("market", "台股"))).isEqualTo(canonical);
+        ObjectNode flatOnly = d208Module(body, watch, wrapper -> {
+            wrapper.set("items", wrapper.path("stateBefore").path("items"));
+            wrapper.putNull("stateBefore");
+        });
+        assertThat(flatOnly.path("missing").toString()).contains("CONSUMER_CORE_ITEMS_UNVERIFIED");
+        assertThat(flatOnly.path("data").path("facts")).isEmpty();
+        ObjectNode duplicate = d208Module(body, watch, wrapper -> {
+            ArrayNode items = wrapper.withObject("stateBefore").withArray("items");
+            items.add(items.get(0).deepCopy());
+        });
+        assertThat(duplicate.path("missing").toString()).contains("CONSUMER_CORE_ITEMS_UNVERIFIED");
+        assertThat(duplicate.path("data").path("facts")).isEmpty();
+    }
+
+    @Test void coreTimingRequiresOrderedContinuousCalendarCoveringTheHighWaterBasis() throws Exception {
+        JsonNode c = d209Case("high_zone_k_below_80_original_gates_pass");
+        LocalDate date = LocalDate.parse(c.path("date").asText());
+        ObjectNode state = c.path("state").deepCopy();
+        JsonNode policy = model().path("execution_policy").path("core_sell_guard_d174");
+        ObjectNode body = c.path("body").deepCopy();
+        assertThat(SrppReportModuleCalculator.coreTiming(body, state, date, policy).path("timingPass").asBoolean())
+                .isTrue();
+
+        for (String defect : List.of("coverage-ends-early", "basis-before-coverage", "unknown-within-coverage",
+                "malformed-date", "duplicate-session", "unordered-session", "future-session")) {
+            ObjectNode mutated = body.deepCopy(), watch = state.deepCopy();
+            ArrayNode sessions = mutated.withArray("completedSessions");
+            switch (defect) {
+                case "coverage-ends-early" -> mutated.put("calendarCoverageEnd", date.minusDays(2).toString());
+                case "basis-before-coverage" -> watch.put("basis_date", "2026-09-04")
+                        .put("high_date", "2026-09-04").put("armed_date", "2026-09-04");
+                case "unknown-within-coverage" -> mutated.put("calendarUnknownDate", date.minusDays(1).toString());
+                case "malformed-date" -> sessions.set(0, TextNode.valueOf("2026-09-99"));
+                case "duplicate-session" -> sessions.set(0, sessions.get(1));
+                case "unordered-session" -> {
+                    JsonNode first = sessions.get(0);
+                    sessions.set(0, sessions.get(1));
+                    sessions.set(1, first);
+                }
+                case "future-session" -> sessions.add(date.toString());
+                default -> throw new AssertionError(defect);
+            }
+            assertThatThrownBy(() -> SrppReportModuleCalculator.coreTiming(mutated, watch, date, policy))
+                    .as(defect).hasMessage("COMPLETED_KD_OR_OHLC_UNVERIFIED");
+        }
+        state.put("basis_date", "synthetic-malformed");
+        assertThatThrownBy(() -> SrppReportModuleCalculator.coreTiming(body, state, date, policy))
+                .hasMessage("WATCH_STATE_UNVERIFIED");
+    }
+
+    private static ObjectNode coreWrapper(DecisionInputCapturePort.Frozen frozen) {
+        ObjectNode wrapper = MAPPER.createObjectNode().put("status", "VERIFIED")
+                .put("ownerUserId", frozen.input().path("ownerUserId").asLong()).put("consumer", "Codex")
+                .put("tradingDate", frozen.facts().date().toString()).put("reportSlot", frozen.facts().slot());
+        wrapper.putObject("stateBefore").putArray("items");
+        return wrapper;
+    }
+
     private ObjectNode d208Module(JsonNode body, JsonNode state) throws Exception {
+        return d208Module(body, state, wrapper -> {});
+    }
+
+    private ObjectNode d208Module(JsonNode body, JsonNode state, java.util.function.Consumer<ObjectNode> mutate) throws Exception {
         FrozenFixture base = fixture(); Input old = base.frozen.facts(); ObjectNode input = base.frozen.input();
         ((ObjectNode)input.path("sources")).set("market:台股:00919", body);
         ((ArrayNode)input.path("sources").path("assets").path("liveAssets").path("stocks")).addObject()
@@ -381,8 +468,10 @@ class SrppReportModuleCalculatorTest {
         Instant at=date.atTime(9,40).atZone(ZoneId.of("Asia/Taipei")).toInstant();
         Input facts=new Input(date,"09:05",at,old.sessions(),old.totalAssets(),old.totalDeposits(),old.termDeposits(),old.bondValue(),old.fx(),old.fxEvidence(),old.bearWindow(),old.symbols(),old.budget(),old.subaccounts(),old.emergencyValue());
         var frozen=new DecisionInputCapturePort.Frozen(facts,input,base.frozen.sourceVector(),1,at.toString());
-        ObjectNode wrapper=MAPPER.createObjectNode(); wrapper.put("verified",true).put("ownerUserId",7).put("consumer","Codex");
-        ObjectNode item=wrapper.putArray("items").addObject(); item.put("stock_code","00919").put("market","台股").set("state",state);
+        ObjectNode wrapper=coreWrapper(frozen);
+        ObjectNode item=wrapper.withObject("stateBefore").withArray("items").addObject();
+        item.put("stock_code","00919").put("market","台股").set("state",state);
+        mutate.accept(wrapper);
         return SrppReportModuleCalculator.calculateCore(frozen,model(),wrapper,"Codex");
     }
 

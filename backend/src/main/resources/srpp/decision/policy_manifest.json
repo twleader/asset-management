@@ -8,7 +8,7 @@
     "README.md": "d23909c36338c1ab827e787c21cc5154dd4c62b90d2cb0c68b7d4c725a0dd148",
     "assumptions/bond_forward_yields.json": "1cb1e2ae47f25c247bd796801c3390b5cdd5b0927593b7962c3411db62fa7ccd",
     "assumptions/core_sell_watch_legacy_policies.json": "9806bd6d5a84f3ecf07ebba6f84be6eb098e939382ff0ec756b495e15eea9da9",
-    "assumptions/daily_runtime_contract.json": "6b66792fe65d21b5b5001393ac4df18f5a5768ac80e5e55f6bd5096bd4bdb63e",
+    "assumptions/daily_runtime_contract.json": "bf7a0307addbf8ade79afe006856b2f277374e93c5def17b0b1d714b9a0225a0",
     "assumptions/financial.md": "cee0dc972a26de79ec926ab3d1f050f92127b50f93753d9fd52a9757fb43105d",
     "assumptions/market.md": "48942a68a9c1a1b3b50aa02fe22632bada67e63757c06127fdc08da73bb2836b",
     "assumptions/model_inputs.json": "d3cd4f3602b8b1b37212730373bf299106e32e38f6cdbdeddb8ad57c0a3ebc64",
@@ -24,9 +24,9 @@
     "data/input/README.md": "a4d1584ca3e6b7fb1f3eb6df1877937246d81201672c15dbb38635dd8bd2f472",
     "data/output/README.md": "3335193f64d8b4f03abfa8cc30fe4898d9032b59c31dde9f73a232d7d809aaba",
     "docs/ALLOCATION_D224.md": "4bcf9e9ac56533e35eb2812c2a8ab488369cc64ec9c5137f0a97ea937145be97",
-    "docs/API_CALCULATION_RULES.md": "38d2699b9b5f06e53e2acee684d19727f7e9e52a997fdd7c524024b3007d9165",
+    "docs/API_CALCULATION_RULES.md": "bf423ae36a8e898a68c879814d031c52d0aec1450660f36df788493e4016ef3d",
     "docs/ASSET_MGMT_DAILY_REPORT_MAIL_API_SPEC.md": "e73ee9380b109e7186e3a92f7f13a9271ba36a00e74bb313de8a0449ef2be78d",
-    "docs/CORE_SELL_GUARD.md": "c7e81fc46de40b212ede3dfdf5a41c3bcbd4aa3a4e101b5d2fbe9ba1da127cc0",
+    "docs/CORE_SELL_GUARD.md": "e6dd05aab843513d259748342ae4258964bd3a5a04fc75cb27979fbfb3961a85",
     "docs/CORE_TACTICAL_POLICY.md": "6c49efd5a74f46570b7666dbb5a2d945bc53f28df964d7460d0fbe8d65d9f0af",
     "docs/CURRENT_PLAN.md": "5b446871f1ea33405b57fabf2c887821448fda31dc61346d2ced934a6613bc5d",
     "docs/D107_LAYERED_SWAGGER_PROPOSAL.md": "a53252d72d02719a7e651c11f2e97d0a7cc45f50ff47deacb8db98e38a8c2ccf",
@@ -279,5 +279,5 @@
     "scripts/voo_bridge_proxy.py": "3a7bd68cc8202bbf039641afa13dac5a4b228cf04e7c63159cf1ffa9b2ddf590",
     "scripts/zero_target_high_zone_exit.py": "df834bdf5abcf2096877c0f91c6509f6bac3636aa52fe00873fcef90587f19bb"
   },
-  "POLICY_BUNDLE_SHA256": "c18a78fe645c682bb3aa64e21b9aa45d2af996bc7709caf2c8a8ee784c5b532f"
+  "POLICY_BUNDLE_SHA256": "faa0af4a7a6ed250f04a23c2828a0b9be39ded3b1434030a0025a92370c66e40"
 }

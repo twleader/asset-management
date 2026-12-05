@@ -276,6 +276,16 @@ cases.append({'kind':'regime','live':{'verified':True,'mode':'BULL','anchor':100
 payroll_config=json.loads((SRPP/'assumptions/pre_retirement_payroll.json').read_text());payroll_result=payroll.calculate(payroll_config)
 for row in payroll_result['ledger'][:2]:
  cases.append({'kind':'payroll','row':row,'expected':{'grossSalary':row['gross_pay'],'withholding':row['income_tax_withholding'],'voluntaryPension':row['voluntary_labor_pension'],'takeHome':row['net_cash_after_payroll'],'investableContribution':row['investable_surplus']}})
+for case in cases:
+    if case["kind"] not in {"core", "core_unavailable"}:
+        continue
+    completed = case["body"]["completedSessions"]
+    if not completed or completed != ep.completed_calendar_window(case["date"], len(completed)):
+        raise SystemExit("SRPP_REPORT_CORE_FIXTURE_CALENDAR_MISMATCH")
+    start = dt.date.fromisoformat(completed[0])
+    end = dt.date.fromisoformat(case["date"]) - dt.timedelta(days=1)
+    case["body"].update(calendarCoverageStart=start.isoformat(), calendarCoverageEnd=end.isoformat(),
+                        calendarUnknownDate=(start - dt.timedelta(days=1)).isoformat(), lookbackComplete=False)
 result={'schema':'SRPP_REPORT_SAME_INPUT_GOLDEN_V1','policyBundleSha256':policy_bundle_sha,'originalCalculatorHashes':{n:hashlib.sha256((SRPP/'scripts'/n).read_bytes()).hexdigest() for n in ['execution_policy.py','strategic_buy_gate.py','core_sell_guard.py','short_term_opportunities.py','us_tactical_order_check.py','bear_ladder.py','pre_retirement_cashflow.py']},'cases':cases}
 output=(args.output if args.output else ROOT/'backend/src/test/resources/srpp/report-same-input-golden.json').resolve()
 rendered=json.dumps(normalize(result),ensure_ascii=False,sort_keys=True,indent=2)+'\n'

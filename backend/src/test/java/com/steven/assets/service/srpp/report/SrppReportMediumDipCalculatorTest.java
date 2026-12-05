@@ -162,6 +162,31 @@ class SrppReportMediumDipCalculatorTest {
     private static void convertDirect(JsonNode value,Set<String> numeric){if(value.isArray()){value.forEach(v->convertDirect(v,numeric));return;}if(!value.isObject())return;ObjectNode o=(ObjectNode)value;List<String> keys=new ArrayList<>();o.fieldNames().forEachRemaining(keys::add);for(String key:keys){JsonNode v=o.path(key);if(numeric.contains(key)&&v.isTextual())o.set(key,F.numberNode(new BigDecimal(v.asText())));else convertDirect(v,numeric);}}
 
     @Test void missingFxPreferenceCannotBeInferredFromRadarAddOrCurrentSpot(){ObjectNode m=model();var f=frame(m,s->((ObjectNode)s.path("market:美股:VOO")).remove("usdFxPurchase"));var selected=SrppReportMediumDipCalculator.targets(f,m);assertThat(selected.ready()).isFalse();assertThat(selected.reason()).contains("FX_SELECTION_CONTEXT_UNAVAILABLE");}
+    @Test void vooPriceOnlyAndFxDoNotReplaceRequiredD222TotalReturnBasis() {
+        ObjectNode model = model();
+        var frozen = frame(model, sources -> {
+            ObjectNode voo = (ObjectNode) sources.path("market:美股:VOO");
+            voo.put("adjustedBasisStatus", "UNAVAILABLE");
+            voo.remove("adjustedDaily");
+        });
+        var result = SrppReportMediumDipCalculator.targets(frozen, model);
+        assertThat(result.ready()).isFalse();
+        assertThat(result.selected()).isNull();
+        assertThat(result.reason()).contains("D222_ADJUSTED_PRICE_BASIS_UNAVAILABLE:VOO");
+    }
+
+    @Test void vooMalformedPriceOnlyDateBecomesAnFxBasisGap() {
+        ObjectNode model = model();
+        var frozen = frame(model, sources -> {
+            ObjectNode price = (ObjectNode) sources.path("market:美股:VOO").path("priceOnlyDaily").get(0);
+            price.put("tradingDate", "synthetic-malformed");
+        });
+        var result = SrppReportMediumDipCalculator.targets(frozen, model);
+        assertThat(result.ready()).isFalse();
+        assertThat(result.selected()).isNull();
+        assertThat(result.reason()).contains("D222_FX_PRICE_EXCEPTION_BASIS_UNAVAILABLE:VOO");
+    }
+
     @Test void highFxWithoutOwnPriceExceptionExcludesVooEvenWhenItsRangePositionIsLowest(){ObjectNode m=model();var f=frame(m,s->{ObjectNode voo=(ObjectNode)s.path("market:美股:VOO");voo.withObject("quote").put("price","191");voo.withObject("/radar/stock").put("price","191");for(String key:List.of("adjustedDaily","priceOnlyDaily"))for(JsonNode r:voo.path(key))((ObjectNode)r).put("lowPrice","190").put("highPrice","200").put("closePrice","191");});var selected=SrppReportMediumDipCalculator.targets(f,m);assertThat(selected.ready()).isTrue();assertThat(selected.selected()).isEqualTo("00881");}
 
     private static void sellerSources(ObjectNode sources){
