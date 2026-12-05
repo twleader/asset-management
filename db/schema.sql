@@ -45,7 +45,7 @@
 --   asset-postgres 是多個 worktree 共用的可變狀態，本檔因此可能短暫含尚未 merge 的表；
 --   那不影響它的標準地位——那些 changeset 其後都會 land，本檔的下一次重產也會自動收斂。
 --
--- 產生當下表數：130 張（對照：SELECT count(*) FROM pg_tables WHERE schemaname='public';）
+-- 產生當下表數：131 張（對照：SELECT count(*) FROM pg_tables WHERE schemaname='public';）
 --
 --
 --
@@ -394,6 +394,19 @@ CREATE FUNCTION public.reject_srpp_immutable_update() RETURNS trigger
     AS $$
 BEGIN
     RAISE EXCEPTION '% is immutable; UPDATE is not allowed', TG_TABLE_NAME;
+END;
+$$;
+
+
+--
+-- Name: reject_srpp_voo_completed_evidence_mutation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.reject_srpp_voo_completed_evidence_mutation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    RAISE EXCEPTION 'srpp_voo_completed_evidence is append-only';
 END;
 $$;
 
@@ -3047,6 +3060,47 @@ CREATE TABLE public.srpp_us_watch_transition (
 
 
 --
+-- Name: srpp_voo_completed_evidence; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.srpp_voo_completed_evidence (
+    sequence_id bigint NOT NULL,
+    schema_version integer NOT NULL,
+    symbol character varying(10) NOT NULL,
+    completed_date date NOT NULL,
+    captured_at timestamp with time zone NOT NULL,
+    status character varying(16) NOT NULL,
+    reason text,
+    evidence_json text NOT NULL,
+    evidence_sha256 character varying(64) NOT NULL,
+    raw_sources_json text NOT NULL,
+    raw_sources_sha256 character varying(64) NOT NULL,
+    CONSTRAINT srpp_voo_completed_evidence_check CHECK (((evidence_sha256)::text = encode(sha256(convert_to(evidence_json, 'UTF8'::name)), 'hex'::text))),
+    CONSTRAINT srpp_voo_completed_evidence_check1 CHECK (((raw_sources_sha256)::text = encode(sha256(convert_to(raw_sources_json, 'UTF8'::name)), 'hex'::text))),
+    CONSTRAINT srpp_voo_completed_evidence_check2 CHECK (((((status)::text = 'VERIFIED'::text) AND (reason IS NULL)) OR (((status)::text = 'UNAVAILABLE'::text) AND (reason IS NOT NULL) AND (reason ~ '^VOO_[A-Z0-9_]{1,88}$'::text)))),
+    CONSTRAINT srpp_voo_completed_evidence_evidence_json_check CHECK ((octet_length(evidence_json) <= 262144)),
+    CONSTRAINT srpp_voo_completed_evidence_raw_sources_json_check CHECK ((octet_length(raw_sources_json) <= 17000000)),
+    CONSTRAINT srpp_voo_completed_evidence_schema_version_check CHECK ((schema_version = 1)),
+    CONSTRAINT srpp_voo_completed_evidence_status_check CHECK (((status)::text = ANY ((ARRAY['VERIFIED'::character varying, 'UNAVAILABLE'::character varying])::text[]))),
+    CONSTRAINT srpp_voo_completed_evidence_symbol_check CHECK (((symbol)::text = 'VOO'::text))
+);
+
+
+--
+-- Name: srpp_voo_completed_evidence_sequence_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.srpp_voo_completed_evidence ALTER COLUMN sequence_id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.srpp_voo_completed_evidence_sequence_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: stock; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5445,6 +5499,14 @@ ALTER TABLE ONLY public.srpp_us_watch_transition
 
 
 --
+-- Name: srpp_voo_completed_evidence srpp_voo_completed_evidence_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.srpp_voo_completed_evidence
+    ADD CONSTRAINT srpp_voo_completed_evidence_pkey PRIMARY KEY (sequence_id);
+
+
+--
 -- Name: stock_alert_export_setting stock_alert_export_setting_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6646,6 +6708,13 @@ CREATE INDEX srpp_settings_run_owner_created ON public.srpp_settings_run USING b
 
 
 --
+-- Name: srpp_voo_completed_evidence_asof; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX srpp_voo_completed_evidence_asof ON public.srpp_voo_completed_evidence USING btree (symbol, schema_version, completed_date, captured_at DESC, sequence_id DESC);
+
+
+--
 -- Name: uk_dividend_event; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6804,6 +6873,13 @@ CREATE TRIGGER srpp_settings_release_immutable BEFORE DELETE OR UPDATE ON public
 --
 
 CREATE TRIGGER srpp_settings_run_guard BEFORE UPDATE ON public.srpp_settings_run FOR EACH ROW EXECUTE FUNCTION public.guard_srpp_settings_run_update();
+
+
+--
+-- Name: srpp_voo_completed_evidence srpp_voo_completed_evidence_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER srpp_voo_completed_evidence_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON public.srpp_voo_completed_evidence FOR EACH STATEMENT EXECUTE FUNCTION public.reject_srpp_voo_completed_evidence_mutation();
 
 
 --
