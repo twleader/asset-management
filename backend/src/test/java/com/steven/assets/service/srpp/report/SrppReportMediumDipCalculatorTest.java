@@ -161,6 +161,31 @@ class SrppReportMediumDipCalculatorTest {
     }
     private static void convertDirect(JsonNode value,Set<String> numeric){if(value.isArray()){value.forEach(v->convertDirect(v,numeric));return;}if(!value.isObject())return;ObjectNode o=(ObjectNode)value;List<String> keys=new ArrayList<>();o.fieldNames().forEachRemaining(keys::add);for(String key:keys){JsonNode v=o.path(key);if(numeric.contains(key)&&v.isTextual())o.set(key,F.numberNode(new BigDecimal(v.asText())));else convertDirect(v,numeric);}}
 
+    @Test void d222UsesExactlyTheLast252VooSessionsEvenWhenRadarHasMoreHistory() {
+        ObjectNode model = model();
+        assertThat(model.path("execution_policy").path("strategic_buy_high_gate_d188")
+                .path("position_sessions").asInt()).isEqualTo(252);
+        var extended = frame(model, sources -> {
+            ObjectNode voo = (ObjectNode) sources.path("market:美股:VOO");
+            ArrayNode sessions = voo.withArray("completedSessions"), rows = voo.withArray("adjustedDaily");
+            while (sessions.size() > 320) sessions.remove(0);
+            while (rows.size() > 320) rows.remove(0);
+            ((ObjectNode) rows.get(67)).put("lowPrice", "1").put("highPrice", "900");
+        });
+        var targets = SrppReportMediumDipCalculator.targets(extended, model);
+        assertThat(targets.ready()).isTrue();
+        assertThat(targets.ranges().get("VOO")[0]).isEqualByComparingTo("100");
+        assertThat(targets.ranges().get("VOO")[1]).isEqualByComparingTo("200");
+
+        var shortWindow = frame(model, sources -> {
+            ArrayNode sessions = ((ObjectNode) sources.path("market:美股:VOO")).withArray("completedSessions");
+            while (sessions.size() > 251) sessions.remove(0);
+        });
+        var missing = SrppReportMediumDipCalculator.targets(shortWindow, model);
+        assertThat(missing.ready()).isFalse();
+        assertThat(missing.reason()).contains("COMPLETED_CLOSES_UNVERIFIED:VOO");
+    }
+
     @Test void missingFxPreferenceCannotBeInferredFromRadarAddOrCurrentSpot(){ObjectNode m=model();var f=frame(m,s->((ObjectNode)s.path("market:美股:VOO")).remove("usdFxPurchase"));var selected=SrppReportMediumDipCalculator.targets(f,m);assertThat(selected.ready()).isFalse();assertThat(selected.reason()).contains("FX_SELECTION_CONTEXT_UNAVAILABLE");}
     @Test void vooPriceOnlyAndFxDoNotReplaceRequiredD222TotalReturnBasis() {
         ObjectNode model = model();

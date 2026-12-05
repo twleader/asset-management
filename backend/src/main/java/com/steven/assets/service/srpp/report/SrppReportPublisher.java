@@ -38,8 +38,20 @@ public class SrppReportPublisher {
     }
     public List<Package> publish(Scope scope, Frozen frozen, SupportedPolicy supported, JsonNode extra,
                                  Map<String,ObjectNode> states, Instant publishedAt) {
+        if (!states.keySet().equals(Set.of("Codex","Claude"))) throw new SrppReportProblem("UPSTREAM_INVALID");
+        return publishInternal(scope, frozen, supported, extra, (consumer, cutoff) -> states.get(consumer), publishedAt);
+    }
+    /** Resolve observation visibility only after the shared base has actually been selected. */
+    public List<Package> publishAtBase(Scope scope, Frozen frozen, SupportedPolicy supported, JsonNode extra,
+                                       SrppReportConsumerStatePort states, Instant publishedAt) {
+        return publishInternal(scope, frozen, supported, extra, (consumer, cutoff) -> states.read(
+                scope.owner(), consumer, scope.date(), scope.slot(), cutoff,
+                authority.model().path("execution_policy").path("core_sell_guard_d174")), publishedAt);
+    }
+    private List<Package> publishInternal(Scope scope, Frozen frozen, SupportedPolicy supported, JsonNode extra,
+                                          java.util.function.BiFunction<String,Instant,ObjectNode> states, Instant publishedAt) {
         if (!authority.matches(supported) || !scope.policy().equals(authority.decision().policy().bundleHash()) || !scope.calculator().equals(SrppReportModuleCalculator.VERSION)) throw new SrppReportProblem("POLICY_UNSUPPORTED");
-        if (scope.owner() <= 0 || scope.owner() > 9007199254740991L || frozen.assetSnapshotId() <= 0 || !Set.of("09:05","12:00").contains(scope.slot()) || !states.keySet().equals(Set.of("Codex","Claude"))) throw new SrppReportProblem("UPSTREAM_INVALID");
+        if (scope.owner() <= 0 || scope.owner() > 9007199254740991L || frozen.assetSnapshotId() <= 0 || !Set.of("09:05","12:00").contains(scope.slot())) throw new SrppReportProblem("UPSTREAM_INVALID");
         ObjectNode input=frozen.input(),vector=frozen.sourceVector();
         if (input.path("ownerUserId").asLong()!=scope.owner() || !input.path("tradingDate").asText().equals(scope.date().toString()) || !input.path("slot").asText().equals(scope.slot())) throw new SrppReportProblem("UPSTREAM_INVALID");
         JsonNode rawPolicy=input.path("sources").path("policy");
@@ -56,9 +68,12 @@ public class SrppReportPublisher {
                 repository.insert(candidate);return candidate;
             });
             if (!base.scope().equals(scope) || !base.hash().equals(baseHash(base.input(),base.vector(),base.modules())) || !base.fingerprint().equals(SrppReportFingerprint.hash((ObjectNode)SrppJcs.parseStrict(base.input()),(ObjectNode)SrppJcs.parseStrict(base.vector())))) throw new SrppReportProblem("UPSTREAM_INVALID");
+            // PostgreSQL timestamps can round a Java Instant to the next microsecond. The hashed original
+            // input preserves the actual frozen cutoff for both the initial publication and every replay.
+            Instant baseCutoff=Instant.parse(SrppJcs.parseStrict(base.input()).path("capturedAt").asText());
             ArrayList<Package> result=new ArrayList<>();
             for(String consumer:List.of("Codex","Claude")) {
-                ObjectNode state=states.get(consumer);
+                ObjectNode state=states.apply(consumer, baseCutoff);
                 if(state==null || state.path("ownerUserId").asLong()!=scope.owner() || !state.path("consumer").asText().equals(consumer) || !state.path("tradingDate").asText().equals(scope.date().toString()) || !state.path("reportSlot").asText().equals(scope.slot())) throw new SrppReportProblem("UPSTREAM_INVALID");
                 if(!Set.of("VERIFIED","UNAVAILABLE").contains(state.path("status").asText())||"VERIFIED".equals(state.path("status").asText())&&(state.path("stateBefore").isNull()||state.path("stateBefore").isMissingNode()))throw new SrppReportProblem("UPSTREAM_INVALID");
                 String stateHash=SrppJcs.hash(state);repository.lock(scopeIdentity+"/"+base.id()+"/"+consumer+"/"+stateHash);

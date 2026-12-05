@@ -3,6 +3,7 @@ package com.steven.assets.service;
 import com.steven.assets.model.StockDividendHistory;
 import com.steven.assets.model.CanonicalDividendFinancialGuard;
 import com.steven.assets.model.StockPriceHistory;
+import com.steven.assets.service.srpp.report.VooCompletedEvidence;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -132,6 +133,22 @@ public class DistributionAdjustedPriceService {
                 events.add(new FactorEvent(event.date(), BigDecimal.ONE.add(stock).add(cash),
                         BigDecimal.ONE.add(stock), false));
         }
+        return applyFactors(rowsDesc, rowsAsc, events);
+    }
+
+    /** Apply exact official cash from the verified VOO receipt to its own unadjusted bars. */
+    public Adjustment adjustVerifiedVoo(VooCompletedEvidence evidence) {
+        List<StockPriceHistory> rowsAsc = evidence.rawRowsAsc();
+        List<FactorEvent> events = new ArrayList<>(evidence.cashEvents().size());
+        for (var event : evidence.cashEvents()) {
+            BigDecimal cash = event.cash().divide(closeOn(rowsAsc, event.date()), SCALE, RoundingMode.HALF_UP);
+            events.add(new FactorEvent(event.date(), BigDecimal.ONE.add(cash), BigDecimal.ONE, false));
+        }
+        return applyFactors(rowsAsc.reversed(), rowsAsc, events);
+    }
+
+    private Adjustment applyFactors(List<StockPriceHistory> rowsDesc, List<StockPriceHistory> rowsAsc,
+                                    List<FactorEvent> events) {
         if (events.isEmpty()) {
             return new Adjustment(List.copyOf(rowsDesc), false);
         }

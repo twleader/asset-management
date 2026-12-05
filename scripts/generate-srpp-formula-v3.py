@@ -75,6 +75,18 @@ def expected(srpp_root: Path) -> str:
         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportExtraCaptureAdapter.java",
         "backend/src/main/java/com/steven/assets/service/DistributionAdjustedPriceService.java",
         "backend/src/main/java/com/steven/assets/service/RadarCompletedPriceDrawdown.java",
+        "backend/src/main/java/com/steven/assets/service/RadarInputAssembler.java",
+        "backend/src/main/java/com/steven/assets/service/TradingRadarService.java",
+        "backend/src/main/java/com/steven/assets/service/srpp/report/VooCompletedEvidence.java",
+        "backend/src/main/java/com/steven/assets/service/srpp/report/VooCompletedEvidenceRepository.java",
+        "backend/src/main/java/com/steven/assets/service/srpp/report/VooCompletedEvidenceReader.java",
+        "external-materials-service/src/main/java/com/steven/assets/externalmaterials/model/marketdata/VooCompletedSourceWindow.java",
+        "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/port/VooCompletedSourcePort.java",
+        "external-materials-service/src/main/java/com/steven/assets/externalmaterials/client/VooCompletedEvidenceSources.java",
+        "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/ClosePersister.java",
+        "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/VooCompletedEvidenceProducer.java",
+        "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/VooCompletedEvidenceProof.java",
+        "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/VooCompletedEvidenceStore.java",
     )
     reserve_hashes = {"asset-management/" + p: hashlib.sha256((ROOT / p).read_bytes()).hexdigest() for p in reserve_java}
     reserve_hashes["SRPP/scripts/reserve_allocation.py"] = hashlib.sha256((srpp_root / "scripts/reserve_allocation.py").read_bytes()).hexdigest()
@@ -106,6 +118,23 @@ def expected(srpp_root: Path) -> str:
         zero_hashes["SRPP/" + source] = hashlib.sha256((srpp_root / source).read_bytes()).hexdigest()
     legacy["calculations"]["zeroTargetHighZoneExit"] = {
         "calculationId": "ZERO_TARGET_HIGH_ZONE_EXIT_D236", "sourceSha256": zero_hashes}
+    watch_java = (
+        "backend/src/main/java/com/steven/assets/repository/SrppReportRepository.java",
+        "backend/src/main/java/com/steven/assets/service/srpp/report/FileSrppReportConsumerState.java",
+        "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportConsumerStatePort.java",
+        "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportModuleCalculator.java",
+        "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportProducerScheduler.java",
+        "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportPublisher.java",
+        "backend/src/main/java/com/steven/assets/service/srpp/report/UnavailableSrppReportConsumerState.java",
+    )
+    watch_python = ("scripts/core_sell_guard.py", "scripts/tw_core_watch_projection.py",
+                    "scripts/seed_tw_core_watch_projection.py")
+    watch_hashes = {"asset-management/" + path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+                    for path in watch_java}
+    watch_hashes.update({"SRPP/" + path: hashlib.sha256((srpp_root / path).read_bytes()).hexdigest()
+                         for path in watch_python})
+    legacy["calculations"]["taiwanCoreWatch"] = {
+        "calculationId": "TW_CORE_WATCH_D174_VERIFIED_READ_PROJECTION", "sourceSha256": watch_hashes}
     return canonical(legacy)
 
 

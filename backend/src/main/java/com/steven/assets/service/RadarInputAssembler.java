@@ -2,6 +2,7 @@ package com.steven.assets.service;
 
 import com.steven.assets.model.StockDividendHistory;
 import com.steven.assets.model.StockPriceHistory;
+import com.steven.assets.service.srpp.report.VooCompletedEvidence;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -553,6 +554,12 @@ public class RadarInputAssembler {
 
         return prepareFrom(adjustedPriceService.priceOnlyBasis(new ArrayList<>(combinedDesc), events),
                 liveAdded, completedRowCount, dailyContractRows, price, droppedDailyDates, droppedUndatedDailyRow);
+    }
+
+    Prepared prepareVerifiedVoo(VooCompletedEvidence evidence, BigDecimal price) {
+        int dailyRows = RadarObservationResolver.INDICATOR_SERIES_MAX_ROWS;
+        return prepareFrom(adjustedPriceService.adjustVerifiedVoo(evidence), false,
+                dailyRows, dailyRows, price, Set.of(), false);
     }
 
     /** {@link #prepare} 與 {@link #preparePriceOnly} 共用：吃已決定的價基，切出日K 契約視窗與週K 聚合。 */

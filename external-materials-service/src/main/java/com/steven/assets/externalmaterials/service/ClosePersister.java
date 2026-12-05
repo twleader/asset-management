@@ -25,6 +25,7 @@ import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -51,6 +52,16 @@ public class ClosePersister {
     private final PriceCacheWriter cacheWriter;
     private final MarketCalendar calendar;
     private final TwOfficialCloseClient twOfficialCloseClient;
+    private VooCompletedEvidenceProducer vooCompletedEvidenceProducer;
+
+    @Autowired
+    void setVooCompletedEvidenceProducer(VooCompletedEvidenceProducer producer) {
+        this.vooCompletedEvidenceProducer = producer;
+    }
+
+    private void requestVooCompletedEvidence() {
+        if (vooCompletedEvidenceProducer != null) vooCompletedEvidenceProducer.requestCapture();
+    }
     /** Captured once when a source row/bar is accepted; package-visible for deterministic tests. */
     Clock timeSource = Clock.systemUTC();
     @FunctionalInterface
@@ -155,6 +166,7 @@ public class ClosePersister {
      */
     @EventListener(ApplicationReadyEvent.class)
     public void selfHealMissedClose() {
+        requestVooCompletedEvidence();
         new Thread(() -> {
             try {
                 ZonedDateTime nowTw = ZonedDateTime.now(MarketClock.TW_ZONE);
@@ -404,6 +416,11 @@ public class ClosePersister {
      * 18:00 ET：用 FinMind USStockPrice 校正美股當日收盤。FinMind 有回值即覆寫 16:02 dump 值。
      */
     @Scheduled(cron = "0 0 18 * * MON-FRI", zone = "America/New_York")
+    void captureAndVerifyUsClose() {
+        requestVooCompletedEvidence();
+        verifyUsCloseWithFinMind();
+    }
+
     public int verifyUsCloseWithFinMind() {
         LocalDate today = LocalDate.now(MarketClock.US_ZONE);
         if (!calendar.isUsTradingDay(today)) {

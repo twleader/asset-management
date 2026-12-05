@@ -48,7 +48,7 @@ class SrppReportExtraCaptureAdapterTest {
     }
     @Test void verifiedCurrentYearCalendarPrefixDoesNotLoseUsableRecentSessionsAtOlderUnknownYear()throws Exception{ObjectMapper mapper=new ObjectMapper().findAndRegisterModules();PriceQueryService prices=mock(PriceQueryService.class);MarketDataService market=mock(MarketDataService.class);TradingRadarService radar=mock(TradingRadarService.class);StockPriceHistoryRepository history=mock(StockPriceHistoryRepository.class);StockDividendHistoryRepository dividends=mock(StockDividendHistoryRepository.class);TechnicalIndicatorService indicators=mock(TechnicalIndicatorService.class);when(market.isTwReportTradingDayCachedOnly(any(),any())).thenAnswer(call->{LocalDate day=call.getArgument(0);return day.getYear()==2026?Optional.of(day.getDayOfWeek().getValue()<=5):Optional.empty();});var capture=new SrppReportExtraCaptureAdapter(prices,market,radar,history,dividends,indicators,mapper).capture(7,LocalDate.parse("2026-10-08"),"12:00",Instant.now(),mapper.readTree(new DecisionPolicyAuthority().modelBytes()),mapper.createObjectNode(),mapper.createObjectNode());JsonNode body=capture.sources().path("market:台股:00865B");assertThat(body.path("calendarVerified").asBoolean()).isTrue();assertThat(body.path("lookbackComplete").asBoolean()).isFalse();assertThat(body.path("calendarCoverageStart").asText()).isEqualTo("2026-01-01");assertThat(body.path("calendarUnknownDate").asText()).isEqualTo("2025-12-31");assertThat(body.path("completedSessions").size()).isGreaterThan(20);assertThat(body.path("completedSessions").get(0).asText()).startsWith("2026-");}
 
-    @Test void vooKeepsEligiblePriceOnlyAndLiveFxWhenTotalReturnBasisIsUnavailable() {
+    @Test void missingVooReceiptCannotPromoteLegacyPricesButRetainsIndependentLiveFx() {
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         var prices = mock(PriceQueryService.class);
         var market = mock(MarketDataService.class);
@@ -85,14 +85,15 @@ class SrppReportExtraCaptureAdapterTest {
                 .put("liveUpdateStatus", "ACTIVE").put("quoteStatus", "LIVE");
 
         var adapter = new SrppReportExtraCaptureAdapter(prices, market, mock(TradingRadarService.class), history,
-                dividends, mock(TechnicalIndicatorService.class), mapper, fxHistory);
+                dividends, mock(TechnicalIndicatorService.class), mapper, fxHistory,
+                mock(VooCompletedEvidenceReader.class), new DistributionAdjustedPriceService());
         JsonNode body = adapter.capture(7, day, "12:00", at, model, mapper.createObjectNode(), sources)
                 .sources().path("market:美股:VOO");
-        assertThat(body.path("priceOnlyBasisStatus").asText()).isEqualTo("AVAILABLE");
-        assertThat(body.path("priceOnlyBasis").asText()).isEqualTo("STORED_PRICE_ONLY");
-        assertThat(body.path("priceOnlyDaily").size()).isEqualTo(rows.size());
-        assertThat(body.path("priceOnlyDaily").get(0).path("trusted").asBoolean()).isTrue();
-        assertThat(body.path("priceOnlyDaily").get(0).path("closePrice").asText()).isEqualTo("90");
+        assertThat(body.path("priceOnlyBasisStatus").asText()).isEqualTo("UNAVAILABLE");
+        assertThat(body.has("priceOnlyDaily")).isFalse();
+        assertThat(body.path("quote").isNull()).isTrue();
+        assertThat(body.path("daily").isEmpty()).isTrue();
+        verifyNoInteractions(history, prices, dividends);
         assertThat(body.path("adjustedBasisStatus").asText()).isEqualTo("UNAVAILABLE");
         assertThat(body.path("adjustedBasisReason").asText()).isEqualTo("D222_ADJUSTED_PRICE_BASIS_UNAVAILABLE");
         assertThat(body.has("adjustedDaily")).isFalse();
@@ -101,6 +102,61 @@ class SrppReportExtraCaptureAdapterTest {
         assertThat(body.path("usdFxPurchase").path("data").path("currentRate").asText()).isEqualTo("32.1");
         verify(fxHistory, times(1)).findByCurrencyAndRateDateBetweenOrderByRateDateAsc(
                 "USD", day.minusYears(2), day.minusDays(1));
+    }
+
+    @Test void vooFreezesSameCompletedQuoteRadarAndExactCashWithScopedPartialCoverage() {
+        var mapper = new ObjectMapper().findAndRegisterModules();
+        var market = mock(MarketDataService.class);
+        var radar = mock(TradingRadarService.class);
+        var prices = mock(PriceQueryService.class);
+        var history = mock(StockPriceHistoryRepository.class);
+        var dividends = mock(StockDividendHistoryRepository.class);
+        var indicators = mock(TechnicalIndicatorService.class);
+        var reader = mock(VooCompletedEvidenceReader.class);
+        var receipt = VooCompletedEvidenceTest.fixtureReceipt();
+        var at = receipt.cutoff();
+        when(reader.load(at)).thenReturn(receipt);
+        String terminal = receipt.completedDate().toString();
+        var stock = mock(com.steven.assets.dto.TradingRadarDto.StockDecision.class);
+        when(stock.stockCode()).thenReturn("VOO");
+        when(stock.market()).thenReturn("美股");
+        when(stock.price()).thenReturn(new BigDecimal("669.37"));
+        when(stock.asOfDate()).thenReturn(terminal);
+        when(stock.quoteStatus()).thenReturn("VERIFIED_CLOSE");
+        when(stock.dataComplete()).thenReturn(true);
+        when(radar.getCompletedVooDetailForOwner(7, receipt)).thenReturn(new com.steven.assets.dto.TradingRadarDto.StockDetailResponse(
+                TradingRadarRuleEngine.RULE_VERSION, TradingRadarEvidenceGate.ACTION_POLICY_VERSION, at.toString(), stock));
+        var model = mapper.createObjectNode();
+        model.putObject("detailed_target_allocation_2027").put("VOO", 1);
+        var adjustment = spy(new DistributionAdjustedPriceService());
+        var adapter = new SrppReportExtraCaptureAdapter(prices, market, radar, history, dividends, indicators, mapper,
+                null, reader, adjustment);
+        var capture = adapter.capture(7, LocalDate.parse("2026-12-07"), "09:05", at, model,
+                mapper.createObjectNode(), mapper.createObjectNode());
+        JsonNode body = capture.sources().path("market:美股:VOO");
+        assertThat(body.path("quote").path("price").asText()).isEqualTo("669.37");
+        assertThat(body.path("quote").path("quoteStatus").asText()).isEqualTo("VERIFIED_CLOSE");
+        assertThat(body.path("daily").size()).isEqualTo(320);
+        assertThat(body.path("adjustedDaily").size()).isEqualTo(320);
+        assertThat(body.path("priceOnlyBasisStatus").asText()).isEqualTo("AVAILABLE");
+        assertThat(body.path("dividends").get(0).path("cashDividend").asText()).isEqualTo("3.7955");
+        assertThat(body.path("completedEvidenceSha256").asText()).isEqualTo(receipt.sha256());
+        assertThat(body.path("lookbackComplete").asBoolean()).isFalse();
+        assertThat(body.path("radar").path("stock").path("asOfDate").asText()).isEqualTo(terminal);
+        assertThat(body.path("radarWeeklyUnavailableReason").asText()).isEqualTo("VOO_RADAR_WEEKLY_WARMUP_INSUFFICIENT");
+        var binding = capture.sourceVector().path("market:美股:VOO");
+        assertThat(binding.path("coverage").asText()).isEqualTo("PARTIAL");
+        assertThat(binding.path("validation").asText()).isEqualTo("VERIFIED");
+
+        doThrow(new IllegalArgumentException("probe-adjustment")).when(adjustment).adjustVerifiedVoo(receipt);
+        JsonNode unavailable = adapter.capture(7, LocalDate.parse("2026-12-07"), "09:05", at, model,
+                mapper.createObjectNode(), mapper.createObjectNode()).sources().path("market:美股:VOO");
+        assertThat(unavailable.path("priceOnlyBasisStatus").asText()).isEqualTo("AVAILABLE");
+        assertThat(unavailable.path("adjustedBasisReason").asText()).isEqualTo("D222_ADJUSTED_PRICE_BASIS_UNAVAILABLE");
+        assertThat(unavailable.path("radar").isNull()).isTrue();
+        verify(radar).getCompletedVooDetailForOwner(7, receipt);
+        verifyNoMoreInteractions(radar);
+        verifyNoInteractions(prices, history, dividends, indicators);
     }
 
 }

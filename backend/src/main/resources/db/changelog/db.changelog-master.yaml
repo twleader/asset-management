@@ -550,3 +550,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/changes/v1.172.0-srpp-report-reservation-projection.sql
       relativeToChangelogFile: false
+  - include:
+      file: db/changelog/changes/v1.174.0-srpp-voo-completed-evidence.sql
+      relativeToChangelogFile: false

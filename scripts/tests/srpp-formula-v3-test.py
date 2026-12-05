@@ -65,6 +65,8 @@ class FormulaV3Test(unittest.TestCase):
                 for name in (
                         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportMediumDipCalculator.java",
                         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppNamedRadarSellCalculator.java",
+                        "backend/src/main/java/com/steven/assets/service/srpp/report/FileSrppReportConsumerState.java",
+                        "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/VooCompletedEvidenceProof.java",
                         GEN.ZERO_TARGET_JAVA_SOURCES[0],
                         "bff/src/main/java/com/steven/assets/bff/publicsrpp/SrppCompletionReserveAllocation.java"):
                     source = root / name

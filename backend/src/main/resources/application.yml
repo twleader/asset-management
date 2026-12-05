@@ -128,6 +128,7 @@ trading-radar:
 # Requirement 163／Task 452：SRPP 共用計算結果 producer 與保留期（Asia/Taipei）。
 # retention-days 小於 7 時啟動視為 7。
 srpp:
+  tw-core-watch-projection-dir: ${SRPP_TW_CORE_WATCH_PROJECTION_DIR:}
   settings:
     worker-url: ${SRPP_SETTINGS_WORKER_URL:http://srpp-simulator:8080}
     ai-token-file: /run/secrets/srpp_local_ai_token

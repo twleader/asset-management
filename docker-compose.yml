@@ -243,7 +243,15 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-placeholder-client-id}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-placeholder-secret}
       APP_PUBLIC_BASE_URL: ${APP_PUBLIC_BASE_URL:-}
+      SRPP_TW_CORE_WATCH_PROJECTION_DIR: /run/srpp/tw-core-watch
     volumes:
+      # The source and its alias under the writable export root use the same relative path.
+      - type: bind
+        source: ${EXPORT_OUTPUT_DIR_HOST:-/Users/steven}/${SRPP_TW_CORE_WATCH_EXPORT_SUBPATH:-Project/SRPP/data/output/core_sell_watch/formal_projection}
+        target: /run/srpp/tw-core-watch
+        read_only: true
+        bind:
+          create_host_path: false
       # rclone 設定以 read-only 從 host 掛入。主檔 rclone.conf 含三個 section：
       #   [GoogleDriver]（drive.file，備份底層）／[gdrive-crypt]（加密層，DB 備份用）／
       #   [GDriveOutput]（scope=drive，未加密，匯出檔案同步用）
@@ -268,6 +276,12 @@ services:
       # 排程匯出根目錄：host 家目錄掛入容器 /home/steven（可寫）。
       # 預設對映目前使用者的家目錄；子資料夾 input → 主機家目錄/input。
       - ${EXPORT_OUTPUT_DIR_HOST:-/Users/steven}:/home/steven
+      - type: bind
+        source: ${EXPORT_OUTPUT_DIR_HOST:-/Users/steven}/${SRPP_TW_CORE_WATCH_EXPORT_SUBPATH:-Project/SRPP/data/output/core_sell_watch/formal_projection}
+        target: /home/steven/${SRPP_TW_CORE_WATCH_EXPORT_SUBPATH:-Project/SRPP/data/output/core_sell_watch/formal_projection}
+        read_only: true
+        bind:
+          create_host_path: false
       # Task 352: Java sees only the shared service token, never SDK identity/key/PFX files.
       - ${FUBON_SECRETS_DIR_HOST:-./secrets/fubon}/shared:/run/secrets/fubon/shared:ro
       # Task592: only the dedicated bridge token projection; CLI credentials stay on the host.
@@ -355,6 +369,13 @@ services:
       # Task 212 前為 `${SRPP_INPUT_DIR_HOST:-/Users/steven/Project/SRPP/data/input}:/srpp-input`，
       # 其預設目的地已被本掛載涵蓋（host 落點不變），故移除以免同一目錄有兩個容器路徑。
       - ${EXPORT_OUTPUT_DIR_HOST:-/Users/steven}:/home/steven
+      # Crawlers need the export root but have no use for financial watch observations.
+      - type: tmpfs
+        target: /home/steven/${SRPP_TW_CORE_WATCH_EXPORT_SUBPATH:-Project/SRPP/data/output/core_sell_watch/formal_projection}
+        read_only: true
+        tmpfs:
+          size: 4096
+          mode: 0
       # Drive 輸出用的 rclone 設定（Task 241）：與 business-services 共用同一份主檔的 [GDriveOutput] section。
       # **已知取捨（使用者明示的決定）**：該檔同時含 [GoogleDriver] 的 OAuth refresh token 與
       # [gdrive-crypt] 的 crypt 解密密碼，而本服務是全 stack 唯一對外打第三方的（TWSE／NASDAQ／
