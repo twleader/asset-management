@@ -12,6 +12,7 @@ import com.steven.assets.service.srpp.decision.DecisionFacts.Policy;
 import com.steven.assets.srpp.*;
 import java.math.*;
 import java.time.*;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 import static com.steven.assets.service.srpp.report.SrppReportModuleCalculator.*;
 
@@ -108,14 +109,78 @@ public final class SrppReportMediumDipCalculator {
     private static void named(Frozen f,JsonNode model,String code){
         JsonNode p=model.path("execution_policy").path("named_deep_drawdown_accumulation_d215");
         require(p.path("enabled").isBoolean()&&p.path("enabled").asBoolean()&&"D-215".equals(p.path("decision").asText())&&"MEDIUM".equals(p.path("horizon").asText())&&strings(p.path("tw_symbols")).equals(Set.of("0050","00881"))&&n(p.get("tw_drawdown_fraction")).compareTo(new BigDecimal(".2"))==0,"D215_POLICY_UNAVAILABLE");
-        JsonNode body=market(f,code);List<StockPriceHistory> rows=new ArrayList<>();
-        require("AVAILABLE".equals(body.path("priceOnlyBasisStatus").asText())&&"TW_SPLIT_STOCK_PRICE".equals(body.path("priceOnlyBasis").asText())&&body.path("priceOnlyDaily").isArray(),"D215_SPLIT_PRICE_BASIS_UNAVAILABLE");
-        for(JsonNode r:body.path("priceOnlyDaily")){require(r.path("trusted").asBoolean(),"D215_PRICE_HISTORY_UNVERIFIED");StockPriceHistory row=new StockPriceHistory();row.setStockCode(code);row.setMarket("台股");row.setTradingDate(LocalDate.parse(r.path("tradingDate").asText()));require(row.getTradingDate().isBefore(f.facts().date()),"D215_FUTURE_COMPLETED_PRICE");row.setHighPrice(positive(r.get("highPrice")));row.setClosePrice(positive(r.get("closePrice")));rows.add(row);}
-        rows.sort(Comparator.comparing(StockPriceHistory::getTradingDate).reversed());
-        var fact=RadarCompletedPriceDrawdown.evaluate(code,"台股",rows,0,positive(body.path("quote").get("price")),RadarCompletedPriceDrawdown.PriceBasis.TW_SPLIT_STOCK_PRICE,Set.of(),false);
-        require(fact.status()==RadarCompletedPriceDrawdown.Status.AVAILABLE,"D215_PRICE_WINDOW_UNAVAILABLE");
-        require(body.path("calendarVerified").asBoolean()&&!body.path("completedSessions").isEmpty()&&fact.completedAsOfDate().toString().equals(body.path("completedSessions").get(body.path("completedSessions").size()-1).asText()),"D215_COMPLETED_SESSION_UNVERIFIED");
-        require(fact.eligible(positive(body.path("quote").get("price"))),"D215_NAMED_DRAWDOWN_NOT_REACHED");
+        JsonNode body = market(f, code);
+        List<StockPriceHistory> rows = verifiedNamedPriceWindow(body, code, f.facts().date());
+        BigDecimal price = positive(body.path("quote").get("price"));
+        var fact = RadarCompletedPriceDrawdown.evaluate(code, "台股", rows, 0, price,
+                RadarCompletedPriceDrawdown.PriceBasis.TW_SPLIT_STOCK_PRICE, Set.of(), false);
+        require(fact.status() == RadarCompletedPriceDrawdown.Status.AVAILABLE, "D215_PRICE_WINDOW_UNAVAILABLE");
+        require(fact.eligible(price), "D215_NAMED_DRAWDOWN_NOT_REACHED");
+    }
+
+    private static final String SESSION_UNVERIFIED = "D215_COMPLETED_SESSION_UNVERIFIED";
+    private static final String HISTORY_UNVERIFIED = "D215_PRICE_HISTORY_UNVERIFIED";
+
+    private static LocalDate date(JsonNode node, String reason) {
+        require(node.isTextual(), reason);
+        try {
+            return LocalDate.parse(node.textValue());
+        } catch (DateTimeParseException malformed) {
+            throw new Gap(reason);
+        }
+    }
+
+    private static List<StockPriceHistory> verifiedNamedPriceWindow(JsonNode body, String code, LocalDate reportDate) {
+        JsonNode prices = body.path("priceOnlyDaily");
+        require("AVAILABLE".equals(body.path("priceOnlyBasisStatus").asText())
+                && "TW_SPLIT_STOCK_PRICE".equals(body.path("priceOnlyBasis").asText()) && prices.isArray(),
+                "D215_SPLIT_PRICE_BASIS_UNAVAILABLE");
+        require(code.equals(body.path("symbol").asText()) && "台股".equals(body.path("market").asText()), HISTORY_UNVERIFIED);
+
+        JsonNode completed = body.path("completedSessions");
+        require(body.path("calendarVerified").isBoolean() && body.path("calendarVerified").booleanValue()
+                && completed.isArray() && !completed.isEmpty(), SESSION_UNVERIFIED);
+        LocalDate coverageStart = date(body.path("calendarCoverageStart"), SESSION_UNVERIFIED);
+        LocalDate coverageEnd = date(body.path("calendarCoverageEnd"), SESSION_UNVERIFIED);
+        require(coverageEnd.equals(reportDate.minusDays(1)), SESSION_UNVERIFIED);
+        JsonNode unknown = body.path("calendarUnknownDate");
+        if (!unknown.isNull() && !unknown.isMissingNode()) {
+            require(date(unknown, SESSION_UNVERIFIED).isBefore(coverageStart), SESSION_UNVERIFIED);
+        }
+        NavigableSet<LocalDate> sessions = new TreeSet<>();
+        LocalDate previous = null;
+        for (JsonNode node : completed) {
+            LocalDate day = date(node, SESSION_UNVERIFIED);
+            require(!day.isBefore(coverageStart) && !day.isAfter(coverageEnd)
+                    && (previous == null || day.isAfter(previous)), SESSION_UNVERIFIED);
+            sessions.add(day);
+            previous = day;
+        }
+        LocalDate boundary = sessions.floor(sessions.last().minusWeeks(52));
+        require(boundary != null, SESSION_UNVERIFIED);
+        NavigableSet<LocalDate> required = sessions.tailSet(boundary, true);
+
+        Map<LocalDate, StockPriceHistory> byDate = new HashMap<>();
+        for (JsonNode source : prices) {
+            LocalDate day = date(source.path("tradingDate"), HISTORY_UNVERIFIED);
+            require(day.isBefore(reportDate), "D215_FUTURE_COMPLETED_PRICE");
+            if (!required.contains(day)) continue;
+            require(code.equals(source.path("stockCode").asText())
+                    && "台股".equals(source.path("market").asText()) && source.path("trusted").isBoolean()
+                    && source.path("trusted").booleanValue() && !byDate.containsKey(day), HISTORY_UNVERIFIED);
+            BigDecimal high = positive(source.get("highPrice"));
+            BigDecimal close = positive(source.get("closePrice"));
+            require(high.compareTo(close) >= 0, HISTORY_UNVERIFIED);
+            StockPriceHistory row = new StockPriceHistory();
+            row.setStockCode(code);
+            row.setMarket("台股");
+            row.setTradingDate(day);
+            row.setHighPrice(high);
+            row.setClosePrice(close);
+            byDate.put(day, row);
+        }
+        require(byDate.size() == required.size(), HISTORY_UNVERIFIED);
+        return required.descendingSet().stream().map(byDate::get).toList();
     }
     private static JsonNode pending(Frozen f,Policy p){JsonNode s=owner(f,"topup-state",p),pending=s.path("pending");require(pending.path("verified").asBoolean()&&"COMPLETE".equals(pending.path("coverage").asText())&&pending.path("orders").isArray(),"D215_OFFICIAL_PENDING_UNAVAILABLE");validateRows(pending.path("orders"),true);return pending.path("orders");}
     private static JsonNode reservations(Frozen f,Policy p){JsonNode s=owner(f,"report-reservations",p);require(s.path("rows").isArray(),"D215_RESERVATIONS_UNAVAILABLE");validateRows(s.path("rows"),false);return s.path("rows");}

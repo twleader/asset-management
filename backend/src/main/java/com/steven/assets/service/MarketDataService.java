@@ -239,6 +239,8 @@ public class MarketDataService {
     // （market-status / 07:30 分析 / 警示 / 備份 / 交易日曆），不受限於任何固定時窗。
     private record TimedHolidays(Map<String, String> value, long expiresAt) {}
     private final Map<Integer, TimedHolidays> twHolidayCurrentYearCache = new ConcurrentHashMap<>();
+    private final Map<Integer, TimedHolidays> twReportHistoricalHolidayCache = new ConcurrentHashMap<>();
+    public static final int TW_REPORT_CALENDAR_LOOKBACK_DAYS = 550;
     private static final long CURRENT_YEAR_TTL_MS = 10 * 60 * 1000L;
 
     public Map<String, String> getTwHolidays(int year) {
@@ -276,14 +278,32 @@ public class MarketDataService {
     }
 
     boolean warmTwHolidaysIfExpiringWithin(Duration window, int year, long nowMillis) {
-        TimedHolidays cached = twHolidayCurrentYearCache.get(year);
+        return warmTwHolidayYear(twHolidayCurrentYearCache, window, year, nowMillis);
+    }
+
+    /** Background-only warm-up for prior years in the report's Taiwan calendar window. */
+    public void warmTwReportHistoricalHolidaysIfExpiringWithin(Duration window, LocalDate today) {
+        warmTwReportHistoricalHolidaysIfExpiringWithin(window, today, System.currentTimeMillis());
+    }
+
+    synchronized void warmTwReportHistoricalHolidaysIfExpiringWithin(Duration window, LocalDate today, long nowMillis) {
+        int currentYear = today.getYear();
+        int oldestYear = today.minusDays(TW_REPORT_CALENDAR_LOOKBACK_DAYS).getYear();
+        twReportHistoricalHolidayCache.keySet().removeIf(year -> year < oldestYear || year >= currentYear);
+        for (int year = currentYear - 1; year >= oldestYear; year--) {
+            warmTwHolidayYear(twReportHistoricalHolidayCache, window, year, nowMillis);
+        }
+    }
+
+    private boolean warmTwHolidayYear(Map<Integer, TimedHolidays> cache, Duration window, int year, long nowMillis) {
+        TimedHolidays cached = cache.get(year);
         if (cached != null && cached.value() != null && !cached.value().isEmpty()
                 && cached.expiresAt() - nowMillis > window.toMillis()) {
             return false;
         }
         Map<String, String> fresh = fetchTwHolidaysFromExt(year);
         if (fresh == null || fresh.isEmpty()) return false;
-        twHolidayCurrentYearCache.put(year, new TimedHolidays(fresh, nowMillis + CURRENT_YEAR_TTL_MS));
+        cache.put(year, new TimedHolidays(fresh, nowMillis + CURRENT_YEAR_TTL_MS));
         return true;
     }
 
@@ -466,12 +486,28 @@ public class MarketDataService {
      * calendar and callers must fail closed.
      */
     public Optional<Boolean> isTwTradingDayCachedOnly(LocalDate date) {
+        return cachedTwTradingDay(date, twHolidayCurrentYearCache, System.currentTimeMillis());
+    }
+
+    /** Report-source lookup only. Prior years never enter the pinned readback cache. */
+    public Optional<Boolean> isTwReportTradingDayCachedOnly(LocalDate date, LocalDate reportDate) {
+        return isTwReportTradingDayCachedOnly(date, reportDate, System.currentTimeMillis());
+    }
+
+    Optional<Boolean> isTwReportTradingDayCachedOnly(LocalDate date, LocalDate reportDate, long nowMillis) {
+        if (date == null || reportDate == null || !date.isBefore(reportDate)
+                || date.isBefore(reportDate.minusDays(TW_REPORT_CALENDAR_LOOKBACK_DAYS))) return Optional.empty();
+        var cache = date.getYear() == reportDate.getYear() ? twHolidayCurrentYearCache : twReportHistoricalHolidayCache;
+        return cachedTwTradingDay(date, cache, nowMillis);
+    }
+
+    private static Optional<Boolean> cachedTwTradingDay(LocalDate date, Map<Integer, TimedHolidays> cache, long nowMillis) {
         if (date == null) return Optional.empty();
         DayOfWeek dow = date.getDayOfWeek();
         if (dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY) return Optional.of(false);
-        TimedHolidays cached = twHolidayCurrentYearCache.get(date.getYear());
+        TimedHolidays cached = cache.get(date.getYear());
         if (cached == null || cached.value() == null || cached.value().isEmpty()
-                || System.currentTimeMillis() >= cached.expiresAt()) {
+                || nowMillis >= cached.expiresAt()) {
             return Optional.empty();
         }
         return Optional.of(!cached.value().containsKey(date.toString()));

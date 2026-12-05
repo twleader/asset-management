@@ -70,8 +70,11 @@ class SrppDailyContextProducerSchedulerTest {
 
     @Test
     void weekendWarmsCalendarButReadsNothing() {
-        at(LocalDate.of(2026, 9, 26), "10:00").produce();
+        LocalDate saturday = LocalDate.of(2026, 9, 26);
+        at(saturday, "10:00").produce();
         verify(marketData).warmTwHolidaysIfExpiringWithin(SrppDailyContextProducerScheduler.CALENDAR_WARM_WINDOW);
+        verify(marketData).warmTwReportHistoricalHolidaysIfExpiringWithin(
+                SrppDailyContextProducerScheduler.CALENDAR_WARM_WINDOW, saturday);
         assertNoOwnerRead();
     }
 

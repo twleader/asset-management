@@ -12867,6 +12867,8 @@ Pure calculator fixtures must include genuinely ACTIONABLE injected verifiedpend
 
 ## Requirement 187／Task 489：SRPP D-201 report-calculations
 
+Task 649：既有每日上下文 producer 使用與報告來源相同的550日回溯範圍，在固定背景預熱階段補足涵蓋的歷史年度。日曆服務重用完整年度回應及現有快取TTL，並逐年判定缺漏，唯讀報告擷取使用專用歷史快取，既有一般 cache-only 不改。D-215 使用已凍結日曆，驗證完整窗口及邊界，在修正拆分價基上重用現有區間計算。BFF 驗證打包的 V3 公式 mirror 時確認必要來源與 digest 格式，允許已隨正式建置驗證的額外來源，算出的完整 digest 仍須精確符合回應。
+
 新公開 GET 經 exact Nginx→BFF owner resolver→internal controller→read service→repository。讀取端不呼叫 producer/capture/calculator。owner ACTIVE、query／Taipei clock／cached-only calendar 驗證先於查 package；policy／published Swagger 匹配，ID讀取保持原內容，最新讀不到回503。BFF 先格式驗證再做5秒owner lookup，清除caller identity，顯式 tenant headers；內容驗證不重跑投資公式。
 
 背景 producer 沿用 canonical source services 與 Task488 DecisionInputCapturePort（不得呼叫 capture POST），在09:05／12:00後、正式開市日執行。獨立 report scheduling 不改舊11:40 identifier。producer每60秒短tick（可用srpp.report-producer-cron配置，預設0 * * * * *），每日cached-only calendar開市才處理09:05≤now<12:00的09:05及12:00≤now<14:00的12:00；每次tick讀實質source fingerprint，未變則重用不計算。來源暫缺/L0失敗不發布，下一tick重試；單模組來源晚到revision變動建立新包。服務重啟後首個tick補當前window，不跨slot/跨日補舊包。凍結一份共同 sources／valuation／policy／reservation 基底，純模組 calculator 算共同數值；Codex/Claude 各用自身 state_before 合成包。來源 revision fingerprint 排除 capture transport 時間；來源內容／source timestamps／revision／policy／calculator 改變才新 sharedCalculationId。consumer state變動僅新 consumer包。無 state producer/official broker canonical authority 時記 source UNAVAILABLE，不生成假 verified empty。所有資料來源以 port注入；producer owner explicit 且 read-only，底層不走 default caller identity。
