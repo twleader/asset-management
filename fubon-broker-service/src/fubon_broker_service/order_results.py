@@ -54,10 +54,11 @@ class OrderResultsService:
         def reject(reason):
             raise OrderResultsError(reason)
         try:
-            if strict_vendor_date(row.get("date")) != query_date:
-                reject("STALE_SOURCE_DATE")
+            source_date = strict_vendor_date(row.get("date"))
         except (TypeError, ValueError):
             reject("INVALID_SOURCE_DATE")
+        if source_date != query_date:
+            reject("STALE_SOURCE_DATE")
         symbol = row.get("stock_no")
         order_id = row.get("order_no")
         sequence = row.get("seq_no")
