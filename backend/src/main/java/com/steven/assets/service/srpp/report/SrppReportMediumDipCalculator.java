@@ -71,8 +71,21 @@ public final class SrppReportMediumDipCalculator {
                     UsdFxPurchaseContext fx;try{fx=MAPPER.treeToValue(body.path("usdFxPurchase"),UsdFxPurchaseContext.class);}catch(Exception invalid){throw new Gap("D222_FX_SELECTION_CONTEXT_UNAVAILABLE");}
                     require(fx!=null&&fx.evaluated()&&fx.typeVerified()&&fx.applies()&&"VOO".equals(fx.stockCode())&&"美股".equals(fx.market())&&fx.data().currentRate()!=null&&fx.data().currentRate().compareTo(f.facts().fx())==0&&"LIVE".equals(fx.data().quality()),"D222_FX_SELECTION_CONTEXT_UNAVAILABLE");
                     if(fx.preference()!=UsdFxPurchaseContext.Preference.NORMAL){
-                        List<StockPriceHistory> priceRows=new ArrayList<>();require("AVAILABLE".equals(body.path("priceOnlyBasisStatus").asText())&&"STORED_PRICE_ONLY".equals(body.path("priceOnlyBasis").asText()),"D222_FX_PRICE_EXCEPTION_BASIS_UNAVAILABLE");
-                        for(JsonNode raw:body.path("priceOnlyDaily")){StockPriceHistory row=new StockPriceHistory();row.setStockCode("VOO");row.setMarket("美股");row.setTradingDate(LocalDate.parse(raw.path("tradingDate").asText()));row.setHighPrice(positive(raw.get("highPrice")));row.setClosePrice(positive(raw.get("closePrice")));require(raw.path("trusted").asBoolean(),"D222_FX_PRICE_EXCEPTION_BASIS_UNAVAILABLE");priceRows.add(row);}priceRows.sort(Comparator.comparing(StockPriceHistory::getTradingDate).reversed());
+                        List<StockPriceHistory> priceRows = new ArrayList<>();
+                        require("AVAILABLE".equals(body.path("priceOnlyBasisStatus").asText())
+                                && "STORED_PRICE_ONLY".equals(body.path("priceOnlyBasis").asText()),
+                                FX_PRICE_EXCEPTION_BASIS_UNAVAILABLE);
+                        for (JsonNode raw : body.path("priceOnlyDaily")) {
+                            StockPriceHistory row = new StockPriceHistory();
+                            row.setStockCode("VOO");
+                            row.setMarket("美股");
+                            row.setTradingDate(date(raw.path("tradingDate"), FX_PRICE_EXCEPTION_BASIS_UNAVAILABLE));
+                            row.setHighPrice(positive(raw.get("highPrice")));
+                            row.setClosePrice(positive(raw.get("closePrice")));
+                            require(raw.path("trusted").asBoolean(), FX_PRICE_EXCEPTION_BASIS_UNAVAILABLE);
+                            priceRows.add(row);
+                        }
+                        priceRows.sort(Comparator.comparing(StockPriceHistory::getTradingDate).reversed());
                         var fact=RadarCompletedPriceDrawdown.evaluate("VOO","美股",priceRows,0,price,RadarCompletedPriceDrawdown.PriceBasis.STORED_PRICE_ONLY,Set.of(),false);direction&=fx.priceException(fact,price);
                     }
                 }
@@ -241,7 +254,10 @@ public final class SrppReportMediumDipCalculator {
             module.legs.add(leg);
         }
     }
-    private static JsonNode adjustedBody(JsonNode body){require("AVAILABLE".equals(body.path("adjustedBasisStatus").asText())&&body.path("adjustedDaily").isArray(),"D222_ADJUSTED_PRICE_BASIS_UNAVAILABLE");ObjectNode copy=body.deepCopy();copy.set("daily",body.path("adjustedDaily"));return copy;}
+    static final String ADJUSTED_PRICE_BASIS_UNAVAILABLE = "D222_ADJUSTED_PRICE_BASIS_UNAVAILABLE";
+    private static final String FX_PRICE_EXCEPTION_BASIS_UNAVAILABLE = "D222_FX_PRICE_EXCEPTION_BASIS_UNAVAILABLE";
+
+    private static JsonNode adjustedBody(JsonNode body){require("AVAILABLE".equals(body.path("adjustedBasisStatus").asText())&&body.path("adjustedDaily").isArray(),ADJUSTED_PRICE_BASIS_UNAVAILABLE);ObjectNode copy=body.deepCopy();copy.set("daily",body.path("adjustedDaily"));return copy;}
     private static JsonNode adjustedPricePolicy(JsonNode model,String code){ObjectNode p=model.path("execution_policy").path("strategic_buy_high_gate_d188").deepCopy();Set<String> non=strings(p.path("non_distributing_symbols"));non.add(code);ArrayNode a=p.putArray("non_distributing_symbols");new TreeSet<>(non).forEach(a::add);return p;}
     private static JsonNode findFact(JsonNode module,String name){for(JsonNode f:module.path("data").path("facts"))if(name.equals(f.path("name").asText())&&"EXACT".equals(f.path("quality").asText()))return f.path("value");throw new Gap("D215_FUNDING_SOURCE_UNAVAILABLE:"+name);}
     public static boolean independent(JsonNode module,JsonNode leg){boolean plan=PLAN_STRATEGY.equals(leg.path("strategy").asText());if(!"STRATEGIC_BUY_GATES".equals(module.path("moduleId").asText())||(!STRATEGY.equals(leg.path("strategy").asText())&&!plan)||!Set.of("0050","00881").contains(leg.path("symbol").asText()))return false;Set<String> passed=new HashSet<>();for(JsonNode r:leg.path("receipts"))if("PASS".equals(r.path("status").asText())||("TRADABILITY".equals(r.path("ruleId").asText())&&"UNAVAILABLE".equals(r.path("status").asText())&&"D144_OFFICIAL_SOURCE_UNAVAILABLE_BEST_LEVEL_LIMIT_ONLY".equals(r.path("reason").asText())))passed.add(r.path("ruleId").asText());Set<String> required=new HashSet<>(REQUIRED);if(plan){required.remove("D215_NAMED_PATH");required.add("D226_BUY_PATH");required.add("D223_PLAN_BUDGET");}return passed.containsAll(required);}

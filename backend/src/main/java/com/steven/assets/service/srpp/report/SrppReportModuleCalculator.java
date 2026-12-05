@@ -470,8 +470,117 @@ public final class SrppReportModuleCalculator {
         return required(scenario.get("reboundPct")).compareTo(minimum)<0;
     }
     /** Consumer state is authoritative input; no fresh empty watch is silently created. */
-    public static ObjectNode calculateCore(DecisionInputCapturePort.Frozen f,JsonNode model,JsonNode state,String consumer){M m=new M("CORE_SELL_GUARD","D174_CONSUMER_ISOLATED_HIGH_WATER_AND_KD",List.of("core-state","assets","policy"));if(!Set.of("Codex","Claude").contains(consumer))throw new IllegalArgumentException("CONSUMER_INVALID");if(state==null||!state.path("verified").asBoolean()||!consumer.equals(state.path("consumer").asText())||state.path("ownerUserId").asLong(-1)!=f.input().path("ownerUserId").asLong(-2)){m.missing("CONSUMER_CORE_STATE_UNAVAILABLE");return m.done();}JsonNode extras=f.input().path("sources");if(!state.path("items").isArray()) {m.missing("CONSUMER_CORE_ITEMS_UNVERIFIED");return m.done();}if(state.path("items").isEmpty()){m.missing("CONSUMER_CORE_WATCH_STATE_UNAVAILABLE");return m.done();}for(JsonNode item:state.path("items")){String code=item.path("stock_code").asText();String ref="market:台股:"+code;m.refs.add(ref);try{if(!"台股".equals(item.path("market").asText())||holdingValue(f,code,"台股").signum()<=0)throw new Gap("CORE_EXACT_OWNER_HOLDING_UNVERIFIED");if(SrppReserveAllocation.enabled(model)&&Set.of("0050","00881").contains(code)&&SrppReserveAllocation.project(model,f.facts().totalAssets(),f.facts().date()).weights().get(code)==null)throw new Gap("D222_MARKET_SELECTION_REQUIRED");JsonNode body=symbol(extras,"台股",code);quoteFreshness(body,f,model,true);verifyExactRadar(body,f);ObjectNode result=coreTiming(body,item.path("state"),f.facts().date(),model.path("execution_policy").path("core_sell_guard_d174"));result=SrppNamedCashRotation.coreOverlay(model,code,"台股",f.facts().date(),num(body.path("quote").get("price")),num(body.path("book").path("levels").path(0).get("bidPrice")),result);if(result.has("d223Reason"))m.receipt("D223:"+code,result.path("d223Reason").asText().equals("D223_SELL_PRICE_CONDITION_PASSED_ORIGINAL_GATES_STILL_REQUIRED")?"PASS":"BLOCK",result.path("d223Reason").asText(),List.of("policy",ref));for(String name:List.of("highWater","pullbackPct","overheatHits","trendReversal","timingPass"))m.fact(name,code,result.path(name).isBoolean()?(result.path(name).asBoolean()?ONE:ZERO):num(result.get(name)),name.equals("highWater")?"TWD":name.equals("pullbackPct")?"PERCENT":name.equals("overheatHits")?"COUNT":"BOOLEAN");m.receipt("D174:"+code,result.path("timingPass").asBoolean()?"PASS":"BLOCK",result.path("reason").asText(),List.of("core-state",ref,"policy"));}catch(Gap gap){m.missing(gap.getMessage()+":"+code);}}return m.done();}
-    public static ObjectNode coreTiming(JsonNode body,JsonNode state,LocalDate date,JsonNode policy){if(state==null||!state.isObject()||!compatibleCoreWatchFingerprint(policy,state.path("policy_sha256").asText())||!state.path("stock_code").asText().equals(body.path("symbol").asText())||!"台股".equals(state.path("market").asText())||state.path("evidence_sha256").asText().isBlank())throw new Gap("WATCH_STATE_UNVERIFIED");String compatibility=SrppRadarPolicy.decisionFailure(body.path("radar"));if(compatibility!=null)throw new Gap(compatibility);JsonNode q=body.path("quote"),radar=body.path("radar").path("stock"),ind=radar.path("extendedIndicators");if(!"台股".equals(body.path("market").asText())||!"台股".equals(q.path("market").asText())||!"台股".equals(radar.path("market").asText()))throw new Gap("EXACT_SELECTOR_MISMATCH");if(!"LIVE".equals(q.path("quoteStatus").asText())||!date.toString().equals(q.path("tradingDate").asText())||!radar.path("dataComplete").asBoolean())throw new Gap("EXACT_RADAR_UNVERIFIED");BigDecimal currentHigh=required(q.get("highPrice")),bid=num(body.path("book").path("levels").path(0).get("bidPrice"));if(!positive(bid))throw new Gap("SELL_BID_UNVERIFIED");LocalDate basis=LocalDate.parse(state.path("basis_date").asText()),highDate=LocalDate.parse(state.path("high_date").asText()),armed=LocalDate.parse(state.path("armed_date").asText());if(armed.isAfter(highDate)||highDate.isAfter(basis)||basis.isAfter(date))throw new Gap("WATCH_STATE_UNVERIFIED");Set<String>non=strings(policy.path("non_distributing_symbols"));Map<LocalDate,BigDecimal>events=events(body,date,non);BigDecimal high=required(state.get("high_water")).subtract(cashAfter(events,basis));Map<String,JsonNode>daily=rows(body.path("daily"),"tradingDate");List<String>sessions=new ArrayList<>(stringsOrdered(body.path("completedSessions")));if(!body.path("calendarVerified").asBoolean()||sessions.size()<policy.path("kd_corporate_action_lookback").asInt())throw new Gap("COMPLETED_KD_OR_OHLC_UNVERIFIED");for(String day:sessions){LocalDate d=LocalDate.parse(day);if(d.isBefore(basis))continue;JsonNode row=daily.get(day);if(row==null||!row.path("trusted").asBoolean())throw new Gap("COMPLETED_KD_OR_OHLC_UNVERIFIED");BigDecimal candidate=required(row.get("highPrice")).subtract(cashAfter(events,d));if(candidate.compareTo(high)>0){high=candidate;highDate=d;}}if(currentHigh.compareTo(high)>0){high=currentHigh;highDate=date;}if(high.signum()<=0)throw new Gap("WATCH_PRICE_BASIS_UNVERIFIED");List<String>confirmation=sessions.subList(sessions.size()-3,sessions.size());Map<String,JsonNode>byInd=rows(body.path("indicators"),"tradingDate");BigDecimal[]ks=new BigDecimal[3],ds=new BigDecimal[3];for(int i=0;i<3;i++){JsonNode row=byInd.get(confirmation.get(i));if(row==null)throw new Gap("COMPLETED_KD_OR_OHLC_UNVERIFIED");ks[i]=domain(row.get("k"),ZERO,HUNDRED);ds[i]=domain(row.get("d"),ZERO,HUNDRED);}LocalDate lookback=LocalDate.parse(sessions.get(sessions.size()-policy.path("kd_corporate_action_lookback").asInt()));if(events.entrySet().stream().anyMatch(v->v.getKey().isAfter(lookback)&&v.getValue().signum()>0))throw new Gap("KD_CORPORATE_ACTION_BASIS_UNVERIFIED");boolean after=LocalDate.parse(confirmation.get(1)).isAfter(highDate),weak=ks[0].compareTo(ks[1])>0&&ks[1].compareTo(ks[2])>0&&ks[2].compareTo(ds[2])<0&&ds[2].compareTo(ds[1])<0&&domain(radar.get("kValue"),ZERO,HUNDRED).compareTo(domain(radar.get("dValue"),ZERO,HUNDRED))<0;BigDecimal pullback=div(high.subtract(bid),high);boolean compatible=strings(policy.path("compatible_sell_actions")).contains(radar.path("action").asText())&&strings(policy.path("compatible_sell_actions")).contains(radar.path("candidateAction").asText());String lowPointReason=lowPointSellReason(body,policy,ks[2],ds[2]);String highZoneReason=lowPointReason==null?highZoneSellReason(body,policy,ds[2]):null;String ordinaryReason;try{ordinaryReason=OrdinaryEquitySellGate.reason(body.path("symbol").asText(),"台股",policy,ks[2],ds[2],radar);}catch(IllegalArgumentException invalid){throw new Gap(invalid.getMessage());}String reason=ordinaryReason!=null?ordinaryReason:lowPointReason!=null?lowPointReason:highZoneReason!=null?highZoneReason:!compatible?"RADAR_SELL_CONFLICT":!after||!weak?"WAIT_CONFIRMED_TREND_REVERSAL":pullback.compareTo(required(policy.get("pullback_fraction")))<0?"HIGH_WATER_PULLBACK_NOT_MET":"CONFIRMED_REVERSAL_AND_PULLBACK";ObjectNode out=F.objectNode();out.put("highWater",dec(high));out.put("pullbackPct",dec(pullback.multiply(HUNDRED)));out.put("overheatHits",overheatRadar(radar,ind,policy));out.put("trendReversal",after&&weak);out.put("timingPass",reason.equals("CONFIRMED_REVERSAL_AND_PULLBACK"));out.put("reason",reason);return out;}
+    public static ObjectNode calculateCore(DecisionInputCapturePort.Frozen f, JsonNode model, JsonNode state,
+                                           String consumer) {
+        M m = new M("CORE_SELL_GUARD", "D174_CONSUMER_ISOLATED_HIGH_WATER_AND_KD", List.of("core-state", "assets", "policy"));
+        if (!Set.of("Codex", "Claude").contains(consumer)) throw new IllegalArgumentException("CONSUMER_INVALID");
+        JsonNode owner = f.input().path("ownerUserId");
+        if (state == null || !state.isObject() || !"VERIFIED".equals(state.path("status").textValue())
+                || !consumer.equals(state.path("consumer").textValue())
+                || !owner.isIntegralNumber() || !owner.canConvertToLong() || owner.longValue() <= 0
+                || !state.path("ownerUserId").isIntegralNumber() || !state.path("ownerUserId").canConvertToLong()
+                || state.path("ownerUserId").longValue() != owner.longValue()
+                || !f.facts().date().toString().equals(state.path("tradingDate").textValue())
+                || !f.facts().slot().equals(state.path("reportSlot").textValue())) {
+            m.missing("CONSUMER_CORE_STATE_UNAVAILABLE");
+            return m.done();
+        }
+        JsonNode items = state.path("stateBefore").path("items");
+        if (!items.isArray()) {
+            m.missing("CONSUMER_CORE_ITEMS_UNVERIFIED");
+            return m.done();
+        }
+        if (items.isEmpty()) {
+            m.missing("CONSUMER_CORE_WATCH_STATE_UNAVAILABLE");
+            return m.done();
+        }
+        Set<String> codes = new HashSet<>();
+        for (JsonNode item : items) {
+            String code = item.path("stock_code").asText();
+            if (!item.path("stock_code").isTextual() || !code.matches("[0-9A-Z]{2,10}") || !codes.add(code)) {
+                m.missing("CONSUMER_CORE_ITEMS_UNVERIFIED");
+                return m.done();
+            }
+        }
+        JsonNode extras = f.input().path("sources");
+        for (JsonNode item : items) {
+            String code = item.path("stock_code").asText();
+            String ref = "market:台股:" + code;
+            m.refs.add(ref);
+            try {
+                if (!"台股".equals(item.path("market").asText()) || holdingValue(f, code, "台股").signum() <= 0)
+                    throw new Gap("CORE_EXACT_OWNER_HOLDING_UNVERIFIED");
+                if (SrppReserveAllocation.enabled(model) && Set.of("0050", "00881").contains(code)
+                        && SrppReserveAllocation.project(model, f.facts().totalAssets(), f.facts().date()).weights().get(code) == null)
+                    throw new Gap("D222_MARKET_SELECTION_REQUIRED");
+                JsonNode body = symbol(extras, "台股", code);
+                quoteFreshness(body, f, model, true);
+                verifyExactRadar(body, f);
+                ObjectNode result = coreTiming(body, item.path("state"), f.facts().date(),
+                        model.path("execution_policy").path("core_sell_guard_d174"));
+                result = SrppNamedCashRotation.coreOverlay(model, code, "台股", f.facts().date(),
+                        num(body.path("quote").get("price")), num(body.path("book").path("levels").path(0).get("bidPrice")), result);
+                if (result.has("d223Reason")) {
+                    String reason = result.path("d223Reason").asText();
+                    m.receipt("D223:" + code, "D223_SELL_PRICE_CONDITION_PASSED_ORIGINAL_GATES_STILL_REQUIRED".equals(reason)
+                            ? "PASS" : "BLOCK", reason, List.of("policy", ref));
+                }
+                for (String name : List.of("highWater", "pullbackPct", "overheatHits", "trendReversal", "timingPass")) {
+                    JsonNode value = result.path(name);
+                    m.fact(name, code, value.isBoolean() ? (value.asBoolean() ? ONE : ZERO) : num(value),
+                            name.equals("highWater") ? "TWD" : name.equals("pullbackPct") ? "PERCENT" :
+                                    name.equals("overheatHits") ? "COUNT" : "BOOLEAN");
+                }
+                m.receipt("D174:" + code, result.path("timingPass").asBoolean() ? "PASS" : "BLOCK",
+                        result.path("reason").asText(), List.of("core-state", ref, "policy"));
+            } catch (Gap gap) {
+                m.missing(gap.getMessage() + ":" + code);
+            }
+        }
+        return m.done();
+    }
+
+    private static final String CORE_CALENDAR_UNVERIFIED = "COMPLETED_KD_OR_OHLC_UNVERIFIED";
+
+    private static LocalDate coreDate(JsonNode day, String reason) {
+        if (!day.isTextual() || day.textValue().length() != 10) throw new Gap(reason);
+        try {
+            return LocalDate.parse(day.textValue());
+        } catch (DateTimeException malformed) {
+            throw new Gap(reason);
+        }
+    }
+
+    /** The producer captures one continuous calendar prefix back from the day before the report. */
+    private static List<String> coreSessions(JsonNode body, LocalDate date, LocalDate basis, int count) {
+        if (!body.path("calendarVerified").isBoolean() || !body.path("calendarVerified").booleanValue()
+                || !body.path("lookbackComplete").isBoolean()
+                || !body.path("completedSessions").isArray() || count < 3
+                || body.path("completedSessions").size() < count) throw new Gap(CORE_CALENDAR_UNVERIFIED);
+        LocalDate start = coreDate(body.path("calendarCoverageStart"), CORE_CALENDAR_UNVERIFIED);
+        LocalDate end = coreDate(body.path("calendarCoverageEnd"), CORE_CALENDAR_UNVERIFIED);
+        if (!end.equals(date.minusDays(1)) || start.isAfter(end) || start.isAfter(basis))
+            throw new Gap(CORE_CALENDAR_UNVERIFIED);
+        JsonNode unknown = body.path("calendarUnknownDate");
+        if (body.path("lookbackComplete").booleanValue()) {
+            if (!unknown.isNull()) throw new Gap(CORE_CALENDAR_UNVERIFIED);
+        } else if (!coreDate(unknown, CORE_CALENDAR_UNVERIFIED).equals(start.minusDays(1))) {
+            throw new Gap(CORE_CALENDAR_UNVERIFIED);
+        }
+        List<String> sessions = new ArrayList<>();
+        LocalDate previous = null;
+        for (JsonNode session : body.path("completedSessions")) {
+            LocalDate day = coreDate(session, CORE_CALENDAR_UNVERIFIED);
+            if (day.isBefore(start) || day.isAfter(end) || (previous != null && !day.isAfter(previous)))
+                throw new Gap(CORE_CALENDAR_UNVERIFIED);
+            sessions.add(day.toString());
+            previous = day;
+        }
+        return sessions;
+    }
+
+    public static ObjectNode coreTiming(JsonNode body,JsonNode state,LocalDate date,JsonNode policy){if(state==null||!state.isObject()||!compatibleCoreWatchFingerprint(policy,state.path("policy_sha256").asText())||!state.path("stock_code").asText().equals(body.path("symbol").asText())||!"台股".equals(state.path("market").asText())||state.path("evidence_sha256").asText().isBlank())throw new Gap("WATCH_STATE_UNVERIFIED");String compatibility=SrppRadarPolicy.decisionFailure(body.path("radar"));if(compatibility!=null)throw new Gap(compatibility);JsonNode q=body.path("quote"),radar=body.path("radar").path("stock"),ind=radar.path("extendedIndicators");if(!"台股".equals(body.path("market").asText())||!"台股".equals(q.path("market").asText())||!"台股".equals(radar.path("market").asText()))throw new Gap("EXACT_SELECTOR_MISMATCH");if(!"LIVE".equals(q.path("quoteStatus").asText())||!date.toString().equals(q.path("tradingDate").asText())||!radar.path("dataComplete").asBoolean())throw new Gap("EXACT_RADAR_UNVERIFIED");BigDecimal currentHigh=required(q.get("highPrice")),bid=num(body.path("book").path("levels").path(0).get("bidPrice"));if(!positive(bid))throw new Gap("SELL_BID_UNVERIFIED");LocalDate basis=coreDate(state.path("basis_date"),"WATCH_STATE_UNVERIFIED"),highDate=coreDate(state.path("high_date"),"WATCH_STATE_UNVERIFIED"),armed=coreDate(state.path("armed_date"),"WATCH_STATE_UNVERIFIED");if(armed.isAfter(highDate)||highDate.isAfter(basis)||basis.isAfter(date))throw new Gap("WATCH_STATE_UNVERIFIED");int lookbackCount=policy.path("kd_corporate_action_lookback").asInt();List<String>sessions=coreSessions(body,date,basis,lookbackCount);Set<String>non=strings(policy.path("non_distributing_symbols"));Map<LocalDate,BigDecimal>events;
+        try{events=events(body,date,non);}catch(DateTimeException malformed){throw new Gap("DIVIDEND_HISTORY_UNVERIFIED");}BigDecimal high=required(state.get("high_water")).subtract(cashAfter(events,basis));Map<String,JsonNode>daily=rows(body.path("daily"),"tradingDate");for(String day:sessions){LocalDate d=LocalDate.parse(day);if(d.isBefore(basis))continue;JsonNode row=daily.get(day);if(row==null||!row.path("trusted").asBoolean())throw new Gap("COMPLETED_KD_OR_OHLC_UNVERIFIED");BigDecimal candidate=required(row.get("highPrice")).subtract(cashAfter(events,d));if(candidate.compareTo(high)>0){high=candidate;highDate=d;}}if(currentHigh.compareTo(high)>0){high=currentHigh;highDate=date;}if(high.signum()<=0)throw new Gap("WATCH_PRICE_BASIS_UNVERIFIED");List<String>confirmation=sessions.subList(sessions.size()-3,sessions.size());Map<String,JsonNode>byInd=rows(body.path("indicators"),"tradingDate");BigDecimal[]ks=new BigDecimal[3],ds=new BigDecimal[3];for(int i=0;i<3;i++){JsonNode row=byInd.get(confirmation.get(i));if(row==null)throw new Gap("COMPLETED_KD_OR_OHLC_UNVERIFIED");ks[i]=domain(row.get("k"),ZERO,HUNDRED);ds[i]=domain(row.get("d"),ZERO,HUNDRED);}LocalDate lookback=LocalDate.parse(sessions.get(sessions.size()-lookbackCount));if(events.entrySet().stream().anyMatch(v->v.getKey().isAfter(lookback)&&v.getValue().signum()>0))throw new Gap("KD_CORPORATE_ACTION_BASIS_UNVERIFIED");boolean after=LocalDate.parse(confirmation.get(1)).isAfter(highDate),weak=ks[0].compareTo(ks[1])>0&&ks[1].compareTo(ks[2])>0&&ks[2].compareTo(ds[2])<0&&ds[2].compareTo(ds[1])<0&&domain(radar.get("kValue"),ZERO,HUNDRED).compareTo(domain(radar.get("dValue"),ZERO,HUNDRED))<0;BigDecimal pullback=div(high.subtract(bid),high);boolean compatible=strings(policy.path("compatible_sell_actions")).contains(radar.path("action").asText())&&strings(policy.path("compatible_sell_actions")).contains(radar.path("candidateAction").asText());String lowPointReason=lowPointSellReason(body,policy,ks[2],ds[2]);String highZoneReason=lowPointReason==null?highZoneSellReason(body,policy,ds[2]):null;String ordinaryReason;try{ordinaryReason=OrdinaryEquitySellGate.reason(body.path("symbol").asText(),"台股",policy,ks[2],ds[2],radar);}catch(IllegalArgumentException invalid){throw new Gap(invalid.getMessage());}String reason=ordinaryReason!=null?ordinaryReason:lowPointReason!=null?lowPointReason:highZoneReason!=null?highZoneReason:!compatible?"RADAR_SELL_CONFLICT":!after||!weak?"WAIT_CONFIRMED_TREND_REVERSAL":pullback.compareTo(required(policy.get("pullback_fraction")))<0?"HIGH_WATER_PULLBACK_NOT_MET":"CONFIRMED_REVERSAL_AND_PULLBACK";ObjectNode out=F.objectNode();out.put("highWater",dec(high));out.put("pullbackPct",dec(pullback.multiply(HUNDRED)));out.put("overheatHits",overheatRadar(radar,ind,policy));out.put("trendReversal",after&&weak);out.put("timingPass",reason.equals("CONFIRMED_REVERSAL_AND_PULLBACK"));out.put("reason",reason);return out;}
     /** D208 changes execution eligibility, never the retained observation identity. */
     private static boolean compatibleCoreWatchFingerprint(JsonNode policy, String actual) {
         ObjectNode stable = F.objectNode();

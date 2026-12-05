@@ -12867,6 +12867,8 @@ Pure calculator fixtures must include genuinely ACTIONABLE injected verifiedpend
 
 ## Requirement 187／Task 489：SRPP D-201 report-calculations
 
+Task 651：D-174 只從 `status=VERIFIED` 的 `stateBefore.items` 取經同身分驗證的逐檔資料；高水位擇時同時驗日曆起迄與可信完成日。VOO 保留獨立價格報酬、含息還原與匯率情境的驗證結果，不沿用某一條路徑的例外結果。
+
 Task 649：既有每日上下文 producer 使用與報告來源相同的550日回溯範圍，在固定背景預熱階段補足涵蓋的歷史年度。日曆服務重用完整年度回應及現有快取TTL，並逐年判定缺漏，唯讀報告擷取使用專用歷史快取，既有一般 cache-only 不改。D-215 使用已凍結日曆，驗證完整窗口及邊界，在修正拆分價基上重用現有區間計算。BFF 驗證打包的 V3 公式 mirror 時確認必要來源與 digest 格式，允許已隨正式建置驗證的額外來源，算出的完整 digest 仍須精確符合回應。
 
 新公開 GET 經 exact Nginx→BFF owner resolver→internal controller→read service→repository。讀取端不呼叫 producer/capture/calculator。owner ACTIVE、query／Taipei clock／cached-only calendar 驗證先於查 package；policy／published Swagger 匹配，ID讀取保持原內容，最新讀不到回503。BFF 先格式驗證再做5秒owner lookup，清除caller identity，顯式 tenant headers；內容驗證不重跑投資公式。
