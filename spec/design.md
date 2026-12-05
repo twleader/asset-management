@@ -12867,6 +12867,10 @@ Pure calculator fixtures must include genuinely ACTIONABLE injected verifiedpend
 
 ## Requirement 187／Task 489：SRPP D-201 report-calculations
 
+Task 653：SRPP 台股既有 writer 發布可追溯的前序觀察版本，asset producer 以實際重用的 frozen base cutoff 讀相符版本，驗同身分、包／行情來源、有界讀取及未來時間。正式 GET 不參與寫入。
+
+Task 652：外部行情服務從既有盤後背景入口對 VOO 固定 320 個完成交易日逐日比對，供既有完成週與 D-222 最後 252 根，並以 Vanguard 正典金額還原。資產服務依明確交易日與截止讀取，重算標準化內容及原始來源的 SHA-256，並使用同一份收據視圖產出市場來源；需求與舊資料表隔離。
+
 Task 650：從富邦內網順序取得 HTTP／SDK 公開固定原因分類，經封閉字典縮減為 transport、auth、timeout、response shape、scope／account identity 或未知分類。僅在不可變失敗快照保留此分類，不保存原始上游錯誤或敏感欄。報告維持同一主碼，附帶分類可選欄位。 Python 委託來源日期的格式檢查與同日比對各自回傳穩定分類，避免日期過期被誤標為格式無效。
 
 Task 651：D-174 只從 `status=VERIFIED` 的 `stateBefore.items` 取經同身分驗證的逐檔資料；高水位擇時同時驗日曆起迄與可信完成日。VOO 保留獨立價格報酬、含息還原與匯率情境的驗證結果，不沿用某一條路徑的例外結果。

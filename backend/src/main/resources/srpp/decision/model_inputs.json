@@ -235,7 +235,7 @@
     "00751B": 0.0
   },
   "zero_target_do_not_rebuy": {
-    "note": "D-143 retains the D-109 Taiwan buy whitelist: 0050, 00881, 0056, 00878, 00713, 00919, 009826, 00865B, 00719B and 00697B. Other Taiwan securities remain zero-target and do-not-rebuy. The U.S. strategic purchase whitelist is VOO, VT and SGOV (D-185 lifted SGOV's prior no-new-purchase restriction; see sgov_new_purchase_policy_d185). The high-dividend group includes all four of 00713, 0056, 00878 and 00919, with aggregate target 13.33333333% and hard cap 17%. 00919 is not a zero-target exit or prohibited rebuy; retaining it does not authorize an immediate purchase, a new scheduled contribution or ignoring excess exposure.",
+    "note": "D-143 retains the D-109 Taiwan buy whitelist: 0050, 00881, 0056, 00878, 00713, 00919, 009826, 00865B, 00719B and 00697B. Other Taiwan securities remain zero-target and do-not-rebuy. The U.S. strategic purchase whitelist is VOO, VT and SGOV (D-185 lifted SGOV's prior no-new-purchase restriction; see sgov_new_purchase_policy_d185). The high-dividend group includes all four of 00713, 0056, 00878 and 00919, with aggregate target 13.50% and hard cap 17%. 00919 is not a zero-target exit or prohibited rebuy; retaining it does not authorize an immediate purchase, a new scheduled contribution or ignoring excess exposure.",
     "zero_target": [
       "006208",
       "00679B",
@@ -406,7 +406,7 @@
         "10-15"
       ],
       "bear_window": "D-202 per market: TWSE capitalization-weighted index for Taiwan-listed buys, S&P 500 for VOO. A market's window opens when its benchmark's latest completed close is at least 15% below its 24-month highest close, below its 200-session simple MA200, and RISK_OFF (close below MA200 and MA200 below its level 20 sessions earlier). Only legs of an open market may buy; the other market's share stays cash.",
-      "bear_action": "When the verified bear window holds, up to the capacity above the 5% non-emergency bond floor of eligible bond ETFs may be sold and invested in stock ETFs after all costs, following the D-180 order: high-dividend back to its 13.33333333% target first, then all remaining proceeds into VOO and 0050 at 4:1. TWD funding may use only amounts that leave the daily elapsed-time indexed 2026-08-real TWD 800K emergency term-deposit and TWD 1.55M total-deposit floors intact; up to the daily elapsed-time indexed 2026-08-real TWD 1.5M living-reserve component may contribute, while its TWD 750K floor and all-bank USD earmarked for VOO remain protected. The emergency reserve is never tactical funding.",
+      "bear_action": "When the verified bear window holds, up to the capacity above the 5% non-emergency bond floor of eligible bond ETFs may be sold and invested in stock ETFs after all costs, following the D-180 order: high-dividend to its 13.50% target first, then all remaining proceeds into VOO and 0050 at 4:1. In a verified bear window use up to the indexed TWD 750,000 cumulative limit from verified living term deposits, retaining the remaining term deposits and all living demand deposits. After a TWD purchase retain indexed TWD 800,000 emergency term deposits and TWD 2,300,000 total TWD deposits. Respect the earmarked USD and emergency reserve.",
       "bear_tactical_cap": "No fixed amount. The maximum candidate pool is refreshed from /api/assets/latest and includes non-emergency bond ETF capacity above 5% of total assets; it is not a forced trade amount.",
       "bull_high_window": "D-202: the benchmark of the proposed stock's listing market (TWSE for Taiwan-listed holdings including 009826; S&P 500 for VOO and VT) and the proposed stock both at or above MA200, MA200 not below its level 20 sessions earlier, week52Position >= 0.95, benchmark drawdown from its 24-month high < 20% and not RISK_OFF; week52Position and short-term overheat qualify initial arming only, not an already-armed pullback tranche; market benchmark, price, radar, funding, capacity, cooldown and other hard gates still apply.",
       "bull_action": "D-156 profit capture: the trend-confirmation and short-term-overheat gates arm, but do not immediately sell, five growing tranches (8/12/20/25/35% of one locked release budget). Let a verified same-basis high-water mark rise while the trend continues; each tranche requires both its gain-above-anchor rung (15/20/25/30/35%) and a subsequent high-water pullback rung (3/4/5/6/8%). Refill the three-year living reserve to its ceiling first, then buy eligible below-target bonds with the remainder.",
@@ -545,7 +545,7 @@
     },
     "post_retirement_daily_rebalancing_d116": {
       "reports_continue": true,
-      "bear_action": "daily reports may recommend a small D-130 buy tranche when the verified bear window, allocation capacity and all hard gates pass; up to the capacity above the 5% non-emergency bond floor of bond ETFs are eligible and stock purchases follow the D-180 order: high-dividend to its 13.33333333% target first, then VOO and 0050 at 4:1; the system does not place orders",
+      "bear_action": "daily reports may recommend a small D-130 buy tranche when the verified bear window, allocation capacity and all hard gates pass; up to the capacity above the 5% non-emergency bond floor of bond ETFs are eligible and stock purchases follow the D-180 order: high-dividend to its 13.50% target first, then VOO and 0050 at 4:1; the system does not place orders",
       "bull_action": "daily reports may recommend the next D-156 profit-capture tranche only after its gain rung is armed and a verified pullback from the ratcheted high-water mark occurs; new highs are held rather than sold immediately, and all over-allocation, evidence, radar, liquidity, limit-price and capacity gates still apply",
       "changes_targets": false,
       "places_orders": false
@@ -1206,7 +1206,7 @@
     "crash_trigger_drawdown": 0.25,
     "crash_deployment_limit": null,
     "crash_tranches": null,
-    "crash_deployment_rule": "D-152 has no fixed order size. Under D-224 a qualified bear window may use up to an indexed TWD 750,000 cumulatively from verified living term deposits, retaining the remaining living term deposits and all living demand deposits. Keep TWD 800,000 in emergency term deposits and at least TWD 2,300,000 in total TWD deposits after the purchase. USD remains investment-only. Then eligible cash and up to the capacity above the 5% non-emergency bond floor of eligible bond ETFs may be used: fill four-fund high-dividend deficits to the 13.33333333% target first, then route remaining capacity to VOO and 0050 at 4:1 after all costs.",
+    "crash_deployment_rule": "D-152 has no fixed order size. Under D-224 a qualified bear window may use up to an indexed TWD 750,000 cumulatively from verified living term deposits, retaining the remaining living term deposits and all living demand deposits. Keep TWD 800,000 in emergency term deposits and at least TWD 2,300,000 in total TWD deposits after the purchase. USD remains investment-only. Then eligible cash and up to the capacity above the 5% non-emergency bond floor of eligible bond ETFs may be used: fill four-fund high-dividend deficits to the 13.50% target first, then route remaining capacity to VOO and 0050 at 4:1 after all costs.",
     "dynamic_allocation_policy_d141": {
       "clarified_by": "D-192",
       "normal_equity_floor": 0.5,
@@ -1257,7 +1257,7 @@
       "bear_window_voo_cap": 0.42,
       "bear_window_high_dividend_cap": 0.17,
       "bear_window_cap_note": "Relaxed global-equity and VOO caps apply only inside a verified bear window. The 17% high-dividend cap is never relaxed. After the window closes (drawdown back inside 10%), trim global equity back to 25% +/-3 (D-220) over at most 24 months, only at qualified bull highs, never by selling low.",
-      "bear_bond_sale_order_d141": "D-141 replaces 'sell the shorter duration first'. Sell bond ETFs in descending order of trailing 12-month total return. A disinflationary bear (stocks down, duration up) therefore sells 00697B first, which is the genuine rebalancing trade; an inflationary bear (stocks and bonds both down) sells 00865B first and halves the deployment size for that round. The 3% non-emergency total-bond floor still binds before any of this.",
+      "bear_bond_sale_order_d141": "Sell bond ETFs in descending order of trailing 12-month total return. A disinflationary bear (stocks down, duration up) therefore sells 00697B first, which is the genuine rebalancing trade; an inflationary bear (stocks and bonds both down) sells 00865B first and halves the deployment size for that round. Apply the 5% non-emergency bond floor for a verified bear window.",
       "bear_ladder_d141": [
         {
           "drawdown": 0.15,
@@ -2458,7 +2458,7 @@
           "inflation since 2026-08-31"
         ],
         "review_action": "At every annual review, reconcile the Cathay emergency 00865B sub-ledger separately from the Fubon strategic 00865B holdings, calculate the target gap, and include the proposed replenishment amount, compliant funding source and timing in the annual plan until the inflation-indexed TWD target is restored. No separate refill is triggered solely by fund income because 00865B does not distribute cash.",
-        "source_preference": "Use only funding sources allowed by current SRPP rules and hard gates; prefer eligible equity sales at qualified highs, and in weak equity markets consider only eligible bond ETFs above the D-152 3% non-emergency total-bond floor. No annual review date overrides a failed data, calendar, price, radar, best-five, settlement, allocation or funding gate.",
+        "source_preference": "Use only funding sources allowed by current SRPP rules and hard gates; prefer eligible equity sales at qualified highs, and in weak equity markets consider only eligible bond ETFs above the applicable non-emergency bond floor under current allocation rules. No annual review date overrides a failed data, calendar, price, radar, best-five, settlement, allocation or funding gate.",
         "emergency_withdrawal_deadline_calendar_months": 12,
         "does_not_reset_or_extend_emergency_withdrawal_deadline": true,
         "automatic_order_authorized": false,
@@ -2602,7 +2602,7 @@
         "unverified_action": "APPLY_D202_BEAR_RULES"
       },
       "routing": "AI-cycle NOT_PRESENT: a market drawdown of at least 15% opens the correction window regardless of MA200 or RISK_OFF, and the D-141 bear ladder is not used. PRESENT or UNVERIFIED: the D-219 revision of the D-202 bear window opens at 15% drawdown only with below-MA200 and RISK_OFF, using D-141 rungs 15/20/25/30/35% and shares 8/12/20/25/35%. Each evaluation selects only one window. A status change closes the other window for new batches; filled positions are kept. Existing pending orders, earmarks and confirmed fills remain included in shared funding and deduplication evidence; missing evidence never creates another available budget.",
-      "funding_rule": "Correction batches never use the TWD 2,250,000 living reserve: post-buy all-bank TWD deposits must stay at least the daily elapsed-time indexed 2026-08-real TWD 3,050,000 (800,000 emergency term deposits plus the full 2,250,000 living reserve), with the 800,000 term-deposit floor unchanged; up to the capacity above the 5% non-emergency bond floor of eligible bond ETFs may be sold while total bonds stay at least 10%. The window budget is locked once at opening and split 30/25/20/15/10.",
+      "funding_rule": "Correction batches never use the TWD 2,250,000 living reserve: post-buy all-bank TWD deposits must stay at least the daily elapsed-time indexed 2026-08-real TWD 3,050,000 (800,000 emergency term deposits plus the full 2,250,000 living reserve), with the 800,000 term-deposit floor unchanged; sell at most two-thirds of eligible bond ETFs while retaining non-emergency bonds worth at least 5% of total assets. The window budget is locked once at opening and split 30/25/20/15/10.",
       "model_scope": "Model v3.22.0 base excludes tactical timing and cannot simulate the AI-cycle evidence; a research sensitivity (research/dip_buying) is not a formal result.",
       "tsmc_exposure_waiver": {
         "decision": "D-212",

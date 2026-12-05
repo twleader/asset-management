@@ -39635,13 +39635,13 @@
   ],
   "originalCalculatorHashes": {
     "bear_ladder.py": "c299f52e4cb8162548b4cc1e768b891e7140ebc3f21c7dfb18656c2b1efa3f84",
-    "core_sell_guard.py": "4000302480f786874a9944653704a42a08437ecf6a20a454e4e5dd692b33bb77",
+    "core_sell_guard.py": "14b0c1f2822303d08df619df463ff21e3a762b545d9a6cd3fb8a682fd064e36e",
     "execution_policy.py": "16fb30de344493be599d89541f0f76ee985bcd64996dada819bf0f701aad4a2d",
     "pre_retirement_cashflow.py": "b0de2efe12db72587e48c430d0e463987615ce361da435a82528a66547e6df13",
     "short_term_opportunities.py": "c828bd7244a19749620686ce07b4c60c2e71045896ac88def93146fe353f5294",
     "strategic_buy_gate.py": "e2312e870d97ceccbe547a334e721bbfecc1624f818998b2efbb704577954b69",
     "us_tactical_order_check.py": "931aedbef8b7970a7996af1af80dfd70448a4c24e64c16fd5b3b495a801fb86d"
   },
-  "policyBundleSha256": "faa0af4a7a6ed250f04a23c2828a0b9be39ded3b1434030a0025a92370c66e40",
+  "policyBundleSha256": "97debaa527f88ea15483522f27d8d771ac3b2ef8cbf5beb4806acc000b4608aa",
   "schema": "SRPP_REPORT_SAME_INPUT_GOLDEN_V1"
 }

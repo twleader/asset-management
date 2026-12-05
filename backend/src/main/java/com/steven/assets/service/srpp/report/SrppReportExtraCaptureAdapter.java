@@ -19,12 +19,17 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
     private final TechnicalIndicatorService indicators;private final ObjectMapper mapper;private final ExchangeRateHistoryRepository fxHistory;
     public SrppReportExtraCaptureAdapter(PriceQueryService prices,MarketDataService market,TradingRadarService radar,
             StockPriceHistoryRepository history,StockDividendHistoryRepository dividends,TechnicalIndicatorService indicators,ObjectMapper mapper){
-        this(prices,market,radar,history,dividends,indicators,mapper,null);
+        this(prices,market,radar,history,dividends,indicators,mapper,null,null,new DistributionAdjustedPriceService());
     }
+    private final VooCompletedEvidenceReader vooEvidence;
+    private final DistributionAdjustedPriceService priceAdjustment;
+
     @Autowired
     public SrppReportExtraCaptureAdapter(PriceQueryService prices,MarketDataService market,TradingRadarService radar,
-            StockPriceHistoryRepository history,StockDividendHistoryRepository dividends,TechnicalIndicatorService indicators,ObjectMapper mapper,ExchangeRateHistoryRepository fxHistory){
+            StockPriceHistoryRepository history,StockDividendHistoryRepository dividends,TechnicalIndicatorService indicators,ObjectMapper mapper,ExchangeRateHistoryRepository fxHistory,
+            VooCompletedEvidenceReader vooEvidence, DistributionAdjustedPriceService priceAdjustment){
         this.prices=prices;this.market=market;this.radar=radar;this.history=history;this.dividends=dividends;this.indicators=indicators;this.mapper=mapper;this.fxHistory=fxHistory;
+        this.vooEvidence=vooEvidence;this.priceAdjustment=priceAdjustment;
     }
     public ExtraCapture capture(long ownerId,LocalDate date,String slot,Instant at,JsonNode model,JsonNode assets,JsonNode frozenSources){
         ObjectNode sources=JsonNodeFactory.instance.objectNode(),vector=JsonNodeFactory.instance.objectNode();
@@ -59,6 +64,24 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
         List<com.steven.assets.model.ExchangeRateHistory> d215FxRows=null;
         Set<String> reused=new HashSet<>();model.path("execution_policy").path("bond_price_selection_d195").path("strategic_symbols").forEach(c->reused.add(c.asText()));
         for(String key:universe){String m=key.substring(0,key.indexOf(':')),code=key.substring(key.indexOf(':')+1);ObjectNode body=JsonNodeFactory.instance.objectNode();body.put("market",m);body.put("symbol",code);body.put("volumeUnit","SHARES");
+            if (VooCompletedEvidence.SYMBOL.equals(code) && VooCompletedEvidence.MARKET.equals(m)) {
+                captureVerifiedVoo(body, ownerId, date, at);
+                try {
+                    if (fxHistory != null && d215FxRows == null) {
+                        d215FxRows = fxHistory.findByCurrencyAndRateDateBetweenOrderByRateDateAsc(
+                                "USD", date.minusYears(2), date.minusDays(1));
+                    }
+                    captureVooFx(body, at, calendarSessions.get("台股"), frozenSources, d215FxRows);
+                } catch (RuntimeException unavailable) {
+                    body.putObject("usdFxPurchase").put("evaluated", false)
+                            .put("reason", "D222_FX_SELECTION_CONTEXT_UNAVAILABLE");
+                }
+                String id = "market:" + key;
+                sources.set(id, body);
+                SourceQuality quality = assess(body, date, at);
+                source(vector, id, body, at, quality.coverage(), quality.validation());
+                continue;
+            }
             boolean reuse="台股".equals(m)&&reused.contains(code)&&frozenSources.has("daily:"+code);
             if(reuse){JsonNode q=frozenSources.path("quote:"+code);body.set("quote",q.path("rawQuote"));body.set("nav",q.path("rawNav"));body.set("book",frozenSources.path("book:"+code));body.set("radar",frozenSources.path("radar:"+code));body.set("dividends",frozenSources.path("dividends:"+code));body.set("daily",frozenSources.path("daily:"+code).deepCopy());for(JsonNode row:body.path("daily")){if(row instanceof ObjectNode object){boolean trusted=false;try{trusted=prices.isTrustedClose(mapper.treeToValue(row,StockPriceHistory.class));}catch(Exception invalid){}object.put("trusted",trusted);}}body.set("indicators",JsonNodeFactory.instance.arrayNode());}
             List<com.steven.assets.model.StockDividendHistory> currentDividends=null;
@@ -74,27 +97,7 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
             var dividendRows=dividends.findByStockSinceYear(code,m,date.getYear()-2);
             if(financialDividends(dividendRows,model,code,date))body.set("dividends",json(dividendRows));
             else body.putNull("dividends");
-            if ("VOO".equals(code)) {
-                captureVooPriceBases(body, rows, dividendRows);
-                try {
-                    if (fxHistory == null) {
-                        body.putObject("usdFxPurchase").put("evaluated", false);
-                    } else {
-                        var rate = mapper.treeToValue(frozenSources.path("fx"), UsdTwdLiveRateService.LiveRate.class);
-                        if (d215FxRows == null) {
-                            d215FxRows = fxHistory.findByCurrencyAndRateDateBetweenOrderByRateDateAsc(
-                                    "USD", date.minusYears(2), date.minusDays(1));
-                        }
-                        var tw = calendarSessions.get("台股");
-                        LocalDate completedTw = tw.isEmpty() ? null : tw.getLast();
-                        body.set("usdFxPurchase", json(UsdFxPurchaseContext.forAsset("VOO", "美股", "USD",
-                                UsdFxPurchaseContext.live(rate, at, completedTw, d215FxRows, null))));
-                    }
-                } catch (Exception unavailable) {
-                    body.putObject("usdFxPurchase").put("evaluated", false)
-                            .put("reason", "D222_FX_SELECTION_CONTEXT_UNAVAILABLE");
-                }
-            } else if(Set.of("0050","00881","VT","00865B","00719B","00697B").contains(code)){
+            if(Set.of("0050","00881","VT","00865B","00719B","00697B").contains(code)){
                 try{
                     List<StockPriceHistory> desc=new ArrayList<>(rows);desc.sort(Comparator.comparing(StockPriceHistory::getTradingDate).reversed());
                     var adjustment=new DistributionAdjustedPriceService();
@@ -141,30 +144,98 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
         Instant completedAt=Instant.now();vector.forEach(v->((ObjectNode)v).put("capturedAt",completedAt.toString()));return new ExtraCapture(sources,vector);
     }
     private static final Set<String> D215_FX_CODES=Set.of("VT","00865B","00719B","00697B"),D215_PRICE_ONLY_BONDS=Set.of("00865B","00719B","00697B");
-    /** D-222 still requires the total-return basis; independent evidence cannot satisfy that gate. */
-    private void captureVooPriceBases(ObjectNode body, List<StockPriceHistory> rows,
-                                      List<com.steven.assets.model.StockDividendHistory> dividends) {
-        if (rows.isEmpty()) {
-            body.put("priceOnlyBasisStatus", "UNAVAILABLE").put("adjustedBasisStatus", "UNAVAILABLE")
-                    .put("adjustedBasisReason", SrppReportMediumDipCalculator.ADJUSTED_PRICE_BASIS_UNAVAILABLE);
+    private void captureVerifiedVoo(ObjectNode body, long ownerId, LocalDate date, Instant at) {
+        body.putNull("quote").putNull("radar").putNull("nav").putNull("book").putNull("dividends");
+        body.putArray("daily");
+        body.putArray("indicators");
+        body.putArray("completedSessions");
+        body.put("calendarVerified", false).put("lookbackComplete", false)
+                .putNull("calendarCoverageStart").putNull("calendarCoverageEnd").putNull("calendarUnknownDate");
+        body.put("priceOnlyBasisStatus", "UNAVAILABLE").put("adjustedBasisStatus", "UNAVAILABLE")
+                .put("adjustedBasisReason", SrppReportMediumDipCalculator.ADJUSTED_PRICE_BASIS_UNAVAILABLE);
+        VooCompletedEvidence receipt;
+        try {
+            receipt = vooEvidence == null ? null : vooEvidence.load(at);
+            if (receipt == null || !receipt.completedDate().isBefore(date))
+                throw new IllegalArgumentException(VooCompletedEvidence.UNAVAILABLE);
+        } catch (VooCompletedEvidenceReader.RecordedFailure currentFailure) {
+            body.put("completedEvidenceReason", currentFailure.getMessage());
+            return;
+        } catch (RuntimeException unavailable) {
+            body.put("completedEvidenceReason", VooCompletedEvidence.INVALID.equals(unavailable.getMessage())
+                    ? VooCompletedEvidence.INVALID : VooCompletedEvidence.UNAVAILABLE);
+            return;
+        }
+        var rows = receipt.rawRowsAsc();
+        var dividendRows = receipt.dividendRows();
+        body.set("quote", json(receipt.quote()));
+        ArrayNode dividends = body.putArray("dividends");
+        for (var row : dividendRows) dividends.add(((ObjectNode) json(row))
+                .put("exDividendDate", row.getExDividendDate().toString()));
+        writeVerifiedVooRows(body, "daily", rows);
+        body.put("completedEvidenceSha256", receipt.sha256());
+        body.put("calendarVerified", true).put("calendarCoverageStart", receipt.sessions().getFirst().toString())
+                .put("calendarCoverageEnd", receipt.completedDate().toString())
+                .put("calendarUnknownDate", receipt.sessions().getFirst().minusDays(1).toString());
+        var sessions = body.withArray("completedSessions");
+        receipt.sessions().forEach(day -> sessions.add(day.toString()));
+
+        try {
+            // Same raw bars, still subject to the existing D-222 FX exception's price-only guards.
+            var priceOnly = priceAdjustment.priceReturnBasis(rows.reversed(), dividendRows, VooCompletedEvidence.MARKET);
+            writeVerifiedVooRows(body, "priceOnlyDaily", priceOnly.rowsDesc());
+            body.put("priceOnlyBasis", "STORED_PRICE_ONLY").put("priceOnlyBasisStatus", "AVAILABLE");
+        } catch (RuntimeException unavailable) {
+            body.remove("priceOnlyDaily");
+        }
+        try {
+            var totalReturn = priceAdjustment.adjustVerifiedVoo(receipt);
+            writeVerifiedVooRows(body, "adjustedDaily", totalReturn.rowsDesc());
+            body.put("adjustedBasisStatus", "AVAILABLE").remove("adjustedBasisReason");
+        } catch (RuntimeException unavailable) {
+            body.remove("adjustedDaily");
             return;
         }
         try {
-            priceOnly(body, rows, dividends, "美股");
+            var detail = radar.getCompletedVooDetailForOwner(ownerId, receipt);
+            var stock = detail == null ? null : detail.stock();
+            if (stock == null || !receipt.completedDate().toString().equals(stock.asOfDate())
+                    || !"VERIFIED_CLOSE".equals(stock.quoteStatus()) || stock.price() == null
+                    || receipt.quote().price().compareTo(stock.price()) != 0) {
+                body.put("radarUnavailableReason", "VOO_COMPLETED_RADAR_UNAVAILABLE");
+            } else {
+                body.set("radar", json(detail));
+                if (!stock.dataComplete()) body.put("radarUnavailableReason", "VOO_COMPLETED_RADAR_INPUT_INCOMPLETE");
+                if (stock.weeklyIndicators() == null || stock.weeklyIndicators().completedWeeks() == null
+                        || stock.weeklyIndicators().completedWeeks() < RadarInputAssembler.MIN_COMPLETED_WEEKS) {
+                    body.put("radarWeeklyUnavailableReason", "VOO_RADAR_WEEKLY_WARMUP_INSUFFICIENT");
+                }
+            }
         } catch (RuntimeException unavailable) {
-            body.remove("priceOnlyDaily");
-            body.put("priceOnlyBasisStatus", "UNAVAILABLE");
+            body.put("radarUnavailableReason", "VOO_COMPLETED_RADAR_UNAVAILABLE");
         }
+    }
+
+    private void writeVerifiedVooRows(ObjectNode body, String field, List<StockPriceHistory> basisRows) {
+        ArrayNode array = body.putArray(field);
+        for (var row : basisRows) array.add(((ObjectNode) json(row))
+                .put("tradingDate", row.getTradingDate().toString()).put("trusted", true));
+    }
+
+    private void captureVooFx(ObjectNode body, Instant at, List<LocalDate> twSessions, JsonNode frozenSources,
+                              List<com.steven.assets.model.ExchangeRateHistory> fxRows) {
         try {
-            List<StockPriceHistory> desc = new ArrayList<>(rows);
-            desc.sort(Comparator.comparing(StockPriceHistory::getTradingDate).reversed());
-            var adjusted = new DistributionAdjustedPriceService().adjust(desc, dividends);
-            writePriceRows(body, "adjustedDaily", adjusted.rowsDesc(), rows);
-            body.put("adjustedBasisStatus", "AVAILABLE");
-        } catch (RuntimeException unavailable) {
-            body.remove("adjustedDaily");
-            body.put("adjustedBasisStatus", "UNAVAILABLE")
-                    .put("adjustedBasisReason", SrppReportMediumDipCalculator.ADJUSTED_PRICE_BASIS_UNAVAILABLE);
+            if (fxHistory == null) {
+                body.putObject("usdFxPurchase").put("evaluated", false);
+                return;
+            }
+            var rate = mapper.treeToValue(frozenSources.path("fx"), UsdTwdLiveRateService.LiveRate.class);
+            LocalDate completedTw = twSessions.isEmpty() ? null : twSessions.getLast();
+            body.set("usdFxPurchase", json(UsdFxPurchaseContext.forAsset("VOO", "美股", "USD",
+                    UsdFxPurchaseContext.live(rate, at, completedTw, fxRows, null))));
+        } catch (Exception unavailable) {
+            body.putObject("usdFxPurchase").put("evaluated", false)
+                    .put("reason", "D222_FX_SELECTION_CONTEXT_UNAVAILABLE");
         }
     }
 

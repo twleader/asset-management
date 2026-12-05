@@ -92,6 +92,77 @@ class SrppReportRepositoryPostgresTest {
         for(int i=0;i<16;i++)futures.add(pool.submit(()->{ready.countDown();go.await();return publisher.publish(scope,frozen(7,AT,"09:05","same-source"),supported(),extras(),states(7,"09:05"),AT);}));assertThat(ready.await(10,TimeUnit.SECONDS)).isTrue();go.countDown();Set<UUID> runs=new HashSet<>(),bases=new HashSet<>();try{for(var f:futures)for(var p:f.get(30,TimeUnit.SECONDS)){runs.add(p.id());bases.add(p.sharedId());SrppReportEnvelopeValidator.validate(p.content());}}finally{pool.shutdownNow();pool.awaitTermination(10,TimeUnit.SECONDS);}
         assertThat(runs).hasSize(2);assertThat(bases).hasSize(1);verify(calculator,times(1)).shared(any(),any(),any(),any(),any());verify(calculator,times(2)).core(any(),any(),any(),any());assertThat(count("srpp_report_calculation_base")).isEqualTo(1);assertThat(count("srpp_report_calculation_package")).isEqualTo(2);
     }
+    @Test void postgresTimestampRoundingCannotExposeAFutureMicrosecondOnReplay() {
+        Instant next=AT.plusSeconds(120), cutoff=next.minusNanos(300);
+        List<Instant> selected=new ArrayList<>();
+        SrppReportConsumerStatePort evidence=(owner,consumer,date,slot,time,policy)->{
+            selected.add(time);
+            return new UnavailableSrppReportConsumerState().read(owner,consumer,date,slot)
+                    .put("reason",time.isBefore(next)?"EARLIER_CUTOFF":"FUTURE_MICROSECOND");
+        };
+        var first=publisher.publishAtBase(scope,frozen(7,cutoff,"09:05","same"),supported(),extras(),evidence,cutoff);
+        var again=publisher.publishAtBase(scope,frozen(7,next.plusSeconds(70),"09:05","same"),supported(),extras(),evidence,next.plusSeconds(70));
+        assertThat(again.stream().map(com.steven.assets.repository.SrppReportRepository.Package::id).toList())
+                .isEqualTo(first.stream().map(com.steven.assets.repository.SrppReportRepository.Package::id).toList());
+        assertThat(selected).containsExactly(cutoff,cutoff,cutoff,cutoff);
+    }
+    @Test void observationVersionsJoinRealFinalAndFollowOriginalBaseCutoffOnReplay(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) throws Exception {
+        // Source FINAL at 09:05. V1 publishes at 09:06. An independent 09:07 base gets it. V2 publishes at 09:08.
+        var original=publisher.publish(scope,frozen(7,AT,"09:05","original"),supported(),extras(),states(7,"09:05"),AT);
+        var source=original.getFirst();Instant v1=AT.plusSeconds(60),baseAt=AT.plusSeconds(120),v2=AT.plusSeconds(180);
+        assertThat(repository.hasProjectionSource(7,"Codex",DATE,"09:05",source.id(),scope.policy(),source.contentHash(),source.inputHash(),9,v1)).isTrue();
+        assertThat(repository.hasProjectionSource(8,"Codex",DATE,"09:05",source.id(),scope.policy(),source.contentHash(),source.inputHash(),9,v1)).isFalse();
+        assertThat(repository.hasProjectionSource(7,"Claude",DATE,"09:05",source.id(),scope.policy(),source.contentHash(),source.inputHash(),9,v1)).isFalse();
+        assertThat(repository.hasProjectionSource(7,"Codex",DATE,"12:00",source.id(),scope.policy(),source.contentHash(),source.inputHash(),9,v1)).isFalse();
+        assertThat(repository.hasProjectionSource(7,"Codex",DATE,"09:05",source.id(),scope.policy(),source.contentHash(),source.inputHash(),10,v1)).isFalse();
+        assertThat(repository.hasProjectionSource(7,"Codex",DATE,"09:05",source.id(),scope.policy(),source.contentHash(),source.inputHash(),9,AT.minusSeconds(1))).isFalse();
+        var dir=tmp.toRealPath();java.nio.file.Files.createDirectory(dir.resolve("Codex"));
+        ObjectNode first=FileSrppReportConsumerStateTest.version(7,"Codex",v1,null);
+        ObjectNode item=(ObjectNode)first.path("items").path(0);
+        item.withObject("state").put("armed_date",DATE.minusDays(5).toString()).put("high_date",DATE.minusDays(1).toString()).put("basis_date",DATE.toString());
+        item.withObject("proof").put("kind","FROZEN_ROUND").put("observationDate",DATE.toString()).put("reportSlot","09:05")
+                .put("sourceAsOf",AT.toString()).put("calculationRunId",source.id().toString()).put("policyBundleSha256",scope.policy())
+                .put("packageContentSha256",source.contentHash()).put("packageInputSnapshotSha256",source.inputHash()).put("assetSnapshotId",9);
+        first.withArray("missingSymbols").add("00998");
+        String h1=SrppJcs.hash(first);
+        java.nio.file.Files.writeString(dir.resolve("Codex").resolve(FileSrppReportConsumerStateTest.NAME.format(v1)+"-"+h1+".json"),SrppJcs.canonicalize(first));
+        var reader=new FileSrppReportConsumerState(dir.toString(),repository);
+        var published=publisher.publishAtBase(scope,withObservationSnapshot(baseAt,"second",10),supported(),extras(),reader,baseAt);
+        JsonNode codex=SrppReportEnvelopeValidator.validate(published.getFirst().content());
+        assertThat(codex.at("/inputSnapshot/sourceVector/core-state/coverage").asText()).isEqualTo("COMPLETE");
+        assertThat(codex.at("/inputSnapshot/assetSnapshotId").asLong()).isEqualTo(10);
+        JsonNode captured=SrppJcs.parseStrict(codex.at("/inputSnapshot/inputBundleJcs").asText());
+        assertThat(captured.at("/stateBefore/projectionSha256").asText()).isEqualTo(h1);
+        assertThat(captured.at("/stateBefore/stateBefore/items/0/proof/assetSnapshotId").asLong()).isEqualTo(9);
+        assertThat(captured.at("/sources/assets/snapshot/id").asLong()).isEqualTo(10);
+        JsonNode core=java.util.stream.StreamSupport.stream(codex.path("modules").spliterator(),false)
+                .filter(m->"CORE_SELL_GUARD".equals(m.path("moduleId").asText())).findFirst().orElseThrow();
+        assertThat(core.path("missing").toString()).contains("CORE_WATCH_OBSERVATION_UNAVAILABLE:00998","CORE_EXACT_OWNER_HOLDING_UNVERIFIED:00999");
+        assertThat(core.path("inputRefs").toString()).doesNotContain("market:台股:00999");
+        assertThat(codex.path("tradeAuthorization").booleanValue()).isFalse();
+        assertThat(SrppReportEnvelopeValidator.validate(published.getLast().content()).at("/inputSnapshot/sourceVector/core-state/coverage").asText()).isEqualTo("NONE");
+        ObjectNode later=FileSrppReportConsumerStateTest.version(7,"Codex",v2,h1).put("status","UNAVAILABLE").put("reason","ROUND_PENDING");
+        later.withArray("items").removeAll();String h2=SrppJcs.hash(later);
+        java.nio.file.Files.writeString(dir.resolve("Codex").resolve(FileSrppReportConsumerStateTest.NAME.format(v2)+"-"+h2+".json"),SrppJcs.canonicalize(later));
+        Instant now=AT.plusSeconds(240);
+        var replay=publisher.publishAtBase(scope,withObservationSnapshot(now,"second",10),supported(),extras(),reader,now);
+        assertThat(replay).isEqualTo(published);
+        var fresh=publisher.publishAtBase(scope,withObservationSnapshot(now,"third",10),supported(),extras(),reader,now);
+        JsonNode newEnvelope=SrppReportEnvelopeValidator.validate(fresh.getFirst().content());
+        assertThat(SrppJcs.parseStrict(newEnvelope.at("/inputSnapshot/inputBundleJcs").asText()).at("/stateBefore/reason").asText()).isEqualTo("ROUND_PENDING");
+        assertThat(repository.byId(7,source.id()).orElseThrow().content()).isEqualTo(source.content());
+        assertThat(repository.byId(7,published.getFirst().id()).orElseThrow().content()).isEqualTo(published.getFirst().content());
+    }
+    private static com.steven.assets.service.srpp.decision.DecisionInputCapturePort.Frozen withObservationSnapshot(
+            Instant at,String revision,long snapshotId) {
+        var before=frozen(7,at,"09:05",revision);ObjectNode input=before.input();
+        ((ObjectNode)input.at("/sources/assets/snapshot")).put("id",snapshotId);
+        ((ObjectNode)input.at("/sources/assets/liveAssets")).put("snapshotId",snapshotId);
+        ObjectNode vector=before.sourceVector();
+        ((ObjectNode)vector.path("assets")).put("sha256",SrppJcs.hash(input.at("/sources/assets")));
+        return new com.steven.assets.service.srpp.decision.DecisionInputCapturePort.Frozen(before.facts(),input,
+                vector,snapshotId,before.assetGeneratedAt());
+    }
     @Test void transportClocksDoNotRecalculateButRealSourceChangeCreatesNewImmutableIds()throws Exception{
         var first=publisher.publish(scope,frozen(7,AT,"09:05","stable-source"),supported(),extras(),states(7,"09:05"),AT);var same=publisher.publish(scope,frozen(7,AT.plusSeconds(60),"09:05","stable-source"),supported(),extras(),states(7,"09:05"),AT.plusSeconds(60));assertThat(same).isEqualTo(first);verify(calculator,times(1)).shared(any(),any(),any(),any(),any());
         var changed=publisher.publish(scope,frozen(7,AT.plusSeconds(120),"09:05","new-canonical-revision"),supported(),extras(),states(7,"09:05"),AT.plusSeconds(120));assertThat(changed.getFirst().sharedId()).isNotEqualTo(first.getFirst().sharedId());assertThat(repository.byId(7,first.getFirst().id()).orElseThrow().content()).isEqualTo(first.getFirst().content());assertThat(repository.latest(scope,"Codex").orElseThrow().id()).isEqualTo(changed.getFirst().id());assertThatThrownBy(()->jdbc.update("UPDATE srpp_report_calculation_package SET consumer='Claude' WHERE id=?",first.getFirst().id())).isInstanceOf(RuntimeException.class);assertThatThrownBy(()->jdbc.update("UPDATE srpp_report_calculation_base SET report_slot='12:00' WHERE id=?",first.getFirst().sharedId())).isInstanceOf(RuntimeException.class);

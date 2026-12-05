@@ -374,6 +374,43 @@ class SrppReportModuleCalculatorTest {
         assertThat(policy.path("low_point_sell_protection_d208")).isEqualTo(lowPoint);
     }
 
+    @Test void projectedMissingOrSoldSymbolKeepsWorkingSiblingAndNeverAddsAnAbsentInputReference() throws Exception {
+        JsonNode c=d209Case("high_zone_k_below_80_original_gates_pass");
+        ObjectNode result=d208Module(c.path("body"),c.path("state"),wrapper -> {
+            wrapper.put("projectionSha256","a".repeat(64));
+            ObjectNode state=wrapper.withObject("stateBefore");
+            state.putArray("missingSymbols").add("00998");
+            state.withArray("items").addObject().put("stock_code","00997").put("market","台股").putObject("state");
+        });
+        assertThat(result.path("status").asText()).isEqualTo("PARTIAL");
+        assertThat(result.path("data").path("facts").toString()).contains("highWater","00919");
+        assertThat(result.path("missing").toString()).contains("CORE_WATCH_OBSERVATION_UNAVAILABLE:00998","CORE_EXACT_OWNER_HOLDING_UNVERIFIED:00997");
+        assertThat(result.path("inputRefs").toString()).doesNotContain("00997","00998");
+        assertThat(result.path("data").path("legs")).isEmpty();
+        ObjectNode unavailable=d208Module(c.path("body"),c.path("state"),wrapper -> {
+            wrapper.put("status","UNAVAILABLE").putNull("stateBefore");wrapper.putArray("missingSymbols").add("00998");
+        });
+        assertThat(unavailable.path("status").asText()).isEqualTo("UNAVAILABLE");
+        assertThat(unavailable.path("missing").toString()).contains("CORE_WATCH_OBSERVATION_UNAVAILABLE:00998");
+    }
+
+    @Test void positiveValueWithoutCurrentSharesOrWithoutMarketSourceCannotAuthorizeAPersistedWatch() throws Exception {
+        var base=fixture();
+        for(boolean shares : List.of(false,true)) {
+            ObjectNode input=base.frozen.input();
+            input.withObject("/sources/assets/liveAssets").withArray("stocks").addObject().put("holdingId",77)
+                    .put("stockCode","00997").put("market","台股").put("liveValue","750").put("shares",shares?"3":"0");
+            input.withObject("/sources/assets/snapshot").withArray("stocks").addObject().put("id",77)
+                    .put("stockCode","00997").put("market","台股").put("shares",shares?"3":"0");
+            var f=new DecisionInputCapturePort.Frozen(base.frozen.facts(),input,base.frozen.sourceVector(),base.frozen.assetSnapshotId(),base.frozen.assetGeneratedAt());
+            ObjectNode wrapper=coreWrapper(f).put("projectionSha256","a".repeat(64));
+            wrapper.withObject("stateBefore").withArray("items").addObject().put("stock_code","00997").put("market","台股").putObject("state");
+            var result=SrppReportModuleCalculator.calculateCore(f,model(),wrapper,"Codex");
+            assertThat(result.path("missing").toString()).contains(shares?"CORE_MARKET_SOURCE_UNAVAILABLE:00997":"CORE_EXACT_OWNER_HOLDING_UNVERIFIED:00997");
+            assertThat(result.path("inputRefs").toString()).doesNotContain("market:台股:00997");
+            assertThat(result.path("data").path("facts")).isEmpty();
+        }
+    }
     @Test void verifiedCoreStateCannotBorrowOuterItemsOrAnotherReportIdentity() throws Exception {
         JsonNode c = d209Case("high_zone_k_below_80_original_gates_pass");
         ObjectNode body = c.path("body").deepCopy();
@@ -462,12 +499,17 @@ class SrppReportModuleCalculatorTest {
     private ObjectNode d208Module(JsonNode body, JsonNode state, java.util.function.Consumer<ObjectNode> mutate) throws Exception {
         FrozenFixture base = fixture(); Input old = base.frozen.facts(); ObjectNode input = base.frozen.input();
         ((ObjectNode)input.path("sources")).set("market:台股:00919", body);
-        ((ArrayNode)input.path("sources").path("assets").path("liveAssets").path("stocks")).addObject()
-            .put("stockCode", "00919").put("market", "台股").put("liveValue", "50000");
+        ((ArrayNode)input.at("/sources/assets/snapshot/stocks")).addObject()
+            .put("id",77).put("stockCode","00919").put("market","台股").put("shares","1000");
+        ((ArrayNode)input.at("/sources/assets/liveAssets/stocks")).addObject()
+            .put("holdingId",77).put("shares","1000").put("stockCode", "00919").put("market", "台股").put("liveValue", "50000");
         LocalDate date=LocalDate.parse(body.path("quote").path("tradingDate").asText());
         Instant at=date.atTime(9,40).atZone(ZoneId.of("Asia/Taipei")).toInstant();
         Input facts=new Input(date,"09:05",at,old.sessions(),old.totalAssets(),old.totalDeposits(),old.termDeposits(),old.bondValue(),old.fx(),old.fxEvidence(),old.bearWindow(),old.symbols(),old.budget(),old.subaccounts(),old.emergencyValue());
-        var frozen=new DecisionInputCapturePort.Frozen(facts,input,base.frozen.sourceVector(),1,at.toString());
+        ObjectNode vector=base.frozen.sourceVector();
+        vector.putObject("market:台股:00919").put("sourceId","market:台股:00919").put("revision","isolated-fixture")
+                .put("sha256",SrppJcs.hash(body)).put("capturedAt",at.toString()).put("coverage","COMPLETE").put("validation","VERIFIED");
+        var frozen=new DecisionInputCapturePort.Frozen(facts,input,vector,1,at.toString());
         ObjectNode wrapper=coreWrapper(frozen);
         ObjectNode item=wrapper.withObject("stateBefore").withArray("items").addObject();
         item.put("stock_code","00919").put("market","台股").set("state",state);

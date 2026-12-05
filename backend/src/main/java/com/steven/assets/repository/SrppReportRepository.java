@@ -42,6 +42,19 @@ public class SrppReportRepository {
     public Optional<Package> latest(Scope s, String consumer) {
         return jdbc.query("SELECT * FROM srpp_report_calculation_package WHERE owner_user_id=? AND consumer=? AND trading_date=? AND report_slot=? AND policy_bundle_sha256=? AND swagger_sha256=? AND calculator_version=? AND status='FINAL' ORDER BY published_at DESC,id DESC LIMIT 1", (r,n)->pkg(r), s.owner(), consumer, s.date(), s.slot(), s.policy(), s.swagger(), s.calculator()).stream().findFirst();
     }
+    /** Match one observation to its committed FINAL and shared asset snapshot without transferring the portfolio. */
+    public boolean hasProjectionSource(long owner, String consumer, LocalDate date, String slot, UUID runId,
+                                       String policy, String contentHash, String inputHash, long assetSnapshot, Instant publishedBy) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (
+                  SELECT 1 FROM srpp_report_calculation_package p
+                  JOIN srpp_report_calculation_base b ON b.id=p.shared_calculation_id AND b.owner_user_id=p.owner_user_id
+                  WHERE p.id=? AND p.owner_user_id=? AND p.consumer=? AND p.trading_date=? AND p.report_slot=?
+                    AND p.status='FINAL' AND p.policy_bundle_sha256=? AND p.content_sha256=? AND p.input_snapshot_sha256=?
+                    AND b.asset_snapshot_id=? AND p.published_at<=?)
+                """, Boolean.class, runId, owner, consumer, date, slot, policy, contentHash, inputHash,
+                assetSnapshot, Timestamp.from(publishedBy)));
+    }
     /** Checks publication metadata without loading an existing immutable package body. */
     public boolean bothConsumersPublished(Scope scope) {
         Long consumers = jdbc.queryForObject("""

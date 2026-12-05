@@ -17,7 +17,9 @@ import com.steven.assets.repository.StockRepository;
 import com.steven.assets.repository.TwseIndexDailyHistoryRepository;
 import com.steven.assets.repository.UsIndexDailyHistoryRepository;
 import com.steven.assets.security.CurrentUserContext;
+import com.steven.assets.service.srpp.report.VooCompletedEvidenceTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -124,6 +126,75 @@ class TradingRadarUsStockEngineTest {
                 treasuryYieldService,
                 null,
                 bondYieldBetaEvidencePort);
+    }
+
+    @Test
+    void completedVooRadarUsesOnlyVerifiedBarsAtOwnerCutoff() {
+        var fixture = VooCompletedEvidenceTest.fixtureReceipt();
+        var service = newService();
+        when(alertRepo.findDistinctStockCodeMarketByOwnerUserId(7L))
+                .thenReturn(List.<Object[]>of(new Object[]{"VOO", "美股"}));
+        when(adjustedPriceService.adjustVerifiedVoo(fixture)).thenCallRealMethod();
+        when(indicatorService.computeFromSeries(anyList())).thenReturn(US_RISK_ON_IND);
+        var detail = service.getCompletedVooDetailForOwner(7L, fixture);
+        assertEquals(fixture.cutoff(), java.time.OffsetDateTime.parse(detail.generatedAt()).toInstant());
+        assertEquals("VOO", detail.stock().stockCode());
+        assertEquals(fixture.completedDate().toString(), detail.stock().asOfDate());
+        assertEquals("VERIFIED_CLOSE", detail.stock().quoteStatus());
+        assertEquals(0, new BigDecimal("669.37").compareTo(detail.stock().price()));
+        assertTrue(detail.stock().distributionAdjusted());
+        assertNotNull(detail.stock().weeklyIndicators());
+        assertTrue(detail.stock().weeklyIndicators().completedWeeks() >= RadarInputAssembler.MIN_COMPLETED_WEEKS);
+        assertNotNull(detail.stock().weeklyIndicators().ma20());
+        verify(snapshotRepo).findLatestWithStocksByOwnerUserId(7L);
+        verify(adjustedPriceService).adjustVerifiedVoo(fixture);
+        Mockito.verifyNoInteractions(priceHistoryRepo, dividendHistoryRepo, priceQueryService, currentUserContext);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> service.getCompletedVooDetailForOwner(8L, fixture));
+        verify(alertRepo).findDistinctStockCodeMarketByOwnerUserId(8L);
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "t652.archiveIxicCsv", matches = ".+")
+    void archivedCompletedVooUsesRealDailyAndWeeklyCalculationsAtSameTerminal() throws Exception {
+        var receipt = VooCompletedEvidenceTest.archivedReceipt();
+        var service = newService();
+        var lines = java.nio.file.Files.readAllLines(java.nio.file.Path.of(System.getProperty("t652.archiveIxicCsv")));
+        List<UsIndexDailyHistory> ixic = lines.stream().skip(1).map(line -> {
+            String[] row = line.split(",", -1);
+            var historical = new UsIndexDailyHistory();
+            historical.setIndexCode(row[0]);
+            historical.setTradingDate(LocalDate.parse(row[1]));
+            historical.setOpenPoint(archiveDecimal(row[2]));
+            historical.setHighPoint(archiveDecimal(row[3]));
+            historical.setLowPoint(archiveDecimal(row[4]));
+            historical.setClosePoint(archiveDecimal(row[5]));
+            historical.setVolume(row[6].isBlank() ? null : Long.parseLong(row[6]));
+            return historical;
+        }).toList();
+        when(usIndexDailyHistoryRepo.findTopNByIndexCodeOrderByTradingDateDesc(eq("IXIC"), anyInt())).thenReturn(ixic);
+        when(alertRepo.findDistinctStockCodeMarketByOwnerUserId(7L))
+                .thenReturn(List.<Object[]>of(new Object[]{"VOO", "美股"}));
+        when(adjustedPriceService.adjustVerifiedVoo(receipt)).thenCallRealMethod();
+        when(indicatorService.computeAllForNasdaqFromRows(anyList())).thenCallRealMethod();
+        when(indicatorService.computeFromSeries(anyList())).thenCallRealMethod();
+        var stock = service.getCompletedVooDetailForOwner(7L, receipt).stock();
+        assertEquals("2026-12-04", stock.asOfDate());
+        assertEquals("VERIFIED_CLOSE", stock.quoteStatus());
+        assertEquals(0, new BigDecimal("669.37").compareTo(stock.price()));
+        assertTrue(stock.dataComplete());
+        assertNotNull(stock.annualMa());
+        assertNotNull(stock.weeklyIndicators());
+        assertTrue(stock.weeklyIndicators().completedWeeks() >= RadarInputAssembler.MIN_COMPLETED_WEEKS);
+        assertNotNull(stock.weeklyIndicators().ma20());
+        System.out.printf("T652 archive radar terminal=%s complete=%s dailyMa240=%s completedWeeks=%s weeklyMa20=%s%n",
+                stock.asOfDate(), stock.dataComplete(), stock.annualMa(), stock.weeklyIndicators().completedWeeks(),
+                stock.weeklyIndicators().ma20());
+        Mockito.verifyNoInteractions(priceHistoryRepo, dividendHistoryRepo, priceQueryService);
+    }
+
+    private static BigDecimal archiveDecimal(String text) {
+        return text.isBlank() ? null : new BigDecimal(text);
     }
 
     /**

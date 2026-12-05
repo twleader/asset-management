@@ -82,8 +82,7 @@ public class SrppReportProducerScheduler {
                 JsonNode model=authority.model();var extra=extras.capture(owner,now.toLocalDate(),slot,original.facts().capturedAt(),model,original.input().path("sources").path("assets"),original.input().path("sources"));
                 Frozen completed=finishCapture(original,extra.sources(),extra.sourceVector(),clock.instant());
                 if(afterClose)completed=withAfterCloseContext(completed);
-                Map<String,ObjectNode> state=new LinkedHashMap<>();for(String consumer:List.of("Codex","Claude"))state.put(consumer,states.read(owner,consumer,now.toLocalDate(),slot));
-                publisher.publish(scope,completed,supported.get(),extra.sources(),state,clock.instant());
+                publisher.publishAtBase(scope,completed,supported.get(),extra.sources(),states,clock.instant());
                 });
             }catch(RuntimeException failure){LOG.warn("SRPP report producer skipped owner={} mode={} attempt={} reason={}",owner,afterClose?"AFTER_CLOSE_INITIALIZATION":"REGULAR_WINDOW",afterCloseAttempts.getOrDefault(scope,0),failure instanceof SrppReportProblem p?p.code():failure.getClass().getSimpleName());}
         }
