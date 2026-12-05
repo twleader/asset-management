@@ -6090,6 +6090,8 @@ const belongsToRow = p && p.tradingDate === latest.value?.snapshotDate
 
 ### Requirement 187／Task 489：D-201 GET-only 不可變完整報告計算包
 
+D-201台股報告跨年度歷史交易日應由既有年度日曆來源在背景預熱。當歷史日曆未覆蓋、到期或不可得時，需保持未知並阻擋受影響的正式計算。公開查詢維持唯讀，不因讀取日報而刷新來源。D-215 台股價基應以已確認 52 曆週窗口及其邊界為准，保留窗內完整性與門檻。
+
 **User Story:** 作為 SRPP 的 Codex／Claude 消費者，我希望以純讀 GET 取得背景計算並發布的同來源報告數值與完整收據，避免重算、混合不同 capture 或借用另一軌狀態。
 
 **Acceptance Criteria:**

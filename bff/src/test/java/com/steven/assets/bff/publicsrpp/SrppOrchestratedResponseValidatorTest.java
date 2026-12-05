@@ -200,6 +200,32 @@ class SrppOrchestratedResponseValidatorTest {
         assertThatThrownBy(() -> validate(query, falseZero)).isInstanceOf(SrppPayloadException.class);
     }
 
+    @Test
+    void v3ExtensionSourcesMustHaveCanonicalDigestsAndRemainBoundToTheMirror() throws Exception {
+        ObjectNode manifest;
+        try (var mirror = SrppFormulaV3Identity.class.getResourceAsStream("/srpp/formula_manifest_v3.json")) {
+            manifest = (ObjectNode) SrppDailyContextResponseValidator.parseStrict(mirror.readAllBytes());
+        }
+        String path = "/calculations/dividendStabilization/sourceSha256";
+        assertThat(SrppFormulaV3Identity.digest(manifest)).isEqualTo(SrppFormulaV3Identity.DIGEST);
+
+        ObjectNode sources = (ObjectNode) manifest.at(path);
+        String extendedSource = "SRPP/scripts/another_dividend_source.py";
+        sources.put(extendedSource, "d".repeat(64));
+        assertThat(SrppFormulaV3Identity.digest(manifest)).isNotEqualTo(SrppFormulaV3Identity.DIGEST);
+
+        sources.put(extendedSource, "D".repeat(64));
+        assertThatThrownBy(() -> SrppFormulaV3Identity.digest(manifest))
+                .hasMessage("V3_FORMULA_IDENTITY_INVALID");
+        sources.put(extendedSource, false);
+        assertThatThrownBy(() -> SrppFormulaV3Identity.digest(manifest))
+                .hasMessage("V3_FORMULA_IDENTITY_INVALID");
+        sources.put(extendedSource, "d".repeat(64));
+        sources.remove("SRPP/scripts/dividend_stabilization.py");
+        assertThatThrownBy(() -> SrppFormulaV3Identity.digest(manifest))
+                .hasMessage("V3_FORMULA_IDENTITY_INVALID");
+    }
+
     private static ObjectNode v2UnknownRate() {
         ObjectNode root = base();
         root.put("formulaSetSha256", V2_DIGEST);

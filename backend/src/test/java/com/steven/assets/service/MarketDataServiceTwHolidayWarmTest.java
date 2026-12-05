@@ -89,4 +89,43 @@ class MarketDataServiceTwHolidayWarmTest {
             return null;
         });
     }
+
+    @Test
+    void reportHistoryWarmsTwoPriorYearsWithoutChangingPinnedReads() throws Exception {
+        LocalDate report = LocalDate.of(2026, 3, 2);
+        LocalDate previousHoliday = LocalDate.of(2025, 1, 1);
+        LocalDate priorHoliday = LocalDate.of(2024, 12, 31);
+        withServer(call -> switch (call) {
+            case 1 -> "{\"2025-01-01\":\"closed\"}";
+            case 2 -> "{\"2024-12-31\":\"closed\"}";
+            case 3 -> "{}";
+            default -> null;
+        }, (service, calls) -> {
+            assertThat(service.isTwReportTradingDayCachedOnly(previousHoliday, report, NOW)).isEmpty();
+            assertThat(service.isTwReportTradingDayCachedOnly(LocalDate.of(2025, 1, 4), report, NOW)).contains(false);
+            assertThat(calls).hasValue(0);
+
+            service.warmTwReportHistoricalHolidaysIfExpiringWithin(WINDOW, report, NOW);
+            assertThat(calls).hasValue(2);
+            assertThat(service.isTwReportTradingDayCachedOnly(previousHoliday, report, NOW)).contains(false);
+            assertThat(service.isTwReportTradingDayCachedOnly(previousHoliday.plusDays(1), report, NOW)).contains(true);
+            assertThat(service.isTwReportTradingDayCachedOnly(priorHoliday, report, NOW)).contains(false);
+            assertThat(service.isTwTradingDayCachedOnly(previousHoliday)).isEmpty();
+            assertThat(calls).hasValue(2);
+
+            service.warmTwReportHistoricalHolidaysIfExpiringWithin(WINDOW, report, NOW + Duration.ofMinutes(3).toMillis());
+            assertThat(calls).hasValue(2);
+            long fiveMinutesLater = NOW + Duration.ofMinutes(5).toMillis();
+            service.warmTwReportHistoricalHolidaysIfExpiringWithin(WINDOW, report, fiveMinutesLater);
+            assertThat(calls).hasValue(4);
+            assertThat(service.isTwReportTradingDayCachedOnly(previousHoliday, report, fiveMinutesLater)).contains(false);
+            assertThat(service.isTwReportTradingDayCachedOnly(priorHoliday, report, fiveMinutesLater)).contains(false);
+            long expiration = NOW + Duration.ofMinutes(10).toMillis();
+            assertThat(service.isTwReportTradingDayCachedOnly(previousHoliday, report, expiration)).isEmpty();
+            assertThat(service.isTwReportTradingDayCachedOnly(priorHoliday, report, expiration)).isEmpty();
+            assertThat(calls).hasValue(4);
+            return null;
+        });
+    }
+
 }

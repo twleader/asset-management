@@ -24,7 +24,7 @@ import java.util.stream.Collectors;
 /**
  * Requirement 163／Task 452.10：SRPP 共用計算結果背景 producer（business-services 單一實例、無 ShedLock）。
  *
- * <p>每 5 分鐘（Asia/Taipei）先預先續期當年度台股假日快取（含週末，讓讀取端 cached-only 判斷全週可用），
+ * <p>每 5 分鐘（Asia/Taipei）先預先續期當年度台股假日快取與報告回溯涵蓋的既往年度（含週末），
  * 僅在「台股交易日確認開市」且 {@code 09:05 ≤ now < 14:00} 時，對「已支援規則包 × 有快照的 ACTIVE owner」
  * capture → calculate → publish。registry 為空時零計算。每個 owner 獨立 try/catch，失敗只 log owner id 與原因碼。
  * 全程不呼叫任何券商 API、不寫 Redis、不外呼行情 HTTP（行情只經既有 PriceQueryService 讀取）。
@@ -70,6 +70,12 @@ public class SrppDailyContextProducerScheduler {
             marketData.warmTwHolidaysIfExpiringWithin(CALENDAR_WARM_WINDOW);
         } catch (RuntimeException e) {
             log.warn("SRPP producer 預先續期台股日曆失敗 reason={}", e.getClass().getSimpleName());
+        }
+        try {
+            marketData.warmTwReportHistoricalHolidaysIfExpiringWithin(
+                    CALENDAR_WARM_WINDOW, LocalDate.now(clock.withZone(SrppTime.TW_ZONE)));
+        } catch (RuntimeException e) {
+            log.warn("SRPP producer 預先續期報告歷史日曆失敗 reason={}", e.getClass().getSimpleName());
         }
         ZonedDateTime now = ZonedDateTime.now(clock.withZone(SrppTime.TW_ZONE));
         LocalDate today = now.toLocalDate();

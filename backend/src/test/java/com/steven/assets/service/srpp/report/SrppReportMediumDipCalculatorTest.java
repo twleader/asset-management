@@ -34,7 +34,8 @@ class SrppReportMediumDipCalculatorTest {
         ObjectNode state=sources.putObject("topup-state").put("verified",true).put("status","VERIFIED").put("coverage","COMPLETE").put("ownerUserId",7).put("tradingDate",DAY.toString()).put("policyBundleSha256",policy.bundleHash());state.putObject("pending").put("verified",true).put("coverage","COMPLETE").putArray("orders");state.putObject("executionAccounts").putObject("CORE_D215").put("verified",true).put("ownerUserId",7).put("broker","國泰證券").put("subaccount","CORE_D215").put("accountFingerprint","SYNTHETIC_TEST_ONLY");for(String code:List.of("0050","00881"))state.withObject("tradability").putObject(code).put("verified",true).put("status","PASS");
         for(String code:List.of("VOO","0050","00881")){
             boolean us=code.equals("VOO");String market=us?"美股":"台股",price=us?"180":code.equals("0050")?"80":"40",high=us?"200":code.equals("0050")?"120":"80",low=us?"100":code.equals("0050")?"40":"35",quoteDay=us?DAY.minusDays(1).toString():DAY.toString();
-            ObjectNode body=sources.putObject("market:"+market+":"+code).put("symbol",code).put("market",market).put("volumeUnit","SHARES").put("calendarVerified",true).put("lookbackComplete",true);
+            ObjectNode body=sources.putObject("market:"+market+":"+code).put("symbol",code).put("market",market).put("volumeUnit","SHARES").put("calendarVerified",true).put("lookbackComplete",true)
+                    .put("calendarCoverageStart",DAY.minusDays(540).toString()).put("calendarCoverageEnd",DAY.minusDays(1).toString());
             body.putObject("quote").put("stockCode",code).put("market",market).put("price",price).put("tradingDate",quoteDay).put("quoteStatus",us?"VERIFIED_CLOSE":"LIVE").put("closed",us).put("source","SYNTHETIC_TEST").put("updatedAt",AT.toString()).put("volume","2000000").put("previousClose",price);
             ObjectNode radar=body.putObject("radar").put("generatedAt",AT.toString()).put("ruleVersion","TW_RULES_V28").put("actionPolicyVersion","EVIDENCE_GATE_V1"),stock=radar.putObject("stock").put("stockCode",code).put("market",market).put("price",price).put("quoteStatus",us?"VERIFIED_CLOSE":"LIVE").put("asOfDate",quoteDay).put("dataComplete",true).put("distributionAdjusted",true).put("action","ADD_CANDIDATE");stock.withObject("evidence").putObject("assetProfile").put("instrumentKind","EQUITY_ETF");
             ArrayNode sessions=body.putArray("completedSessions"),daily=body.putArray("daily"),ind=body.putArray("indicators");for(LocalDate d=DAY.minusDays(540);d.isBefore(DAY);d=d.plusDays(1)){if(d.getDayOfWeek().getValue()>5)continue;sessions.add(d.toString());daily.addObject().put("stockCode",code).put("market",market).put("tradingDate",d.toString()).put("trusted",true).put("highPrice",high).put("lowPrice",low).put("closePrice",price);ind.addObject().put("tradingDate",d.toString()).put("k","20").put("d","30").put("rsi5","30").put("bias10","-5").put("wr9","90");}
@@ -63,6 +64,70 @@ class SrppReportMediumDipCalculatorTest {
     @Test void d144MissingOfficialSourceTightensLimitWithoutChangingQualifiedQuantity(){ObjectNode m=model();var f=frame(m,s->((ObjectNode)s.path("topup-state")).remove("tradability"));JsonNode module=run(m,f),l=leg(module,"00881");assertThat(l.path("status").asText()).isEqualTo("ACTIONABLE_FOR_REPORT");assertThat(l.path("lots").asInt()).isEqualTo(5);assertThat(l.path("limitPrice").asText()).isEqualTo("40.01");assertThat(SrppReportMediumDipCalculator.independent(module,l)).isTrue();}
     @Test void d144ConfirmedBanStillBlocks(){ObjectNode m=model();var f=frame(m,s->((ObjectNode)s.path("topup-state").path("tradability").path("00881")).put("status","BLOCKED"));JsonNode l=leg(run(m,f),"00881");assertThat(l.path("lots").asInt()).isZero();assertThat(l.path("blockingReasons").toString()).contains("D144_OFFICIAL_TRADABILITY_BLOCK");}
     @Test void missingVerifiedSplitBasisIsNotReplacedWithRawHistory(){ObjectNode m=model();var f=frame(m,s->((ObjectNode)s.path("market:台股:00881")).put("priceOnlyBasisStatus","UNAVAILABLE"));assertThat(leg(run(m,f),"00881").path("blockingReasons").toString()).contains("D215_SPLIT_PRICE_BASIS_UNAVAILABLE");}
+    @Test
+    void namedWindowIgnoresDirtBeforeBoundaryAndOnConfirmedClosures() {
+        ObjectNode model = model();
+        var f = frame(model, sources -> {
+            ObjectNode market = (ObjectNode) sources.path("market:台股:00881");
+            ArrayNode prices = (ArrayNode) market.path("priceOnlyDaily");
+            ((ObjectNode) prices.get(0)).put("trusted", false).remove("highPrice");
+
+            LocalDate confirmedClosure = DAY.minusDays(2);
+            ArrayNode sessions = (ArrayNode) market.path("completedSessions");
+            sessions.remove(indexOfDate(sessions, confirmedClosure, false));
+            ObjectNode closurePrice = (ObjectNode) prices.get(indexOfDate(prices, confirmedClosure, true));
+            closurePrice.put("trusted", false).remove("highPrice");
+        });
+        assertThat(namedReceipt(leg(run(model, f), "00881")).path("status").asText()).isEqualTo("PASS");
+    }
+
+    @Test
+    void namedWindowRejectsMissingUnverifiedOrDuplicateRequiredPrices() {
+        ObjectNode model = model();
+        LocalDate windowBoundary = DAY.minusDays(1).minusWeeks(52);
+        for (String defect : List.of("missing-session", "untrusted-boundary", "duplicate", "wrong-market", "future")) {
+            var f = frame(model, sources -> {
+                ArrayNode prices = (ArrayNode) sources.path("market:台股:00881").path("priceOnlyDaily");
+                int latest = prices.size() - 1;
+                switch (defect) {
+                    case "missing-session" -> prices.remove(latest);
+                    case "untrusted-boundary" -> ((ObjectNode) prices.get(indexOfDate(prices, windowBoundary, true))).put("trusted", false);
+                    case "duplicate" -> prices.add(prices.get(latest).deepCopy());
+                    case "wrong-market" -> ((ObjectNode) prices.get(latest)).put("market", "美股");
+                    case "future" -> ((ObjectNode) prices.get(latest)).put("tradingDate", DAY.toString());
+                    default -> throw new AssertionError(defect);
+                }
+            });
+            JsonNode receipt = namedReceipt(leg(run(model, f), "00881"));
+            assertThat(receipt.path("reason").asText()).as(defect).isEqualTo(
+                    defect.equals("future") ? "D215_FUTURE_COMPLETED_PRICE" : "D215_PRICE_HISTORY_UNVERIFIED");
+        }
+    }
+
+    @Test
+    void namedWindowRejectsUnconfirmedCalendarCoverageEvenWithPrices() {
+        ObjectNode model = model();
+        var f = frame(model, sources -> ((ObjectNode) sources.path("market:台股:00881"))
+                .put("calendarCoverageEnd", DAY.minusDays(2).toString()));
+        assertThat(namedReceipt(leg(run(model, f), "00881")).path("reason").asText())
+                .isEqualTo("D215_COMPLETED_SESSION_UNVERIFIED");
+    }
+
+    private static JsonNode namedReceipt(JsonNode leg) {
+        for (JsonNode receipt : leg.path("receipts")) {
+            if ("D215_NAMED_PATH".equals(receipt.path("ruleId").asText())) return receipt;
+        }
+        throw new AssertionError("missing named path receipt");
+    }
+
+    private static int indexOfDate(ArrayNode values, LocalDate date, boolean prices) {
+        for (int index = 0; index < values.size(); index++) {
+            JsonNode node = values.get(index);
+            if (date.toString().equals((prices ? node.path("tradingDate") : node).asText())) return index;
+        }
+        throw new AssertionError("missing fixture date " + date);
+    }
+
     @Test void exportCompleteSyntheticEnvelopeForIndependentConsumerVerification()throws Exception{exportEnvelope(false);}
     @Test void exportIndependentPlanEnvelopeWhenD215Zero()throws Exception{exportEnvelope(true);}
     private void exportEnvelope(boolean planCase)throws Exception{

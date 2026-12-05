@@ -51,7 +51,10 @@ class FormulaV3Test(unittest.TestCase):
                 before = fixture.read_bytes()
                 value = json.loads(before)
                 self.assertEqual("ASSET_MGMT_SRPP_V3", value["formulaVersion"])
-                self.assertEqual(4, len(value["calculations"]["dividendStabilization"]["sourceSha256"]))
+                expected_dividend_sources = {"asset-management/" + source for source in GEN.JAVA_SOURCES}
+                expected_dividend_sources.add("SRPP/" + GEN.PYTHON_SOURCE)
+                self.assertEqual(expected_dividend_sources,
+                                 set(value["calculations"]["dividendStabilization"]["sourceSha256"]))
                 self.assertEqual("ZERO_TARGET_HIGH_ZONE_EXIT_D236", value["calculations"]["zeroTargetHighZoneExit"]["calculationId"])
                 self.assertIn("SRPP/scripts/correction_dip.py", value["calculations"]["zeroTargetHighZoneExit"]["sourceSha256"])
                 python_source.write_text("# changed isolated source\n")

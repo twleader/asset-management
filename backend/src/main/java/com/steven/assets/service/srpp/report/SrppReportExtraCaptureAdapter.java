@@ -34,7 +34,28 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
         JsonNode e=model.path("execution_policy");for(String key:List.of("short_term_opportunity_d171","bond_short_term_opportunity_d185"))e.path(key).path("symbols").forEach(c->universe.add("台股:"+c.asText()));
         JsonNode named=e.path("named_cash_rotation_d223");if(named.path("enabled").asBoolean())for(String key:List.of("buy_symbol","sell_symbol"))if(!named.path(key).asText().isBlank())universe.add("台股:"+named.path(key).asText());
         Map<String,List<LocalDate>> calendarSessions=new HashMap<>();Map<String,Boolean> calendarQuality=new HashMap<>(),calendarComplete=new HashMap<>();Map<String,LocalDate>calendarStart=new HashMap<>(),calendarUnknown=new HashMap<>();
-        for(String m:List.of("台股","美股")){List<LocalDate> dates=new ArrayList<>();boolean known=false,complete=true;LocalDate start=null,unknown=null;for(int d=1;d<=550;d++){LocalDate day=date.minusDays(d);Optional<Boolean> flag=market.isTradingDayCachedOnly(m,day);if(flag.isEmpty()){complete=false;unknown=day;break;}known=true;start=day;if(flag.get())dates.add(day);}Collections.reverse(dates);calendarSessions.put(m,dates);calendarQuality.put(m,known);calendarComplete.put(m,complete);calendarStart.put(m,start);calendarUnknown.put(m,unknown);}
+        for (String m : List.of("台股", "美股")) {
+            List<LocalDate> dates = new ArrayList<>();
+            LocalDate start = null, unknown = null;
+            for (int offset = 1; offset <= MarketDataService.TW_REPORT_CALENDAR_LOOKBACK_DAYS; offset++) {
+                LocalDate day = date.minusDays(offset);
+                Optional<Boolean> flag = "台股".equals(m)
+                        ? market.isTwReportTradingDayCachedOnly(day, date)
+                        : market.isTradingDayCachedOnly(m, day);
+                if (flag.isEmpty()) {
+                    unknown = day;
+                    break;
+                }
+                start = day;
+                if (flag.get()) dates.add(day);
+            }
+            Collections.reverse(dates);
+            calendarSessions.put(m, dates);
+            calendarQuality.put(m, start != null);
+            calendarComplete.put(m, unknown == null);
+            calendarStart.put(m, start);
+            calendarUnknown.put(m, unknown);
+        }
         List<com.steven.assets.model.ExchangeRateHistory> d215FxRows=null;
         Set<String> reused=new HashSet<>();model.path("execution_policy").path("bond_price_selection_d195").path("strategic_symbols").forEach(c->reused.add(c.asText()));
         for(String key:universe){String m=key.substring(0,key.indexOf(':')),code=key.substring(key.indexOf(':')+1);ObjectNode body=JsonNodeFactory.instance.objectNode();body.put("market",m);body.put("symbol",code);body.put("volumeUnit","SHARES");
