@@ -7,7 +7,7 @@
     "README.md": "318583b9080b8e15b70e44865d2cdbd0b32674d8ddebe7a344d015fd58e7b3b0",
     "assumptions/bond_forward_yields.json": "1cb1e2ae47f25c247bd796801c3390b5cdd5b0927593b7962c3411db62fa7ccd",
     "assumptions/core_sell_watch_legacy_policies.json": "9806bd6d5a84f3ecf07ebba6f84be6eb098e939382ff0ec756b495e15eea9da9",
-    "assumptions/daily_runtime_contract.json": "eb31091fdcc97f9272328c972b63137e8afd3986b896d2e001a93f5fba7622d2",
+    "assumptions/daily_runtime_contract.json": "b40653a74e5ce02634be62177020cb33147ef63725484fa4b38d180c5399b617",
     "assumptions/financial.md": "d92e984e420b3fa69286618648eed2c531bd35a473a0b271cc75e26bceec8778",
     "assumptions/market.md": "48942a68a9c1a1b3b50aa02fe22632bada67e63757c06127fdc08da73bb2836b",
     "assumptions/model_inputs.json": "fc614ca59c07e7a1aa3be787e2a042481fdce2c4bd8df3090d31bfaacea3082d",
@@ -100,7 +100,7 @@
     "scripts/daily_decision_engine.py": "ab16d26a347ee9b0a8a0c8f258718899b8af7e19a97d559d87b35924d364a0e6",
     "scripts/daily_report_preflight.py": "f9d75f750efbf699909dc4f326a3518e58f6197ec7397f4a41510440c778a3a8",
     "scripts/daily_runtime_contract.py": "c00042623ae1da1ac5437053ead67e98792418dab510d5817a0032010b50418f",
-    "scripts/daily_source_snapshot.py": "8e6548f1b1af9400b28fb75d971703a837eaaf1f2191bceafa5e7679f17d6588",
+    "scripts/daily_source_snapshot.py": "5e789dda81f85383bf790c4706afb7aa80707e73c27d87cf4ee3d261501e7206",
     "scripts/daily_timing.py": "edd2c8fcfae3397aeb7899923949568e49402f1fdd3082d862f43b70e76a9a27",
     "scripts/deep_drawdown.py": "19ce6514d551ba40b1e6cc55c8e4e0962a6057249d79830a3731c1c7c618dae5",
     "scripts/deploy_schedule_entries.sh": "4306b66031a6d4c84770994eb9c47159b50ab27dd1b78f0ff1f6ff2692db9607",
@@ -177,7 +177,7 @@
     "scripts/test_d222_report_compatibility.py": "eaff02f61f0838c2726d98c9bfad9f205093d020070758c6232293861aa138e5",
     "scripts/test_daily_authority_cursor.py": "b50e8a19b0c060e2c824a8569bd53d510e5014b5bde46cefd719b5cbb14713e0",
     "scripts/test_daily_runtime.py": "0954a100dd3080c903e390961e8c519465bc8ea6af0c3d49399c2a1d179cf153",
-    "scripts/test_daily_source_snapshot.py": "7a8e9c6a108101095a74f9ae3b13037bfd495397ceca3aad9693603231054bd5",
+    "scripts/test_daily_source_snapshot.py": "8988e4f53aa5f54b31103c1d7e07cca9d2ccef0de314db47e7ab3bbc1789eccc",
     "scripts/test_daily_timing.py": "9aeb018962be4084aa7fb43d0395f022d4385485c1bbe68e0902531bacb2b012",
     "scripts/test_data_tools.py": "4ae1d7ad9add102d4a5d36fa0f9d18cf0492f3c61ea839df34143ec9e8214f77",
     "scripts/test_deep_drawdown.py": "3cbb7a36721894f9dfb3438a1018c1bdff83a1ffbf0af1b0deffc0681ed4cdc6",
@@ -273,5 +273,5 @@
     "scripts/voo_bridge_proxy.py": "3a7bd68cc8202bbf039641afa13dac5a4b228cf04e7c63159cf1ffa9b2ddf590",
     "scripts/zero_target_high_zone_exit.py": "df834bdf5abcf2096877c0f91c6509f6bac3636aa52fe00873fcef90587f19bb"
   },
-  "POLICY_BUNDLE_SHA256": "9e9e13f7d318916d04b5f14173af0345d5d88adaefa70d28f97f2edf9b5b5a0e"
+  "POLICY_BUNDLE_SHA256": "55fdc7de1ee8bbb00d96bd826ac54726c853e39819b98efba4de7a1575ee49ba"
 }
