@@ -29,6 +29,7 @@ final class SrppReportResponseValidator {
             java.util.Map.entry("GLOBAL_EQUITY_PACE", Set.of("monthlyBaseline","monthlyCap","spent","remaining","previousShortfall","discretionaryBudget","remainingDayLots","remainingWeekLots","consecutiveShortfalls","ceilingLots","remainingDayShares","remainingWeekShares","minOrderShares","ceilingShares")),
             java.util.Map.entry("ROTATION_AND_REGIME_CAPACITY", Set.of("age","equityFloor","bondFloor","livingRefill","deployableLiving","rotationCapacity","bearBondCapacity","ladderAmount","gainAboveAnchor","pullback","drawdown","nextBatch","settledReserve","overdueReserve")),
             java.util.Map.entry("SHORT_TERM_AND_US_TACTICAL", Set.of("support","pressure","reboundPct","netUpsidePct","netDownsidePct","rewardRisk","positionCapacity","netProfitSpacePct","referencePrice","maximumNotional")));
+    static final String D239_PENDING_REASON="D239_PENDING_ORDERS_NOT_QUERIED";
     private static final Set<String> TOPUP_RECEIPTS=Set.of("QUOTE","RADAR","STRATEGIC_PRICE","TIER","STOP","REGIME","TRADABILITY","QUOTAS","PENDING","RESERVATIONS","SCHEDULED_DCA","FUNDING","DEPTH","ALLOCATION","CLASSIFICATION","EXECUTION_ACCOUNT","SHARED_CURRENCY_CAPACITY");
     /** Task 623 satellite build legs; Task 625 adds D215_FX to the VT set only. */
     static final Set<String> SATELLITE_009826_RECEIPTS=Set.of("SATELLITE_BUILD","SHARED_CURRENCY_CAPACITY");
@@ -200,7 +201,9 @@ final class SrppReportResponseValidator {
         JsonNode selfConfig=model.path("execution_policy").path("self_managed_funding_d238");boolean d238=selfConfig.path("enabled").isBoolean()&&selfConfig.path("enabled").booleanValue()&&selfConfig.path("d218_stage_budget_required").isBoolean()&&!selfConfig.path("d218_stage_budget_required").booleanValue();
         boolean selfBond=d238&&"BOND_D130_D195".equals(moduleId)&&"00865B".equals(leg.path("symbol").asText())&&Set.of("STRATEGIC_FUBON","EMERGENCY_CATHAY").contains(leg.path("strategy").asText());
         boolean selfTopup=d238&&"DIVIDEND_TOPUP".equals(moduleId)&&"DIVIDEND_TOPUP".equals(leg.path("strategy").asText())&&Set.of("0056","00713","00878","00919").contains(leg.path("symbol").asText());
-        Set<String> sharedRefsExpected=selfBond||selfTopup?Set.of("assets","report-reservations","policy"):Set.of("assets","report-reservations","topup-state","policy");
+        // D-239: no leg queries unfilled broker orders; every PENDING receipt is a policy receipt.
+        boolean d239=d238&&selfConfig.path("pending_orders_never_required_all_legs_d239").isBoolean()&&selfConfig.path("pending_orders_never_required_all_legs_d239").booleanValue();
+        Set<String> sharedRefsExpected=selfBond||selfTopup||d239?Set.of("assets","report-reservations","policy"):Set.of("assets","report-reservations","topup-state","policy");
         fields(leg,"symbol","market","broker","subaccount","strategy","status","action","lots","units","limitPrice","amount","currency","fees","netProfitSpace","rankingReason","blockingReasons","receipts");
         text(leg,"symbol");text(leg,"market");text(leg,"strategy");text(leg,"currency");
         for(String key:Set.of("broker","subaccount","rankingReason"))nullableText(leg,key);
@@ -248,7 +251,8 @@ final class SrppReportResponseValidator {
                 if(!"PASS".equals(gate) && !d130Optional && !mediumOptional)fail();
                 if(!d130Optional)for(JsonNode ref:receipt.get("inputRefs"))if(!verifiedSources.contains(ref.textValue()))fail();
                 if(selfBond&&"SUBACCOUNTS".equals(rule)){Set<String> refs=new HashSet<>();receipt.get("inputRefs").forEach(r->refs.add(r.asText()));if(!refs.equals(Set.of("subaccounts")))fail();}
-                if(selfBond&&"PENDING".equals(rule)){Set<String> pendingRefs=new HashSet<>();receipt.get("inputRefs").forEach(r->pendingRefs.add(r.asText()));if(!pendingRefs.equals(Set.of("policy"))||!"D238_SELF_MANAGED_PENDING".equals(text(receipt,"reason")))fail();}
+                if(d239&&!selfTopup&&"PENDING".equals(rule)){Set<String> pendingRefs=new HashSet<>();receipt.get("inputRefs").forEach(r->pendingRefs.add(r.asText()));if(!pendingRefs.equals(Set.of("policy"))||!"PASS".equals(gate)||!D239_PENDING_REASON.equals(text(receipt,"reason")))fail();}
+                else if(selfBond&&"PENDING".equals(rule)){Set<String> pendingRefs=new HashSet<>();receipt.get("inputRefs").forEach(r->pendingRefs.add(r.asText()));if(!pendingRefs.equals(Set.of("policy"))||!"D238_SELF_MANAGED_PENDING".equals(text(receipt,"reason")))fail();}
                 if("SHARED_CURRENCY_CAPACITY".equals(rule)){Set<String> sharedRefs=new HashSet<>();receipt.get("inputRefs").forEach(r->sharedRefs.add(r.textValue()));if(!sharedRefs.equals(sharedRefsExpected))fail();}
             }
             if(Set.of("STRATEGIC_FUBON","EMERGENCY_CATHAY").contains(text(leg,"strategy"))) {
@@ -288,7 +292,9 @@ final class SrppReportResponseValidator {
                 if(!gates.equals(required)||!"BUY".equals(action)||!"國泰證券".equals(text(leg,"broker"))||!(planBuy?"CORE_D226_BUY":"CORE_D215").equals(text(leg,"subaccount")))fail();
                 for(JsonNode receipt:leg.get("receipts")){
                     String rule=text(receipt,"ruleId"),code=text(leg,"symbol");Set<String> expected;
-                    if("SHARED_CURRENCY_CAPACITY".equals(rule))expected=Set.of("assets","report-reservations","topup-state","policy");
+                    if("SHARED_CURRENCY_CAPACITY".equals(rule))expected=sharedRefsExpected;
+                    else if(d239&&"PENDING".equals(rule))expected=Set.of("policy");
+                    else if(d239&&Set.of("FUNDING","RESERVATIONS","DEDUPLICATION").contains(rule))expected=Set.of("assets","policy","report-reservations","classifications","market:台股:"+code);
                     else if("ALLOCATION".equals(rule))expected=Set.of("assets","policy","classifications","fx","market:美股:VOO","market:台股:0050","market:台股:00881");
                     else if("THESIS".equals(rule))expected=Set.of("policy","market:台股:"+code,"classifications");
                     else if("TRADABILITY".equals(rule))expected=Set.of("policy","market:台股:"+code,"topup-state");
@@ -302,7 +308,7 @@ final class SrppReportResponseValidator {
                 if(highSell){required.remove("D226_SELL_PATH");required.add("D235_HIGH_ZONE_PATH");}
                 if(!gates.equals(required)||!"SELL".equals(action)||!"CORE_D226".equals(text(leg,"subaccount"))||!lots.isNull()||!positiveUnits||!leg.get("units").textValue().matches("[1-9][0-9]*")||new BigDecimal(leg.get("units").textValue()).compareTo(BigDecimal.valueOf(9007199254740991L))>0)fail();text(leg,"broker");
                 for(JsonNode receipt:leg.get("receipts")){
-                    String rule=text(receipt,"ruleId");Set<String> expected=Set.of("QUOTE","RADAR","DEPTH","D235_HIGH_ZONE_PATH").contains(rule)?Set.of("policy","market:台股:2881"):"TRADABILITY".equals(rule)?Set.of("policy","market:台股:2881","topup-state"):Set.of("assets","policy","topup-state","report-reservations","classifications","market:台股:2881");
+                    String rule=text(receipt,"ruleId");Set<String> expected=d239&&"PENDING".equals(rule)?Set.of("policy"):Set.of("QUOTE","RADAR","DEPTH","D235_HIGH_ZONE_PATH").contains(rule)?Set.of("policy","market:台股:2881"):"TRADABILITY".equals(rule)?Set.of("policy","market:台股:2881","topup-state"):Set.of("assets","policy","topup-state","report-reservations","classifications","market:台股:2881");
                     Set<String> actual=new HashSet<>();receipt.get("inputRefs").forEach(r->actual.add(r.asText()));if(!actual.equals(expected))fail();
                 }
             }
@@ -317,7 +323,7 @@ final class SrppReportResponseValidator {
                 Set<String> expectedRefs=Set.of("assets","policy","short-sleeve","market:台股:"+text(leg,"symbol"));
                 for(JsonNode receipt:leg.get("receipts")){
                     Set<String> actualRefs=new HashSet<>();receipt.get("inputRefs").forEach(r->actualRefs.add(r.textValue()));
-                    if(!actualRefs.equals("SHARED_CURRENCY_CAPACITY".equals(text(receipt,"ruleId"))?Set.of("assets","report-reservations","topup-state","policy"):expectedRefs))fail();
+                    if(!actualRefs.equals("SHARED_CURRENCY_CAPACITY".equals(text(receipt,"ruleId"))?sharedRefsExpected:expectedRefs))fail();
                 }
             }
             BigDecimal quantity=positiveLots ? BigDecimal.valueOf(lots.longValue()).multiply(BigDecimal.valueOf(1000)) : new BigDecimal(leg.get("units").textValue());

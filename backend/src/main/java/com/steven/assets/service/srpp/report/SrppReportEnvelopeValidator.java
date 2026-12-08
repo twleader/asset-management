@@ -71,18 +71,21 @@ public final class SrppReportEnvelopeValidator {
         boolean enabled=cfg.path("enabled").isBoolean()&&cfg.path("enabled").booleanValue()
                 &&cfg.path("d218_stage_budget_required").isBoolean()&&!cfg.path("d218_stage_budget_required").booleanValue();
         if(!enabled)return;
+        boolean d239=com.steven.assets.service.srpp.decision.SrppD239.enabled(model);
         for(JsonNode leg:legs){
             if(!"ACTIONABLE_FOR_REPORT".equals(leg.path("status").asText()))continue;
             String symbol=leg.path("symbol").asText(),strategy=leg.path("strategy").asText();
             boolean topup="DIVIDEND_TOPUP".equals(module)&&"DIVIDEND_TOPUP".equals(strategy)&&Set.of("0056","00713","00878","00919").contains(symbol);
             boolean bond="BOND_D130_D195".equals(module)&&"00865B".equals(symbol)&&Set.of("STRATEGIC_FUBON","EMERGENCY_CATHAY").contains(strategy);
-            Set<String> shared=topup||bond?Set.of("assets","report-reservations","policy"):Set.of("assets","report-reservations","topup-state","policy");
+            Set<String> shared=topup||bond||d239?Set.of("assets","report-reservations","policy"):Set.of("assets","report-reservations","topup-state","policy");
             Set<String> seen=new HashSet<>();
             for(JsonNode r:leg.path("receipts")){
                 String rule=text(r,"ruleId");require(seen.add(rule));Set<String> refs=new HashSet<>();r.path("inputRefs").forEach(v->require(refs.add(v.asText())));
                 if("SHARED_CURRENCY_CAPACITY".equals(rule))require(refs.equals(shared)&&"PASS".equals(text(r,"status")));
+                // D-239: every non-topup PENDING receipt is a policy receipt; unfilled broker orders are never queried.
+                if(d239&&!topup&&"PENDING".equals(rule))require(refs.equals(Set.of("policy"))&&"PASS".equals(text(r,"status"))&&com.steven.assets.service.srpp.decision.SrppD239.REASON.equals(text(r,"reason")));
                 if(!(topup||bond))continue;
-                if(bond&&"PENDING".equals(rule))require(refs.equals(Set.of("policy"))&&"PASS".equals(text(r,"status"))&&"D238_SELF_MANAGED_PENDING".equals(text(r,"reason")));
+                if(bond&&!d239&&"PENDING".equals(rule))require(refs.equals(Set.of("policy"))&&"PASS".equals(text(r,"status"))&&"D238_SELF_MANAGED_PENDING".equals(text(r,"reason")));
                 if(bond&&"SUBACCOUNTS".equals(rule))require(refs.equals(Set.of("subaccounts"))&&"PASS".equals(text(r,"status")));
                 if(topup){
                     require(refs.equals("SHARED_CURRENCY_CAPACITY".equals(rule)?shared:Set.of("market:台股:"+symbol,"assets","policy","ledger","report-reservations","classifications")));

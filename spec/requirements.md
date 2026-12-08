@@ -7474,6 +7474,12 @@ User Story：作為日報使用者，我需要已核准 D-238 政策在正式計
 - [ ] 645.6 Swagger 文字（DIVIDEND_TOPUP facts、D218 receipt、00865B subaccounts 描述）依 Task 504 鏈同步；golden、registry、`d201-registration.sql` 依 `/srpp-policy-release`。
 - [ ] 645.7 測試：每項 D-238 行為一正一反（含：國泰／富邦各有列、某券商缺列、snapshot 不完整、其他券商持有 00865B、比重達標停買、DEFENSIVE 已驗證阻擋、無來源視為 NORMAL、未滿兩日等待、即時跌破觀察低點等待、舊 bundle 行為不變）；共用資金另須：①豁免腿經完整 `calculate()`→`sharedFunds()` 後仍為正數且 SHARED 收據 PASS、refs 恰三項；②豁免池僅夠一腿時，依正式 `calculateSharedBeforeCapacity()` 既有順序（BOND 模組先於 TOPUP 模組，不得重排夾具），先序 BOND_D130_D195 的 00865B 腿 PASS、後序 DIVIDEND_TOPUP 腿 `BLOCK/CURRENT_REPORT_SHARED_FUNDS_EXHAUSTED`，且扣減額＝先序 00865B 腿 amount+fees；③同輪未豁免買腿（如 00719B 或 D-215）在 topup-state 缺漏時仍 `UNAVAILABLE` 阻擋且 refs 仍含 topup-state；④report-reservations 缺漏／非 COMPLETE／owner 或 hash 不符時豁免腿 `UNAVAILABLE/D238_REPORT_RESERVATIONS_UNAVAILABLE`；⑤ACTIVE BUY TWD 預留被扣除、USD 預留不扣；⑥`D152_POOLED:TWD` BLOCK 時豁免腿沿用其 reason；BFF／後端驗證器對上述 refs 正反測試。全 backend／BFF 測試與基準比對。
 
+### Requirements 187／193 補充：D-239 不查未成交委託（Task 655）
+
+User Story：作為日報使用者，我沒有授權系統查詢券商委託單；任何買賣腿都不得因委託單來源缺失而永久阻擋，未成交委託與未扣款定期定額由我自行扣除。
+
+驗收：只在 `self_managed_funding_d238` 符合 D-238 啟用條件且 `pending_orders_never_required_all_legs_d239 == true` 時啟用；舊 bundle 逐位元不變。啟用時：FUNDING_CAPACITY 只扣正式 report-reservations、refs 不含 topup-state；除 DIVIDEND_TOPUP 沿用 D-238 收據外，所有 PENDING 收據恰為 `PASS/D239_PENDING_ORDERS_NOT_QUERIED`、refs 恰 `{policy}`；D-215／D-226 去重只看正式預留；D-223 預算不計掛單、linked 預留視同一般預留；2881 與 D-236 賣腿 `pendingSellShares=0`；短線帳本忽略 pending_orders；美股 `US_TACTICAL_PENDING` 改為 policy 檢查；後端與 BFF 驗證器拒絕旗標下的舊 refs。不得把 topup-state 偽造成 VERIFIED。
+
 ### Task 646 美股 D-236 計算包缺源摘要
 
 兩個日報 consumer 必須能讀取正式計算包，即使多個零目標退出檢核共用的來源缺失。交易腿仍保留阻擋及零股數，摘要原因每個完整字串一項，每道檢核各自保留收據。

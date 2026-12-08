@@ -35,9 +35,11 @@ public final class SrppNamedCashRotation {
         require(p.isObject() && fields.equals(expected));
         if(radar)require(text(p,"entry_rule_decision","D-226")&&text(p,"buy_radar_action","ADD_CANDIDATE")&&p.path("buy_requires_llm_adoption").isBoolean()&&p.path("buy_requires_llm_adoption").asBoolean());
         if(p.has("sell_radar_actions"))require(radar&&p.path("sell_requires_llm_adoption").isBoolean()&&p.path("sell_requires_llm_adoption").asBoolean()&&p.path("sell_radar_actions").isArray()&&p.path("sell_radar_actions").size()==2&&"EXIT_CANDIDATE".equals(p.path("sell_radar_actions").get(0).asText())&&"REDUCE_CANDIDATE".equals(p.path("sell_radar_actions").get(1).asText()));
-        for (String key : Set.of("enabled", "budget_includes_buy_fees", "budget_includes_pending_orders",
+        for (String key : Set.of("enabled", "budget_includes_buy_fees",
                 "budget_includes_immutable_reservations", "original_gates_required", "independent_existing_exits_unchanged"))
             require(p.path(key).isBoolean() && p.path(key).booleanValue());
+        // D-239 may set this false (unfilled broker orders are never queried); either boolean is a valid policy.
+        require(p.path("budget_includes_pending_orders").isBoolean());
         for (String key : Set.of("buy_requires_prior_sell", "sell_requires_prior_buy", "reset_budget_automatically", "trade_authorization"))
             require(p.path(key).isBoolean() && !p.path(key).booleanValue());
         require(text(p,"decision","D-223") && text(p,"plan_id",PLAN_ID)
