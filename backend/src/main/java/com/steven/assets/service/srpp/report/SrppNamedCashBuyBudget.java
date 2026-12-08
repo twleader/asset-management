@@ -30,12 +30,14 @@ public final class SrppNamedCashBuyBudget {
     private static void entry(ArrayNode a,String prefix,String id,String status,JsonNode source,BigDecimal debit,String fallback){String ref=source.path("source_ref").asText("");a.addObject().put("id",prefix+":"+id).put("status",status).put("source_ref",ref.isBlank()?fallback:ref).put("plan_id",PLAN_ID).put("stock_code","00881").put("side","BUY").put("cash_debit_twd",dec(debit));}
 
     /** No sizing or trade authority. Unknown totals remain null; known over-cap is BLOCKED. */
-    public static ObjectNode evaluate(JsonNode policyConfig,JsonNode planSource,JsonNode pendingSource,JsonNode reservationSource,LocalDate tradingDate){
+    public static ObjectNode evaluate(JsonNode policyConfig,JsonNode planSource,JsonNode pendingSource,JsonNode reservationSource,LocalDate tradingDate){return evaluate(policyConfig,planSource,pendingSource,reservationSource,tradingDate,false);}
+    /** D-239 takes precedence: when d239 is true unfilled broker orders are never read, whatever budget_includes_pending_orders says. */
+    public static ObjectNode evaluate(JsonNode policyConfig,JsonNode planSource,JsonNode pendingSource,JsonNode reservationSource,LocalDate tradingDate,boolean d239){
         ObjectNode out=F.objectNode().put("status","UNAVAILABLE").put("reason","D223_BUDGET_SOURCE_UNAVAILABLE").put("budgetTwd","400000").put("placesOrders",false).put("tradeAuthorization",false);
         out.putNull("usedTwd").putNull("committedTwd").putNull("remainingTwd");ArrayNode accounting=out.putArray("accountingEntries");
         try{
             need(policyConfig!=null&&policyConfig.isObject()&&yes(policyConfig,"enabled")&&PLAN_ID.equals(policyConfig.path("plan_id").asText())&&"2026-11-18".equals(policyConfig.path("effective_date").asText())&&CAP.compareTo(number(policyConfig.get("total_buy_budget_twd"),true))==0,"D223_BUDGET_POLICY_UNAVAILABLE");
-            need(policyConfig.path("budget_includes_pending_orders").isBoolean(),"D223_BUDGET_POLICY_UNAVAILABLE");boolean includePending=yes(policyConfig,"budget_includes_pending_orders");
+            need(policyConfig.path("budget_includes_pending_orders").isBoolean(),"D223_BUDGET_POLICY_UNAVAILABLE");boolean includePending=!d239&&yes(policyConfig,"budget_includes_pending_orders");
             need(yes(policyConfig,"budget_includes_buy_fees")&&yes(policyConfig,"budget_includes_immutable_reservations")&&policyConfig.path("reset_budget_automatically").isBoolean()&&!policyConfig.path("reset_budget_automatically").booleanValue(),"D223_BUDGET_POLICY_UNAVAILABLE");
             need(tradingDate!=null&&!tradingDate.isBefore(START),"D223_BUDGET_DATE_UNAVAILABLE");
             need(planSource!=null&&planSource.isObject()&&yes(planSource,"verified")&&"COMPLETE".equals(planSource.path("coverage").asText())&&PLAN_ID.equals(planSource.path("planId").asText()),"D223_BUDGET_PLAN_SOURCE_UNAVAILABLE");text(planSource,"source_ref");

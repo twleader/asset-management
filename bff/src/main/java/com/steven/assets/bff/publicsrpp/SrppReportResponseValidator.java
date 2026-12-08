@@ -30,6 +30,9 @@ final class SrppReportResponseValidator {
             java.util.Map.entry("ROTATION_AND_REGIME_CAPACITY", Set.of("age","equityFloor","bondFloor","livingRefill","deployableLiving","rotationCapacity","bearBondCapacity","ladderAmount","gainAboveAnchor","pullback","drawdown","nextBatch","settledReserve","overdueReserve")),
             java.util.Map.entry("SHORT_TERM_AND_US_TACTICAL", Set.of("support","pressure","reboundPct","netUpsidePct","netDownsidePct","rewardRisk","positionCapacity","netProfitSpacePct","referencePrice","maximumNotional")));
     static final String D239_PENDING_REASON="D239_PENDING_ORDERS_NOT_QUERIED";
+    /** D-239: reasons that can only come from reading unfilled broker orders (decision prefix like D215_/D236_ stripped). */
+    static final java.util.Set<String> D239_ORDER_REASON_BASES=java.util.Set.of("PENDING_BUY_ALREADY_PRESENT","OFFICIAL_PENDING_UNAVAILABLE","PENDING_IDENTITY_UNVERIFIED","OFFICIAL_SHARED_PENDING_OR_RESERVATION_SOURCE_UNAVAILABLE","OFFICIAL_ALL_CURRENCY_PENDING_ORDERS_UNAVAILABLE","OFFICIAL_PENDING_ORDERS_UNAVAILABLE","EXACT_UNLINKED_PENDING_CAPACITY_UNVERIFIED","PENDING_ORDERS_UNAVAILABLE","PENDING_EXACT_LINK_UNAVAILABLE","BUDGET_LINKED_ORDER_UNAVAILABLE","LINKED_RESERVATION_ORDER_UNAVAILABLE","LINKED_RESERVATION_UNVERIFIED","LINKED_RESERVATION_OVERFLOW","LINKED_ORDER_UNAVAILABLE","LINKED_ORDER_SCOPE_MISMATCH","LINKED_RESERVATION_EXCEEDS_PENDING","DUPLICATE_PENDING_UNVERIFIED","PENDING_DUPLICATE","PENDING_ACCOUNT_UNAVAILABLE","EXACT_PENDING_BUY_EXISTS","PENDING_ORDERS_UNVERIFIED");
+    static boolean d239OrderReason(String reason){String base=reason.split(":")[0].replaceFirst("^D[0-9]{3}_","").replaceFirst("^US_","").replaceFirst("^SHORT_TERM_EXIT","SHORT_TERM_EXIT");return D239_ORDER_REASON_BASES.contains(base)||D239_ORDER_REASON_BASES.contains(reason.split(":")[0]);}
     private static final Set<String> TOPUP_RECEIPTS=Set.of("QUOTE","RADAR","STRATEGIC_PRICE","TIER","STOP","REGIME","TRADABILITY","QUOTAS","PENDING","RESERVATIONS","SCHEDULED_DCA","FUNDING","DEPTH","ALLOCATION","CLASSIFICATION","EXECUTION_ACCOUNT","SHARED_CURRENCY_CAPACITY");
     /** Task 623 satellite build legs; Task 625 adds D215_FX to the VT set only. */
     static final Set<String> SATELLITE_009826_RECEIPTS=Set.of("SATELLITE_BUILD","SHARED_CURRENCY_CAPACITY");
@@ -232,6 +235,11 @@ final class SrppReportResponseValidator {
         boolean active="ACTIONABLE_FOR_REPORT".equals(status);
         boolean d215=d215(model);
         d215Receipt(leg,"BOND_D130_D195".equals(moduleId)||satelliteVt,d215,satelliteVt,active);
+        // D-239 applies to zero legs too: no order-based PENDING receipt or block reason may be adopted.
+        if(d239&&!"DIVIDEND_TOPUP".equals(moduleId)){
+            for(JsonNode receipt:leg.get("receipts"))if("PENDING".equals(text(receipt,"ruleId"))){Set<String> refs=new HashSet<>();receipt.get("inputRefs").forEach(r->refs.add(r.asText()));if(!refs.equals(Set.of("policy"))||!"PASS".equals(text(receipt,"status"))||!D239_PENDING_REASON.equals(text(receipt,"reason")))fail();}
+            for(JsonNode reason:leg.get("blockingReasons"))if(d239OrderReason(reason.asText()))fail();
+        }
         if(active){
             if(namedSell&&!highSell&&highRouteExpected(model,rawSources,tradingDate))fail();
             boolean positiveLots=!lots.isNull() && lots.longValue()>0;

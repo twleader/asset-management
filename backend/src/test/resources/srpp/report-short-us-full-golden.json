@@ -1,8 +1,8 @@
 {
   "schema": "SHORT_US_FULL_PARITY_V1",
   "calculatorHashes": {
-    "short_term_sleeve.py": "e7909fe13ffc13ea5e4986fef92cdf35141c8b22e568845400f3ed51d397caf0",
-    "short_term_opportunities.py": "c828bd7244a19749620686ce07b4c60c2e71045896ac88def93146fe353f5294",
+    "short_term_sleeve.py": "db33285b5a912af65ddbcfe73f3d73e89ca182540891dcf016e5dc7163d12ffd",
+    "short_term_opportunities.py": "f1676ec026a311d289af4bc0083c750aeb7d8060db2ae81a3f87536eb5d9d285",
     "us_tactical_order_check.py": "931aedbef8b7970a7996af1af80dfd70448a4c24e64c16fd5b3b495a801fb86d"
   },
   "cases": [
@@ -1839,26 +1839,31 @@
           {
             "stock_code": "00881",
             "status": "反彈候選",
-            "reasons": [
-              "SHORT_TERM_CONFIRMATION_UNVERIFIED"
-            ],
+            "reasons": [],
             "adjusted_support": "46",
             "adjusted_pressure": "60",
             "rebound_pct": "8.6957",
             "net_upside_pct": "19.2998",
             "net_downside_pct": "8.5368",
             "net_reward_risk": "2.2608",
-            "core_weight": null,
-            "core_allocation_full": null,
-            "share_ceiling_before_funding": 0,
-            "buy_budget_ceiling_before_funding_twd": 0,
-            "may_recommend_after_daily_gates": false
+            "core_weight": "0.04",
+            "core_allocation_full": false,
+            "confirmed_short_shares": 0,
+            "share_ceiling_before_funding": 1995,
+            "buy_budget_ceiling_before_funding_twd": "99992.03589375",
+            "planned_loss_before_funding_twd": "8536.1256015",
+            "actual_size_net_reward_risk": "2.2607776384357363",
+            "may_recommend_after_daily_gates": true
           }
         ],
         "sleeve": {
-          "status": "無法判定",
-          "reason": "SHORT_TERM_CONFIRMATION_UNVERIFIED",
-          "new_buys_frozen": true
+          "status": "VERIFIED",
+          "used_twd": 0,
+          "capacity_denominator_twd": "19999474.715",
+          "remaining_twd": "199994.74715",
+          "new_buys_frozen": false,
+          "batch_reserved_before_funding_twd": "99992.03589375",
+          "positions": []
         }
       }
     },
@@ -2871,7 +2876,6 @@
               ],
               "locked_adjusted_support": 51,
               "locked_adjusted_pressure": 60,
-              "pending_exit_shares": 0,
               "remaining_exit_room": 1000,
               "exit_share_ceiling": 1000
             }
@@ -3408,7 +3412,6 @@
               ],
               "locked_adjusted_support": 51,
               "locked_adjusted_pressure": 60,
-              "pending_exit_shares": 0,
               "remaining_exit_room": 1000,
               "exit_share_ceiling": 0
             }
@@ -3950,15 +3953,14 @@
               "holding_sessions": 0,
               "market_value_twd": "50000",
               "used_twd": "50020",
-              "exit_status": "EXIT_PENDING",
+              "exit_status": "EXIT_REVIEW",
               "exit_reasons": [
                 "RADAR_SELL_REVIEW"
               ],
               "locked_adjusted_support": 49,
               "locked_adjusted_pressure": 60,
-              "pending_exit_shares": 600,
-              "remaining_exit_room": 400,
-              "exit_share_ceiling": 400
+              "remaining_exit_room": 1000,
+              "exit_share_ceiling": 1000
             }
           ]
         }
@@ -4627,10 +4629,7 @@
           {
             "stock_code": "00881",
             "status": "反彈候選",
-            "reasons": [
-              "SHORT_TERM_NO_ADD_OR_DUPLICATE",
-              "SHORT_TERM_POSITION_LIMIT"
-            ],
+            "reasons": [],
             "adjusted_support": "46",
             "adjusted_pressure": "60",
             "rebound_pct": "8.6957",
@@ -4640,9 +4639,11 @@
             "core_weight": "0.04",
             "core_allocation_full": false,
             "confirmed_short_shares": 0,
-            "share_ceiling_before_funding": 0,
-            "buy_budget_ceiling_before_funding_twd": 0,
-            "may_recommend_after_daily_gates": false
+            "share_ceiling_before_funding": 1995,
+            "buy_budget_ceiling_before_funding_twd": "99992.03589375",
+            "planned_loss_before_funding_twd": "8536.1256015",
+            "actual_size_net_reward_risk": "2.2607776384357363",
+            "may_recommend_after_daily_gates": true
           },
           {
             "stock_code": "0050",
@@ -4657,20 +4658,20 @@
             "core_weight": "0",
             "core_allocation_full": false,
             "confirmed_short_shares": 0,
-            "share_ceiling_before_funding": 1990,
-            "buy_budget_ceiling_before_funding_twd": "99741.4292875",
-            "planned_loss_before_funding_twd": "8514.731803",
+            "share_ceiling_before_funding": 1995,
+            "buy_budget_ceiling_before_funding_twd": "99992.03589375",
+            "planned_loss_before_funding_twd": "8536.1256015",
             "actual_size_net_reward_risk": "2.2607776384357363",
             "may_recommend_after_daily_gates": true
           }
         ],
         "sleeve": {
           "status": "VERIFIED",
-          "used_twd": 50130,
-          "capacity_denominator_twd": "19949607.3575",
-          "remaining_twd": "149366.073575",
+          "used_twd": 0,
+          "capacity_denominator_twd": "19999474.715",
+          "remaining_twd": "199994.74715",
           "new_buys_frozen": false,
-          "batch_reserved_before_funding_twd": "99741.4292875",
+          "batch_reserved_before_funding_twd": "199984.0717875",
           "positions": []
         }
       }
@@ -5220,7 +5221,6 @@
               "exit_reasons": [],
               "locked_adjusted_support": 49,
               "locked_adjusted_pressure": 60,
-              "pending_exit_shares": 0,
               "remaining_exit_room": 1000,
               "exit_share_ceiling": 0
             }

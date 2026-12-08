@@ -25,7 +25,6 @@
               "holding_sessions": 61,
               "locked_adjusted_pressure": 60.0,
               "locked_adjusted_support": 45.0,
-              "pending_exit_shares": 0,
               "reference_date": "2026-09-28",
               "remaining_exit_room": 1000,
               "shares": 1000
@@ -809,7 +808,6 @@
               "holding_sessions": 119,
               "locked_adjusted_pressure": 60.0,
               "locked_adjusted_support": 45.0,
-              "pending_exit_shares": 0,
               "reference_date": "2026-09-28",
               "remaining_exit_room": 1000,
               "shares": 1000
@@ -1653,7 +1651,6 @@
               "holding_sessions": 120,
               "locked_adjusted_pressure": 60.0,
               "locked_adjusted_support": 45.0,
-              "pending_exit_shares": 0,
               "reference_date": "2026-09-28",
               "remaining_exit_room": 1000,
               "shares": 1000
@@ -2496,7 +2493,6 @@
               "holding_sessions": 61,
               "locked_adjusted_pressure": 60.0,
               "locked_adjusted_support": 45.0,
-              "pending_exit_shares": 0,
               "reference_date": "2026-09-28",
               "remaining_exit_room": 1000,
               "shares": 1000
@@ -3280,7 +3276,6 @@
               "holding_sessions": 119,
               "locked_adjusted_pressure": 60.0,
               "locked_adjusted_support": 45.0,
-              "pending_exit_shares": 0,
               "reference_date": "2026-09-28",
               "remaining_exit_room": 1000,
               "shares": 1000
@@ -4124,7 +4119,6 @@
               "holding_sessions": 120,
               "locked_adjusted_pressure": 60.0,
               "locked_adjusted_support": 45.0,
-              "pending_exit_shares": 0,
               "reference_date": "2026-09-28",
               "remaining_exit_room": 1000,
               "shares": 1000
@@ -4969,7 +4963,6 @@
               "holding_sessions": 120,
               "locked_adjusted_pressure": 59.0,
               "locked_adjusted_support": 44.0,
-              "pending_exit_shares": 0,
               "reference_date": "2026-09-28",
               "remaining_exit_room": 1000,
               "shares": 1000
@@ -5819,7 +5812,6 @@
               "holding_sessions": 120,
               "locked_adjusted_pressure": 60.0,
               "locked_adjusted_support": 45.0,
-              "pending_exit_shares": 0,
               "reference_date": "2026-09-28",
               "remaining_exit_room": 1000,
               "shares": 1000
@@ -8270,7 +8262,6 @@
               "holding_sessions": 119,
               "locked_adjusted_pressure": 60.0,
               "locked_adjusted_support": 45.0,
-              "pending_exit_shares": 0,
               "reference_date": "2026-09-28",
               "remaining_exit_room": 1000,
               "shares": 1000
@@ -9115,7 +9106,6 @@
               "holding_sessions": 120,
               "locked_adjusted_pressure": 60.0,
               "locked_adjusted_support": 45.0,
-              "pending_exit_shares": 0,
               "reference_date": "2026-09-28",
               "remaining_exit_room": 1000,
               "shares": 1000
@@ -9960,7 +9950,6 @@
               "holding_sessions": 120,
               "locked_adjusted_pressure": 60.0,
               "locked_adjusted_support": 45.0,
-              "pending_exit_shares": 0,
               "reference_date": "2026-10-04",
               "remaining_exit_room": 1000,
               "shares": 1000
@@ -10810,7 +10799,6 @@
               "holding_sessions": 120,
               "locked_adjusted_pressure": 59.0,
               "locked_adjusted_support": 44.0,
-              "pending_exit_shares": 0,
               "reference_date": "2026-09-28",
               "remaining_exit_room": 1000,
               "shares": 1000
@@ -12486,11 +12474,11 @@
   ],
   "originalCalculatorHashes": {
     "execution_policy.py": "16fb30de344493be599d89541f0f76ee985bcd64996dada819bf0f701aad4a2d",
-    "short_term_opportunities.py": "c828bd7244a19749620686ce07b4c60c2e71045896ac88def93146fe353f5294",
-    "short_term_sleeve.py": "e7909fe13ffc13ea5e4986fef92cdf35141c8b22e568845400f3ed51d397caf0",
+    "short_term_opportunities.py": "f1676ec026a311d289af4bc0083c750aeb7d8060db2ae81a3f87536eb5d9d285",
+    "short_term_sleeve.py": "db33285b5a912af65ddbcfe73f3d73e89ca182540891dcf016e5dc7163d12ffd",
     "test_long_short_term_exit.py": "47661e96d8a3b47fe1071a073f1b37d4d362c743f40807bb740fef6400e40658",
-    "test_short_term_sleeve.py": "1ecc80296e97c20793d24c47a386bbdf6f5274c789d0ce10a47c4a5cd9337a02"
+    "test_short_term_sleeve.py": "762e3de0e5e70ee1bc8ec4e73e81a575d3ef8db1ba859da22ccffebb2a6ff958"
   },
-  "policyBundleSha256": "f071c34154e9b6605d48e35d62c2543d24c024ebd788828876baac2abf3b03c8",
+  "policyBundleSha256": "18dcaea2d16d67cd6226afd89df47db65f6f2437b6c4f5cd0491290b2b16497d",
   "schema": "SRPP_LONG_SHORT_EXIT_GOLDEN_V1"
 }

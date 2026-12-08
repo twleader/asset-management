@@ -39638,10 +39638,10 @@
     "core_sell_guard.py": "14b0c1f2822303d08df619df463ff21e3a762b545d9a6cd3fb8a682fd064e36e",
     "execution_policy.py": "16fb30de344493be599d89541f0f76ee985bcd64996dada819bf0f701aad4a2d",
     "pre_retirement_cashflow.py": "b0de2efe12db72587e48c430d0e463987615ce361da435a82528a66547e6df13",
-    "short_term_opportunities.py": "c828bd7244a19749620686ce07b4c60c2e71045896ac88def93146fe353f5294",
+    "short_term_opportunities.py": "f1676ec026a311d289af4bc0083c750aeb7d8060db2ae81a3f87536eb5d9d285",
     "strategic_buy_gate.py": "e2312e870d97ceccbe547a334e721bbfecc1624f818998b2efbb704577954b69",
     "us_tactical_order_check.py": "931aedbef8b7970a7996af1af80dfd70448a4c24e64c16fd5b3b495a801fb86d"
   },
-  "policyBundleSha256": "f071c34154e9b6605d48e35d62c2543d24c024ebd788828876baac2abf3b03c8",
+  "policyBundleSha256": "18dcaea2d16d67cd6226afd89df47db65f6f2437b6c4f5cd0491290b2b16497d",
   "schema": "SRPP_REPORT_SAME_INPUT_GOLDEN_V1"
 }

@@ -26,6 +26,15 @@ class FubonSrppSourceSchedulerTest {
         at(DATE.atTime(8,59).atZone(ZoneId.of("Asia/Taipei")).toInstant()).observe();at(DATE.atTime(14,0).atZone(ZoneId.of("Asia/Taipei")).toInstant()).observe();verifyNoInteractions(calendar,config,owners,brokers,adapter,writer);
         when(calendar.isTwTradingDayCachedOnly(DATE)).thenReturn(Optional.of(false));at(AT).observe();when(calendar.isTwTradingDayCachedOnly(DATE)).thenReturn(Optional.empty());at(AT).observe();verifyNoInteractions(config,owners,brokers,adapter,writer);
     }
+    @Test void d239NeverQueriesBrokerOrders(){
+        // D-239: no calendar, owner, config, broker or SDK work at all while order queries are not authorized.
+        new FubonSrppSourceScheduler(calendar,config,owners,brokers,adapter,writer,Clock.fixed(AT,ZoneOffset.UTC),()->false).observe();
+        verifyNoInteractions(calendar,config,owners,brokers,adapter,writer);
+    }
+    @Test void embeddedBundleDisablesOrderQueries(){
+        var authority=new com.steven.assets.service.srpp.decision.DecisionPolicyAuthority();
+        assertThat(com.steven.assets.service.srpp.decision.SrppD239.enabledRaw(authority.modelBytes())).isTrue();
+    }
     @Test void ownerAndFeatureGatesNeverQuerySdkOrAppend(){
         when(owners.preflight()).thenReturn(new FubonSyncOwnerPort.Decision(null,FubonSyncOwnerPort.Denial.NO_OWNER));at(AT).observe();verifyNoInteractions(config,brokers,adapter,writer);
         when(owners.preflight()).thenReturn(new FubonSyncOwnerPort.Decision(7L,null));when(config.snapshot()).thenReturn(new FubonConfigState.Snapshot(FubonConfigState.State.DISABLED,null,"DISABLED"));at(AT).observe();verifyNoInteractions(adapter,writer);

@@ -14484,7 +14484,7 @@ SrppZeroTargetExitValidator.current新增(policy,hashes)多載：D-236時raw mod
 
 ### Task 655：D-239 全腿不查未成交委託
 
-單一判定點 `SrppD239.enabled(model)`（D-238 啟用 ∧ `pending_orders_never_required_all_legs_d239`），理由碼 `D239_PENDING_ORDERS_NOT_QUERIED`。計算器各自在原委託讀取點短路：`funding()` 不讀 pending、refs 去 topup-state；`sharedFunds()` 以 `SelfManagedCapacity.d239` 決定未豁免腿 refs；MediumDip／NamedRadarSell／ZeroTarget／PortfolioFloor 的 `orders()` 回空並以 policy 收據取代 PENDING gate，linked 預留視同一般預留；`DailyDecisionCalculator.calculate(p,in,d238,d239)` 報告路徑全檔 PENDING policy 收據；`SrppReportFubonOverlay` 不呼叫 `pendingFor`；`SrppNamedCashBuyBudget` 依 `budget_includes_pending_orders=false` 不讀 pending；`UsTacticalCalculator` 把 `US_TACTICAL_PENDING` 由必驗凍結來源改為 policy gate（sourceRefs 仍列八源）；短線帳本（無旗標，與 SRPP Python 同步）忽略 pending_orders。後端 envelope、BFF report 與 D-236 驗證器同一旗標鏡像檢查。詳見 `spec/tasks/t655_srpp_d239_no_pending_orders.md`。
+單一判定點 `SrppD239.enabled(model)`（D-238 啟用 ∧ `pending_orders_never_required_all_legs_d239`），理由碼 `D239_PENDING_ORDERS_NOT_QUERIED`。計算器各自在原委託讀取點短路：`funding()` 不讀 pending、refs 去 topup-state；`sharedFunds()` 以 `SelfManagedCapacity.d239` 決定未豁免腿 refs；MediumDip／NamedRadarSell／ZeroTarget／PortfolioFloor 的 `orders()` 回空並以 policy 收據取代 PENDING gate，linked 預留視同一般預留；`DailyDecisionCalculator.calculate(p,in,d238,d239)` 報告路徑全檔 PENDING policy 收據；`SrppReportFubonOverlay` 不呼叫 `pendingFor`；`SrppNamedCashBuyBudget` 以 `includePending = !d239 && budget_includes_pending_orders` 決定是否讀 pending（D-239 優先）；`UsTacticalCalculator` 把 `US_TACTICAL_PENDING` 由必驗凍結來源改為 policy gate（sourceRefs 仍列八源）；短線帳本（無旗標，與 SRPP Python 同步）忽略 pending_orders。後端 envelope、BFF report 與 D-236 驗證器同一旗標鏡像檢查。詳見 `spec/tasks/t655_srpp_d239_no_pending_orders.md`。
 
 ### Task 646 D-236 交易腿摘要唯一性
 

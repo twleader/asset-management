@@ -7478,7 +7478,7 @@ User Story：作為日報使用者，我需要已核准 D-238 政策在正式計
 
 User Story：作為日報使用者，我沒有授權系統查詢券商委託單；任何買賣腿都不得因委託單來源缺失而永久阻擋，未成交委託與未扣款定期定額由我自行扣除。
 
-驗收：只在 `self_managed_funding_d238` 符合 D-238 啟用條件且 `pending_orders_never_required_all_legs_d239 == true` 時啟用；舊 bundle 逐位元不變。啟用時：FUNDING_CAPACITY 只扣正式 report-reservations、refs 不含 topup-state；除 DIVIDEND_TOPUP 沿用 D-238 收據外，所有 PENDING 收據恰為 `PASS/D239_PENDING_ORDERS_NOT_QUERIED`、refs 恰 `{policy}`；D-215／D-226 去重只看正式預留；D-223 預算不計掛單、linked 預留視同一般預留；2881 與 D-236 賣腿 `pendingSellShares=0`；短線帳本忽略 pending_orders；美股 `US_TACTICAL_PENDING` 改為 policy 檢查；後端與 BFF 驗證器拒絕旗標下的舊 refs。不得把 topup-state 偽造成 VERIFIED。
+驗收：只在 `self_managed_funding_d238` 符合 D-238 啟用條件且 `pending_orders_never_required_all_legs_d239 == true` 時啟用；除短線帳本（與 SRPP Python 同步、無旗標）外，舊 bundle 逐位元不變。D-239 啟用時優先於 D-223 的 `budget_includes_pending_orders`。啟用時：FUNDING_CAPACITY 只扣正式 report-reservations、refs 不含 topup-state；除 DIVIDEND_TOPUP 沿用 D-238 收據外，所有 PENDING 收據恰為 `PASS/D239_PENDING_ORDERS_NOT_QUERIED`、refs 恰 `{policy}`；D-215／D-226 去重只看正式預留；D-223 預算不計掛單、linked 預留視同一般預留；2881 與 D-236 賣腿 `pendingSellShares=0`；短線帳本忽略 pending_orders；美股 `US_TACTICAL_PENDING` 改為 policy 檢查；後端與 BFF 驗證器拒絕旗標下的舊 refs。不得把 topup-state 偽造成 VERIFIED。
 
 ### Task 646 美股 D-236 計算包缺源摘要
 

@@ -66,6 +66,13 @@ public final class SrppReportEnvelopeValidator {
         }
     }
     /** D-238 exemptions are scoped to the published module, symbol and strategy. */
+    /** D-239: reasons that can only come from reading unfilled broker orders (decision prefix like D215_/D236_ stripped). */
+    static final java.util.Set<String> D239_ORDER_REASON_BASES=java.util.Set.of("PENDING_BUY_ALREADY_PRESENT","OFFICIAL_PENDING_UNAVAILABLE","PENDING_IDENTITY_UNVERIFIED","OFFICIAL_SHARED_PENDING_OR_RESERVATION_SOURCE_UNAVAILABLE","OFFICIAL_ALL_CURRENCY_PENDING_ORDERS_UNAVAILABLE","OFFICIAL_PENDING_ORDERS_UNAVAILABLE","EXACT_UNLINKED_PENDING_CAPACITY_UNVERIFIED","PENDING_ORDERS_UNAVAILABLE","PENDING_EXACT_LINK_UNAVAILABLE","BUDGET_LINKED_ORDER_UNAVAILABLE","LINKED_RESERVATION_ORDER_UNAVAILABLE","LINKED_RESERVATION_UNVERIFIED","LINKED_RESERVATION_OVERFLOW","LINKED_ORDER_UNAVAILABLE","LINKED_ORDER_SCOPE_MISMATCH","LINKED_RESERVATION_EXCEEDS_PENDING","DUPLICATE_PENDING_UNVERIFIED","PENDING_DUPLICATE","PENDING_ACCOUNT_UNAVAILABLE","EXACT_PENDING_BUY_EXISTS","PENDING_ORDERS_UNVERIFIED");
+    static boolean d239OrderReason(String reason){String base=reason.split(":")[0].replaceFirst("^D[0-9]{3}_","").replaceFirst("^US_","").replaceFirst("^SHORT_TERM_EXIT","SHORT_TERM_EXIT");return D239_ORDER_REASON_BASES.contains(base)||D239_ORDER_REASON_BASES.contains(reason.split(":")[0]);}
+    static void d239Contract(JsonNode leg){
+        for(JsonNode r:leg.path("receipts"))if("PENDING".equals(r.path("ruleId").asText())){java.util.Set<String> refs=new java.util.HashSet<>();r.path("inputRefs").forEach(v->refs.add(v.asText()));require(refs.equals(java.util.Set.of("policy"))&&"PASS".equals(r.path("status").asText())&&com.steven.assets.service.srpp.decision.SrppD239.REASON.equals(r.path("reason").asText()));}
+        for(JsonNode reason:leg.path("blockingReasons"))require(!d239OrderReason(reason.asText()));
+    }
     static void d238Legs(String module,JsonNode legs,JsonNode model,JsonNode vector){
         JsonNode cfg=model.path("execution_policy").path("self_managed_funding_d238");
         boolean enabled=cfg.path("enabled").isBoolean()&&cfg.path("enabled").booleanValue()
@@ -73,6 +80,8 @@ public final class SrppReportEnvelopeValidator {
         if(!enabled)return;
         boolean d239=com.steven.assets.service.srpp.decision.SrppD239.enabled(model);
         for(JsonNode leg:legs){
+            // D-239 applies to zero legs too: no order-based PENDING receipt or block reason may be adopted.
+            if(d239&&!"DIVIDEND_TOPUP".equals(module))d239Contract(leg);
             if(!"ACTIONABLE_FOR_REPORT".equals(leg.path("status").asText()))continue;
             String symbol=leg.path("symbol").asText(),strategy=leg.path("strategy").asText();
             boolean topup="DIVIDEND_TOPUP".equals(module)&&"DIVIDEND_TOPUP".equals(strategy)&&Set.of("0056","00713","00878","00919").contains(symbol);

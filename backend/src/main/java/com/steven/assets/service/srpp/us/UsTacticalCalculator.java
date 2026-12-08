@@ -103,7 +103,7 @@ public final class UsTacticalCalculator {
         if (mechanicsComplete && candidateBound && formal.size() == SOURCES.size() - (d239 ? 1 : 0) && missing.isEmpty()) {
             try {
                 fullChecks(item, out, formal, day, asOf, total, model, namedDeepDrawdown); fullChecked = true;
-                ObjectNode actualGate = gate("D186_ACTUAL_SIZE", new ArrayList<>(SOURCES));
+                List<String> actualSources = new ArrayList<>(SOURCES); if (d239) actualSources.remove(PENDING_SOURCE); ObjectNode actualGate = gate("D186_ACTUAL_SIZE", actualSources);
                 ((ArrayNode)actualGate.path("sourceRefs")).add("assets").add("market");
                 for (JsonNode reason : reasons) if (FULL_BLOCKS.contains(reason.asText())) unique((ArrayNode)actualGate.path("reasons"), reason.asText());
                 finishGate(actualGate); gateEvidence.add(actualGate); mergeBlocks(actualGate, blocking);

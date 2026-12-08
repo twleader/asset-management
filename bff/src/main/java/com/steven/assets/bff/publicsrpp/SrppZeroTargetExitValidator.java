@@ -86,6 +86,8 @@ final class SrppZeroTargetExitValidator {
    }
   }
   require(gates.keySet().equals(GATES));
+  // D-239 applies to zero legs too: an order-based block reason is a contract error.
+  if(d239(c))for(JsonNode reason:leg.path("blockingReasons"))require(!SrppReportResponseValidator.d239OrderReason(reason.asText()));
   boolean active="ACTIONABLE_FOR_REPORT".equals(leg.path("status").asText());
   if(!active){require((leg.path("units").isNull()||number(leg.path("units")).signum()==0)&&leg.path("amount").isNull()&&leg.path("limitPrice").isNull());if("BLOCKED".equals(leg.path("status").asText()))require(!leg.path("blockingReasons").isEmpty());if(!leg.path("planId").isNull())text(leg,"planId");return;}
   text(leg,"planId");require(leg.path("blockingReasons").isEmpty());

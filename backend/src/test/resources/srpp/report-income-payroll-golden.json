@@ -1,7 +1,7 @@
 {
   "source": "Original SRPP frozen same-input pure functions, no network IO",
   "originalCalculatorHashes": {
-    "current_cash_income.py": "84bde1a1876e597a49e66a9dfb894b473e99aac2cd37259b87c596d74b21d5fb",
+    "current_cash_income.py": "54f255b5ccbb01beefc1fdd28c5563397a7544e374deb2629a62e6558c29ce3b",
     "pre_retirement_cashflow.py": "b0de2efe12db72587e48c430d0e463987615ce361da435a82528a66547e6df13",
     "budget_accounting.py": "070e40f2168025398b227c84cfd94baab5cd36d09a1a24fabb25a0bf86dd2268"
   },

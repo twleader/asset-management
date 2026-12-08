@@ -1604,12 +1604,12 @@
         "max_lots_per_day": 3,
         "weekly_total_lot_cap": 5,
         "weekly_scope": "All four high-dividend funds combined, separate from the D-130 bond cap; unused capacity expires at week end.",
-        "capacity": "Post-buy market value plus this week's scheduled but unfilled DCA for that fund must not exceed its individual target; the four-fund total must stay at or below the 17% hard cap.",
+        "capacity": "Post-buy market value plus confirmed fills and formal report reservations for that fund must not exceed its individual target (D-239: scheduled but not yet debited DCA and unfilled broker orders are never deducted; the report reminds Steven to deduct them himself); the four-fund total must stay at or below the 17% hard cap.",
         "stop_rule": "No top-up once a fund reaches its individual target; later price drift below target does not restart it without a new Accepted decision. Scheduled DCA keeps its own D-143 stop rule.",
         "defensive_mode_blocks": true,
         "bear_window": "When REBALANCE_BEAR_WINDOW is active, the D-143 bear sequence replaces this top-up.",
         "rotation_relation": "Separate from D-132 rotation; rotation buy legs still need two low/oversold triggers.",
-        "stabilization_rule": "For autonomous core top-ups in 0056, 00713 and 00878 also require high_dividend_stabilization_d218. Two completed TW sessions without a lower daily low after the observation anchor; no MA5 requirement. One FIRST stage at 10%, RETEST adds at most 20% (30% cumulative), FOLLOW to 100% only after monthly ABOVE and K>D. Complete approved-wave, fills and pending evidence required; no weekly reset or local override of API BLOCKED. 00919 and existing scheduled DCA retain their own rules."
+        "stabilization_rule": "For autonomous core top-ups in 0056, 00713 and 00878 also require high_dividend_stabilization_d218. Two completed TW sessions without a lower daily low after the observation anchor; no MA5 requirement. One FIRST stage at 10%, RETEST adds at most 20% (30% cumulative), FOLLOW to 100% only after monthly ABOVE and K>D. Complete approved-wave and fills evidence required (D-239: unfilled broker orders are never required); no weekly reset or local override of API BLOCKED. 00919 and existing scheduled DCA retain their own rules."
       },
       "settlement_bank_policy": "Verify the actual settlement bank and TWD demand-deposit capacity through /api/assets/latest; do not infer Cathay United Bank solely from the broker name.",
       "rotation_policy": "D-143 retains all four funds. 00919 is not an exit-to-zero seller. A retained high-dividend seller must have genuine excess under an individual upper band or the shared 17% cap, be high/overbought and radar-compatible, and may only reduce toward its positive target. Each buyer must be below its accepted target, satisfy at least two low/oversold triggers and all evidence/funding/settlement gates. Purchases, including existing DCA, cannot exceed the individual target or shared four-fund 17% cap after fees. No fixed symbol pair and no forced transaction solely to reach an exact percentage.",
@@ -2114,7 +2114,7 @@
         "slippage_each_side": 0.001,
         "basis": "Hypothetical one-lot round trip; fee/minimum/slippage are planning assumptions, not verified broker terms. Historical cash events are adjusted; future distributions are not profit forecasts."
       },
-      "rule": "D-173 adopts the separate 1% sleeve. Run scripts/short_term_opportunities.py on saved current-round quote/radar detail, assets, transactions and a confirmed attribution overlay. Existing holdings remain core; only reconciled SHORT_TERM_D173 fills are excluded from core-only target and scheduled-stop calculations. The core individual target is not a short-term purchase gate; the D-216 combined max(5%,core target+0.5%) symbol cap and all portfolio/group/funding/protected-cash/deduplication/depth gates remain. No new 009826 purchase before 2026-11-02. Use the D-171 rebound conditions: 60-completed-session cash-adjusted closing pressure, 10-session support, net reward/risk >= 1.5, monthly/5-day MA recovery and K>D, compatible radar and no buy-side overheating. The calculator returns size ceilings before independent daily gates, not orders. Occupancy includes confirmed positions and pending buys, not unsent recommendations. Missing ledger or reconciliation evidence blocks new sleeve recommendations only, never the report. Portfolio return and retirement-risk impact is unmeasured.",
+      "rule": "D-173 adopts the separate 1% sleeve. Run scripts/short_term_opportunities.py on saved current-round quote/radar detail, assets, transactions and a confirmed attribution overlay. Existing holdings remain core; only reconciled SHORT_TERM_D173 fills are excluded from core-only target and scheduled-stop calculations. The core individual target is not a short-term purchase gate; the D-216 combined max(5%,core target+0.5%) symbol cap and all portfolio/group/funding/protected-cash/deduplication/depth gates remain. No new 009826 purchase before 2026-11-02. Use the D-171 rebound conditions: 60-completed-session cash-adjusted closing pressure, 10-session support, net reward/risk >= 1.5, monthly/5-day MA recovery and K>D, compatible radar and no buy-side overheating. The calculator returns size ceilings before independent daily gates, not orders. Occupancy includes confirmed positions only, not unsent recommendations or unfilled broker orders (D-239). Missing ledger or reconciliation evidence blocks new sleeve recommendations only, never the report. Portfolio return and retirement-risk impact is unmeasured.",
       "non_distributing_symbols": [
         "009826"
       ],
@@ -2158,7 +2158,7 @@
         "slippage_each_side": 0.001,
         "basis": "Hypothetical one-lot round trip; fee/minimum/slippage are planning assumptions, not verified broker terms. Historical cash events are adjusted; future distributions are not profit forecasts."
       },
-      "rule": "D-185 adopts a bond-specific tactical sleeve, independent of the equity short_term_opportunity_d171 sleeve's parameters and capacity (separate ledger, separate limits below; the two sleeves never share capital or occupancy). Steven's reasoning: 00679B and 00751B are 0%-target legacy long-duration bonds (permanent liquidation goal unchanged) and 00697B is now only a 2%-target core medium-duration bond (cut from 8% under D-185), but all three can still swing enough on rate moves to be worth a tactical buy-the-dip, sell-the-bounce trade even while their strategic target stays low or zero. Steven's own reference case: 00679B falling to around NT$24.5 and rebounding above NT$26 within a few months is roughly a 6% move, so 5% is set as the floor (originally below the D-185 8% equity rebound threshold; D-210 subsequently lowers only the equity entry-confirmation rebound to 3%, while this bond threshold remains 5%). Actual support/pressure levels are computed dynamically from real price history exactly like D-171 (60-session pressure, 10-session support), never hardcoded to the NT$24.5/26 example. Run scripts/short_term_opportunities.py --policy-key bond_short_term_opportunity_d185 on saved current-round quote/radar detail, assets, transactions and a confirmed attribution overlay, reusing the same reconcile()/position_math() engine as D-173's equity sleeve. Each symbol's core individual target (0% for 00679B/00751B, 2% for 00697B) is not itself a sleeve purchase gate; the combined_symbol_cap below and all portfolio/group/funding/protected-cash/deduplication/depth gates remain. A sleeve exit of 00679B or 00751B is never recharacterized as reinstating a permanent core holding; the 0% strategic target is unchanged. The calculator returns size ceilings before independent daily gates, not orders. Occupancy includes confirmed positions and pending buys, not unsent recommendations. Missing ledger or reconciliation evidence blocks new sleeve recommendations only, never the report. Portfolio return and retirement-risk impact is unmeasured.",
+      "rule": "D-185 adopts a bond-specific tactical sleeve, independent of the equity short_term_opportunity_d171 sleeve's parameters and capacity (separate ledger, separate limits below; the two sleeves never share capital or occupancy). Steven's reasoning: 00679B and 00751B are 0%-target legacy long-duration bonds (permanent liquidation goal unchanged) and 00697B is now only a 2%-target core medium-duration bond (cut from 8% under D-185), but all three can still swing enough on rate moves to be worth a tactical buy-the-dip, sell-the-bounce trade even while their strategic target stays low or zero. Steven's own reference case: 00679B falling to around NT$24.5 and rebounding above NT$26 within a few months is roughly a 6% move, so 5% is set as the floor (originally below the D-185 8% equity rebound threshold; D-210 subsequently lowers only the equity entry-confirmation rebound to 3%, while this bond threshold remains 5%). Actual support/pressure levels are computed dynamically from real price history exactly like D-171 (60-session pressure, 10-session support), never hardcoded to the NT$24.5/26 example. Run scripts/short_term_opportunities.py --policy-key bond_short_term_opportunity_d185 on saved current-round quote/radar detail, assets, transactions and a confirmed attribution overlay, reusing the same reconcile()/position_math() engine as D-173's equity sleeve. Each symbol's core individual target (0% for 00679B/00751B, 2% for 00697B) is not itself a sleeve purchase gate; the combined_symbol_cap below and all portfolio/group/funding/protected-cash/deduplication/depth gates remain. A sleeve exit of 00679B or 00751B is never recharacterized as reinstating a permanent core holding; the 0% strategic target is unchanged. The calculator returns size ceilings before independent daily gates, not orders. Occupancy includes confirmed positions only, not unsent recommendations or unfilled broker orders (D-239). Missing ledger or reconciliation evidence blocks new sleeve recommendations only, never the report. Portfolio return and retirement-risk impact is unmeasured.",
       "non_distributing_symbols": [],
       "limits": {
         "sleeve": 0.01,
@@ -2533,7 +2533,7 @@
       "funding_source": "VERIFIED_SETTLED_UNRESTRICTED_CASH",
       "count_unfilled_sale_proceeds": false,
       "preserve_protected_cash_and_capacity": true,
-      "rule": "Evaluate eligible below-target low-price buys independently of seller readiness using verified settled unrestricted cash after protected balances, pending buys, earmarks and costs. Do not require a paired seller or borrow against future unfilled sales. Retain all existing buy-price, radar, regime, quota, target, group and portfolio limits. If cash or capacity is insufficient, wait rather than sell ordinary equities at lows. Sell ordinary equity core positions only in the qualified D-211 high-zone reversal; targets, deadlines and rotation do not override it. Report cash-funded buys and deferred sells separately; link future confirmed sales only for audit, never duplicate cash."
+      "rule": "Evaluate eligible below-target low-price buys independently of seller readiness using verified settled unrestricted cash after protected balances, earmarks and costs (D-239: unfilled broker orders are not deducted). Do not require a paired seller or borrow against future unfilled sales. Retain all existing buy-price, radar, regime, quota, target, group and portfolio limits. If cash or capacity is insufficient, wait rather than sell ordinary equities at lows. Sell ordinary equity core positions only in the qualified D-211 high-zone reversal; targets, deadlines and rotation do not override it. Report cash-funded buys and deferred sells separately; link future confirmed sales only for audit, never duplicate cash."
     },
     "bull_correction_dip_d212": {
       "decision": "D-212",
@@ -2613,7 +2613,7 @@
         "evidence": "Each check needs a named official or primary source, its publication date and the event date. A present signal stays active for 183 days from its event date. NOT_PRESENT requires all three checks verified with sources no older than 120 days; otherwise UNVERIFIED.",
         "unverified_action": "APPLY_D202_BEAR_RULES"
       },
-      "routing": "AI-cycle NOT_PRESENT: a market drawdown of at least 15% opens the correction window regardless of MA200 or RISK_OFF, and the D-141 bear ladder is not used. PRESENT or UNVERIFIED: the D-219 revision of the D-202 bear window opens at 15% drawdown only with below-MA200 and RISK_OFF, using D-141 rungs 15/20/25/30/35% and shares 8/12/20/25/35%. Each evaluation selects only one window. A status change closes the other window for new batches; filled positions are kept. Existing pending orders, earmarks and confirmed fills remain included in shared funding and deduplication evidence; missing evidence never creates another available budget.",
+      "routing": "AI-cycle NOT_PRESENT: a market drawdown of at least 15% opens the correction window regardless of MA200 or RISK_OFF, and the D-141 bear ladder is not used. PRESENT or UNVERIFIED: the D-219 revision of the D-202 bear window opens at 15% drawdown only with below-MA200 and RISK_OFF, using D-141 rungs 15/20/25/30/35% and shares 8/12/20/25/35%. Each evaluation selects only one window. A status change closes the other window for new batches; filled positions are kept. Existing formal report reservations, earmarks and confirmed fills remain included in shared funding and deduplication evidence (D-239: unfilled broker orders are not queried); missing evidence never creates another available budget.",
       "funding_rule": "Correction batches never use the TWD 2,250,000 living reserve: post-buy all-bank TWD deposits must stay at least the daily elapsed-time indexed 2026-08-real TWD 3,050,000 (800,000 emergency term deposits plus the full 2,250,000 living reserve), with the 800,000 term-deposit floor unchanged; sell at most two-thirds of eligible bond ETFs while retaining non-emergency bonds worth at least 5% of total assets. The window budget is locked once at opening and split 30/25/20/15/10.",
       "model_scope": "Model v3.22.0 base excludes tactical timing and cannot simulate the AI-cycle evidence; a research sensitivity (research/dip_buying) is not a formal result.",
       "tsmc_exposure_waiver": {
@@ -2902,7 +2902,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "ea7a6f5e2112bccc59521ffd829fcd350c9cc98bb936ed835a4d7b18154b7260"
+          "source_sha256": "86aeb62ade0e7dbffed0940d861b2d59505540a62254899c38944b9f58dc5ae6"
         },
         {
           "stock_code": "GOOGL",
@@ -2910,7 +2910,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "ea7a6f5e2112bccc59521ffd829fcd350c9cc98bb936ed835a4d7b18154b7260"
+          "source_sha256": "86aeb62ade0e7dbffed0940d861b2d59505540a62254899c38944b9f58dc5ae6"
         },
         {
           "stock_code": "MSFT",
@@ -2918,7 +2918,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "ea7a6f5e2112bccc59521ffd829fcd350c9cc98bb936ed835a4d7b18154b7260"
+          "source_sha256": "86aeb62ade0e7dbffed0940d861b2d59505540a62254899c38944b9f58dc5ae6"
         },
         {
           "stock_code": "AVGO",
@@ -2926,7 +2926,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "ea7a6f5e2112bccc59521ffd829fcd350c9cc98bb936ed835a4d7b18154b7260"
+          "source_sha256": "86aeb62ade0e7dbffed0940d861b2d59505540a62254899c38944b9f58dc5ae6"
         },
         {
           "stock_code": "NVDA",
@@ -2934,7 +2934,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "ea7a6f5e2112bccc59521ffd829fcd350c9cc98bb936ed835a4d7b18154b7260"
+          "source_sha256": "86aeb62ade0e7dbffed0940d861b2d59505540a62254899c38944b9f58dc5ae6"
         },
         {
           "stock_code": "AAPL",
@@ -2942,7 +2942,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "ea7a6f5e2112bccc59521ffd829fcd350c9cc98bb936ed835a4d7b18154b7260"
+          "source_sha256": "86aeb62ade0e7dbffed0940d861b2d59505540a62254899c38944b9f58dc5ae6"
         },
         {
           "stock_code": "AMZN",
@@ -2950,7 +2950,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "ea7a6f5e2112bccc59521ffd829fcd350c9cc98bb936ed835a4d7b18154b7260"
+          "source_sha256": "86aeb62ade0e7dbffed0940d861b2d59505540a62254899c38944b9f58dc5ae6"
         }
       ],
       "final_report_composition": {
@@ -3005,6 +3005,7 @@
       "topup_stop_rule": "CURRENT_WEIGHT_AT_OR_ABOVE_TARGET",
       "topup_regime_blocks_only_when_verified": ["DEFENSIVE", "REBALANCE_BEAR_WINDOW"],
       "pending_orders_self_managed": true,
+      "pending_orders_never_required_all_legs_d239": true,
       "scheduled_dca_self_managed": true,
       "self_managed_reminder": "如有未成交掛單或當月未扣款定期定額，請自行扣除",
       "subaccount_00865B_basis": "ASSET_SNAPSHOT_BROKER_HOLDINGS",
@@ -3127,7 +3128,7 @@
       "buy_symbol": "00881",
       "total_buy_budget_twd": "400000",
       "budget_includes_buy_fees": true,
-      "budget_includes_pending_orders": true,
+      "budget_includes_pending_orders": false,
       "budget_includes_immutable_reservations": true,
       "sell_symbol": "2881",
       "retained_symbols": [

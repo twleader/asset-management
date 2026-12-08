@@ -220,7 +220,7 @@ public final class SrppReportMediumDipCalculator {
         JsonNode policy=model.path("execution_policy").path(plan?"named_cash_rotation_d223":"named_deep_drawdown_accumulation_d215");if(!policy.path("enabled").asBoolean())return;
         String accountName=plan?"CORE_D226_BUY":"CORE_D215";
         boolean d239=com.steven.assets.service.srpp.decision.SrppD239.enabled(model);
-        ObjectNode budget=plan?SrppNamedCashBuyBudget.evaluate(policy,f.input().path("sources").path("topup-state").path("namedCashRotation"),f.input().path("sources").path("topup-state").path("pending"),f.input().path("sources").path("report-reservations"),f.facts().date()):F.objectNode();
+        ObjectNode budget=plan?SrppNamedCashBuyBudget.evaluate(policy,f.input().path("sources").path("topup-state").path("namedCashRotation"),f.input().path("sources").path("topup-state").path("pending"),f.input().path("sources").path("report-reservations"),f.facts().date(),d239):F.objectNode();
         Targets selected=targets(f,model);BigDecimal currentDebit=Z,currentFees=Z,currentEquity=Z;
         List<JsonNode> existing=new ArrayList<>();priorModules.forEach(existing::add);if(plan){ObjectNode same=F.objectNode();same.putObject("data").set("legs",module.legs.deepCopy());existing.add(same);}
         for(JsonNode prior:existing)for(JsonNode l:prior.path("data").path("legs"))if("ACTIONABLE_FOR_REPORT".equals(l.path("status").asText())&&"BUY".equals(l.path("action").asText())){

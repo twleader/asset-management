@@ -313,7 +313,7 @@ class SrppOrderPlanV2ServiceTest {
     @Test void legsZeroedOnlyByThePackageSharedFundsPassAreRedecided() throws Exception {
         var saved = publish(frame(true, true, null, s -> ((ObjectNode) s.path("report-reservations")).put("coverage", "PARTIAL")), model());
         JsonNode packaged = packageLeg(saved, "GLOBAL_EQUITY_PACE", 0);
-        assertThat(SrppOrderPlanV2.stringsOf(packaged.path("blockingReasons"))).containsExactly("OFFICIAL_SHARED_PENDING_OR_RESERVATION_SOURCE_UNAVAILABLE");assertThat(packaged.path("lots").asInt()).isZero();
+        assertThat(SrppOrderPlanV2.stringsOf(packaged.path("blockingReasons"))).containsExactly(SrppReportModuleCalculator.D239_SHARED_SOURCE_UNAVAILABLE);  // D-239 embedded bundleassertThat(packaged.path("lots").asInt()).isZero();
         JsonNode plan = run(saved, normal(saved, adoptAll(saved, Set.of())));
         JsonNode leg = leg(plan, "GLOBAL_EQUITY_PACE.0");
         assertThat(leg.path("redecided").asBoolean()).isTrue();assertThat(leg.path("baseLots").asInt()).isEqualTo(3);assertThat(leg.path("finalLots").asInt()).isEqualTo(3);
