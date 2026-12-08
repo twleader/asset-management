@@ -2036,14 +2036,14 @@
       },
       "expected": {
         "TWD": {
-          "headroom": "6267344.2564550659650000",
+          "headroom": "4760291.6014115814150000",
           "knownPayables": "-141314.0",
           "reason": "ALL_BANK_SETTLED_DEPOSITS_D152",
           "settled": "7965946.0",
           "status": "PASS",
           "term": "7748458.0",
           "termFloor": "803761.4160231917600000",
-          "totalFloor": "1557287.7435449340350000"
+          "totalFloor": "3064340.3985884185850000"
         },
         "USD": {
           "headroom": "7419.23",
@@ -2058,7 +2058,7 @@
       },
       "floors": {
         "termBase": "800000",
-        "totalBase": "1550000"
+        "totalBase": "3050000"
       },
       "generatedAt": "2026-11-16T01:05:00.123456789Z",
       "inflationFactor": "1.0047017700289897",
@@ -2079,24 +2079,24 @@
           "referenceStatus": "PASS"
         },
         {
-          "cashRequired": "6267344.2564550659650000",
+          "cashRequired": "4760291.6014115814150000",
           "currency": "TWD",
-          "post_term": "1557287.7435449340350000",
-          "post_total": "1557287.7435449340350000",
+          "post_term": "3064340.3985884185850000",
+          "post_total": "3064340.3985884185850000",
           "referenceStatus": "PASS"
         },
         {
-          "cashRequired": "6267344.2565550659650000",
+          "cashRequired": "4760291.6015115814150000",
           "currency": "TWD",
-          "post_term": "1557287.7434449340350000",
-          "post_total": "1557287.7434449340350000",
+          "post_term": "3064340.3984884185850000",
+          "post_total": "3064340.3984884185850000",
           "referenceStatus": "BLOCKED"
         },
         {
-          "cashRequired": "6267344.2563550659650000",
+          "cashRequired": "4760291.6013115814150000",
           "currency": "TWD",
-          "post_term": "1557287.7436449340350000",
-          "post_total": "1557287.7436449340350000",
+          "post_term": "3064340.3986884185850000",
+          "post_total": "3064340.3986884185850000",
           "referenceStatus": "PASS"
         },
         {
@@ -4031,14 +4031,14 @@
       },
       "expected": {
         "TWD": {
-          "headroom": "0.0",
+          "headroom": "-1500000.0",
           "knownPayables": "0",
-          "reason": "ALL_BANK_SETTLED_DEPOSITS_D152",
+          "reason": "POOLED_TOTAL_BELOW_FLOOR",
           "settled": "1550000.0",
-          "status": "PASS",
+          "status": "BLOCK",
           "term": "900000.0",
           "termFloor": "800000.0",
-          "totalFloor": "1550000.0"
+          "totalFloor": "3050000.0"
         },
         "USD": {
           "headroom": "2335.04",
@@ -4053,7 +4053,7 @@
       },
       "floors": {
         "termBase": "800000",
-        "totalBase": "1550000"
+        "totalBase": "3050000"
       },
       "generatedAt": "2026-08-31T09:05:00+08:00",
       "inflationFactor": "1.0",
@@ -4064,20 +4064,13 @@
           "currency": "TWD",
           "post_term": "900000.0",
           "post_total": "1550000.0",
-          "referenceStatus": "PASS"
+          "referenceStatus": "BLOCKED"
         },
         {
           "cashRequired": "1",
           "currency": "TWD",
           "post_term": "900000.0",
           "post_total": "1549999.0",
-          "referenceStatus": "BLOCKED"
-        },
-        {
-          "cashRequired": "0.0001",
-          "currency": "TWD",
-          "post_term": "900000.0",
-          "post_total": "1549999.9999",
           "referenceStatus": "BLOCKED"
         },
         {
@@ -6012,14 +6005,14 @@
       },
       "expected": {
         "TWD": {
-          "headroom": "1250000.0",
+          "headroom": "-250000.0",
           "knownPayables": "0",
-          "reason": "ALL_BANK_SETTLED_DEPOSITS_D152",
+          "reason": "POOLED_TOTAL_BELOW_FLOOR",
           "settled": "2800000.0",
-          "status": "PASS",
+          "status": "BLOCK",
           "term": "800000.0",
           "termFloor": "800000.0",
-          "totalFloor": "1550000.0"
+          "totalFloor": "3050000.0"
         },
         "USD": {
           "headroom": "2335.04",
@@ -6034,7 +6027,7 @@
       },
       "floors": {
         "termBase": "800000",
-        "totalBase": "1550000"
+        "totalBase": "3050000"
       },
       "generatedAt": "2026-08-31T12:00:00",
       "inflationFactor": "1.0",
@@ -6045,35 +6038,14 @@
           "currency": "TWD",
           "post_term": "800000.0",
           "post_total": "2800000.0",
-          "referenceStatus": "PASS"
+          "referenceStatus": "BLOCKED"
         },
         {
           "cashRequired": "1",
           "currency": "TWD",
           "post_term": "800000.0",
           "post_total": "2799999.0",
-          "referenceStatus": "PASS"
-        },
-        {
-          "cashRequired": "1250000.0",
-          "currency": "TWD",
-          "post_term": "800000.0",
-          "post_total": "1550000.0",
-          "referenceStatus": "PASS"
-        },
-        {
-          "cashRequired": "1250000.0001",
-          "currency": "TWD",
-          "post_term": "800000.0",
-          "post_total": "1549999.9999",
           "referenceStatus": "BLOCKED"
-        },
-        {
-          "cashRequired": "1249999.9999",
-          "currency": "TWD",
-          "post_term": "800000.0",
-          "post_total": "1550000.0001",
-          "referenceStatus": "PASS"
         },
         {
           "cashRequired": "3000000",
@@ -8014,7 +7986,7 @@
           "status": "BLOCK",
           "term": "799999.0",
           "termFloor": "800000.0",
-          "totalFloor": "1550000.0"
+          "totalFloor": "3050000.0"
         },
         "USD": {
           "headroom": "2335.04",
@@ -8029,7 +8001,7 @@
       },
       "floors": {
         "termBase": "800000",
-        "totalBase": "1550000"
+        "totalBase": "3050000"
       },
       "generatedAt": "2026-08-31T12:00:00+08:00",
       "inflationFactor": "1.0",
@@ -10007,14 +9979,14 @@
       },
       "expected": {
         "TWD": {
-          "headroom": "1148207.0",
+          "headroom": "-351793.0",
           "knownPayables": "-301793.0",
-          "reason": "ALL_BANK_SETTLED_DEPOSITS_D152",
+          "reason": "POOLED_TOTAL_BELOW_FLOOR",
           "settled": "3000000.0",
-          "status": "PASS",
+          "status": "BLOCK",
           "term": "1000000.0",
           "termFloor": "800000.0",
-          "totalFloor": "1550000.0"
+          "totalFloor": "3050000.0"
         },
         "USD": {
           "headroom": "2335.04",
@@ -10029,7 +10001,7 @@
       },
       "floors": {
         "termBase": "800000",
-        "totalBase": "1550000"
+        "totalBase": "3050000"
       },
       "generatedAt": "2026-08-31T01:05:00Z",
       "inflationFactor": "1.0",
@@ -10040,35 +10012,14 @@
           "currency": "TWD",
           "post_term": "1000000.0",
           "post_total": "2698207.0",
-          "referenceStatus": "PASS"
+          "referenceStatus": "BLOCKED"
         },
         {
           "cashRequired": "1",
           "currency": "TWD",
           "post_term": "1000000.0",
           "post_total": "2698206.0",
-          "referenceStatus": "PASS"
-        },
-        {
-          "cashRequired": "1148207.0",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1550000.0",
-          "referenceStatus": "PASS"
-        },
-        {
-          "cashRequired": "1148207.0001",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1549999.9999",
           "referenceStatus": "BLOCKED"
-        },
-        {
-          "cashRequired": "1148206.9999",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1550000.0001",
-          "referenceStatus": "PASS"
         },
         {
           "cashRequired": "3000000",
@@ -12015,14 +11966,14 @@
       },
       "expected": {
         "TWD": {
-          "headroom": "1450000.0",
+          "headroom": "-50000.0",
           "knownPayables": "0",
-          "reason": "ALL_BANK_SETTLED_DEPOSITS_D152",
+          "reason": "POOLED_TOTAL_BELOW_FLOOR",
           "settled": "3000000.0",
-          "status": "PASS",
+          "status": "BLOCK",
           "term": "1000000.0",
           "termFloor": "800000.0",
-          "totalFloor": "1550000.0"
+          "totalFloor": "3050000.0"
         },
         "USD": {
           "headroom": "2335.04",
@@ -12037,7 +11988,7 @@
       },
       "floors": {
         "termBase": "800000",
-        "totalBase": "1550000"
+        "totalBase": "3050000"
       },
       "generatedAt": "2026-08-31T01:05:00Z",
       "inflationFactor": "1.0",
@@ -12048,35 +11999,14 @@
           "currency": "TWD",
           "post_term": "1000000.0",
           "post_total": "3000000.0",
-          "referenceStatus": "PASS"
+          "referenceStatus": "BLOCKED"
         },
         {
           "cashRequired": "1",
           "currency": "TWD",
           "post_term": "1000000.0",
           "post_total": "2999999.0",
-          "referenceStatus": "PASS"
-        },
-        {
-          "cashRequired": "1450000.0",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1550000.0",
-          "referenceStatus": "PASS"
-        },
-        {
-          "cashRequired": "1450000.0001",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1549999.9999",
           "referenceStatus": "BLOCKED"
-        },
-        {
-          "cashRequired": "1449999.9999",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1550000.0001",
-          "referenceStatus": "PASS"
         },
         {
           "cashRequired": "3000000",
@@ -14010,14 +13940,14 @@
       },
       "expected": {
         "TWD": {
-          "headroom": "-150000.0",
+          "headroom": "-1650000.0",
           "knownPayables": "0",
           "reason": "POOLED_TOTAL_BELOW_FLOOR",
           "settled": "1400000.0",
           "status": "BLOCK",
           "term": "900000.0",
           "termFloor": "800000.0",
-          "totalFloor": "1550000.0"
+          "totalFloor": "3050000.0"
         },
         "USD": {
           "headroom": "2335.04",
@@ -14032,7 +13962,7 @@
       },
       "floors": {
         "termBase": "800000",
-        "totalBase": "1550000"
+        "totalBase": "3050000"
       },
       "generatedAt": "2026-08-31T01:05:00Z",
       "inflationFactor": "1.0",
@@ -15997,14 +15927,14 @@
       },
       "expected": {
         "TWD": {
-          "headroom": "450000.0",
+          "headroom": "-1050000.0",
           "knownPayables": "0",
-          "reason": "ALL_BANK_SETTLED_DEPOSITS_D152",
+          "reason": "POOLED_TOTAL_BELOW_FLOOR",
           "settled": "2000000.0",
-          "status": "PASS",
+          "status": "BLOCK",
           "term": "1000000.0",
           "termFloor": "800000.0",
-          "totalFloor": "1550000.0"
+          "totalFloor": "3050000.0"
         },
         "USD": {
           "headroom": "2990.5",
@@ -16019,7 +15949,7 @@
       },
       "floors": {
         "termBase": "800000",
-        "totalBase": "1550000"
+        "totalBase": "3050000"
       },
       "generatedAt": "2026-08-31T01:05:00Z",
       "inflationFactor": "1.0",
@@ -16030,35 +15960,14 @@
           "currency": "TWD",
           "post_term": "1000000.0",
           "post_total": "2000000.0",
-          "referenceStatus": "PASS"
+          "referenceStatus": "BLOCKED"
         },
         {
           "cashRequired": "1",
           "currency": "TWD",
           "post_term": "1000000.0",
           "post_total": "1999999.0",
-          "referenceStatus": "PASS"
-        },
-        {
-          "cashRequired": "450000.0",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1550000.0",
-          "referenceStatus": "PASS"
-        },
-        {
-          "cashRequired": "450000.0001",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1549999.9999",
           "referenceStatus": "BLOCKED"
-        },
-        {
-          "cashRequired": "449999.9999",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1550000.0001",
-          "referenceStatus": "PASS"
         },
         {
           "cashRequired": "3000000",
@@ -17966,14 +17875,14 @@
       },
       "expected": {
         "TWD": {
-          "headroom": "450000.0",
+          "headroom": "-1050000.0",
           "knownPayables": "0",
-          "reason": "ALL_BANK_SETTLED_DEPOSITS_D152",
+          "reason": "POOLED_TOTAL_BELOW_FLOOR",
           "settled": "2000000.0",
-          "status": "PASS",
+          "status": "BLOCK",
           "term": "1000000.0",
           "termFloor": "800000.0",
-          "totalFloor": "1550000.0"
+          "totalFloor": "3050000.0"
         },
         "USD": {
           "headroom": "0",
@@ -17988,7 +17897,7 @@
       },
       "floors": {
         "termBase": "800000",
-        "totalBase": "1550000"
+        "totalBase": "3050000"
       },
       "generatedAt": "2026-08-31T01:05:00Z",
       "inflationFactor": "1.0",
@@ -17999,35 +17908,14 @@
           "currency": "TWD",
           "post_term": "1000000.0",
           "post_total": "2000000.0",
-          "referenceStatus": "PASS"
+          "referenceStatus": "BLOCKED"
         },
         {
           "cashRequired": "1",
           "currency": "TWD",
           "post_term": "1000000.0",
           "post_total": "1999999.0",
-          "referenceStatus": "PASS"
-        },
-        {
-          "cashRequired": "450000.0",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1550000.0",
-          "referenceStatus": "PASS"
-        },
-        {
-          "cashRequired": "450000.0001",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1549999.9999",
           "referenceStatus": "BLOCKED"
-        },
-        {
-          "cashRequired": "449999.9999",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1550000.0001",
-          "referenceStatus": "PASS"
         },
         {
           "cashRequired": "3000000",
@@ -19928,7 +19816,7 @@
           "status": "BLOCK",
           "term": "0",
           "termFloor": "800000.0",
-          "totalFloor": "1550000.0"
+          "totalFloor": "3050000.0"
         },
         "USD": {
           "headroom": "2335.04",
@@ -19943,7 +19831,7 @@
       },
       "floors": {
         "termBase": "800000",
-        "totalBase": "1550000"
+        "totalBase": "3050000"
       },
       "generatedAt": "2026-08-31T01:05:00Z",
       "inflationFactor": "1.0",
@@ -21908,14 +21796,14 @@
       },
       "expected": {
         "TWD": {
-          "headroom": "669022.2564550659650000",
+          "headroom": "-838030.3985884185850000",
           "knownPayables": "-8257.0",
-          "reason": "ALL_BANK_SETTLED_DEPOSITS_D152",
+          "reason": "POOLED_TOTAL_BELOW_FLOOR",
           "settled": "2234567.0",
-          "status": "PASS",
+          "status": "BLOCK",
           "term": "1000000.0",
           "termFloor": "803761.4160231917600000",
-          "totalFloor": "1557287.7435449340350000"
+          "totalFloor": "3064340.3985884185850000"
         },
         "USD": {
           "headroom": "2335.04",
@@ -21930,7 +21818,7 @@
       },
       "floors": {
         "termBase": "800000",
-        "totalBase": "1550000"
+        "totalBase": "3050000"
       },
       "generatedAt": "2026-11-16T09:05:00+08:00[Asia/Taipei]",
       "inflationFactor": "1.0047017700289897",
@@ -21941,35 +21829,14 @@
           "currency": "TWD",
           "post_term": "1000000.0",
           "post_total": "2226310.0",
-          "referenceStatus": "PASS"
+          "referenceStatus": "BLOCKED"
         },
         {
           "cashRequired": "1",
           "currency": "TWD",
           "post_term": "1000000.0",
           "post_total": "2226309.0",
-          "referenceStatus": "PASS"
-        },
-        {
-          "cashRequired": "669022.2564550659650000",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1557287.7435449340350000",
-          "referenceStatus": "PASS"
-        },
-        {
-          "cashRequired": "669022.2565550659650000",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1557287.7434449340350000",
           "referenceStatus": "BLOCKED"
-        },
-        {
-          "cashRequired": "669022.2563550659650000",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1557287.7436449340350000",
-          "referenceStatus": "PASS"
         },
         {
           "cashRequired": "3000000",
@@ -25931,7 +25798,7 @@
           "status": "BLOCK",
           "term": "700000.0",
           "termFloor": "800000.0",
-          "totalFloor": "1550000.0"
+          "totalFloor": "3050000.0"
         },
         "USD": {
           "headroom": "2335.04",
@@ -25946,7 +25813,7 @@
       },
       "floors": {
         "termBase": "800000",
-        "totalBase": "1550000"
+        "totalBase": "3050000"
       },
       "generatedAt": "2026-08-31T01:05:00Z",
       "inflationFactor": "1.0",
@@ -27911,14 +27778,14 @@
       },
       "expected": {
         "TWD": {
-          "headroom": "550000.0",
+          "headroom": "-950000.0",
           "knownPayables": "0",
-          "reason": "ALL_BANK_SETTLED_DEPOSITS_D152",
+          "reason": "POOLED_TOTAL_BELOW_FLOOR",
           "settled": "2100000.0",
-          "status": "PASS",
+          "status": "BLOCK",
           "term": "1000000.0",
           "termFloor": "800000.0",
-          "totalFloor": "1550000.0"
+          "totalFloor": "3050000.0"
         },
         "USD": {
           "headroom": "2335.04",
@@ -27933,7 +27800,7 @@
       },
       "floors": {
         "termBase": "800000",
-        "totalBase": "1550000"
+        "totalBase": "3050000"
       },
       "generatedAt": "2026-08-31T01:05:00Z",
       "inflationFactor": "1.0",
@@ -27944,35 +27811,14 @@
           "currency": "TWD",
           "post_term": "1000000.0",
           "post_total": "2100000.0",
-          "referenceStatus": "PASS"
+          "referenceStatus": "BLOCKED"
         },
         {
           "cashRequired": "1",
           "currency": "TWD",
           "post_term": "1000000.0",
           "post_total": "2099999.0",
-          "referenceStatus": "PASS"
-        },
-        {
-          "cashRequired": "550000.0",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1550000.0",
-          "referenceStatus": "PASS"
-        },
-        {
-          "cashRequired": "550000.0001",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1549999.9999",
           "referenceStatus": "BLOCKED"
-        },
-        {
-          "cashRequired": "549999.9999",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1550000.0001",
-          "referenceStatus": "PASS"
         },
         {
           "cashRequired": "3000000",
@@ -29928,7 +29774,7 @@
       },
       "floors": {
         "termBase": "800000",
-        "totalBase": "1550000"
+        "totalBase": "3050000"
       },
       "generatedAt": "2026-11-15T15:59:59Z",
       "inflationFactor": "1.0047017700289897",
@@ -31859,14 +31705,14 @@
       },
       "expected": {
         "TWD": {
-          "headroom": "1442712.2564550659650000",
+          "headroom": "-64340.3985884185850000",
           "knownPayables": "0",
-          "reason": "ALL_BANK_SETTLED_DEPOSITS_D152",
+          "reason": "POOLED_TOTAL_BELOW_FLOOR",
           "settled": "3000000.0",
-          "status": "PASS",
+          "status": "BLOCK",
           "term": "1000000.0",
           "termFloor": "803761.4160231917600000",
-          "totalFloor": "1557287.7435449340350000"
+          "totalFloor": "3064340.3985884185850000"
         },
         "USD": {
           "headroom": "2335.04",
@@ -31881,7 +31727,7 @@
       },
       "floors": {
         "termBase": "800000",
-        "totalBase": "1550000"
+        "totalBase": "3050000"
       },
       "generatedAt": "2026-11-15T16:30:00Z",
       "inflationFactor": "1.0047017700289897",
@@ -31892,35 +31738,14 @@
           "currency": "TWD",
           "post_term": "1000000.0",
           "post_total": "3000000.0",
-          "referenceStatus": "PASS"
+          "referenceStatus": "BLOCKED"
         },
         {
           "cashRequired": "1",
           "currency": "TWD",
           "post_term": "1000000.0",
           "post_total": "2999999.0",
-          "referenceStatus": "PASS"
-        },
-        {
-          "cashRequired": "1442712.2564550659650000",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1557287.7435449340350000",
-          "referenceStatus": "PASS"
-        },
-        {
-          "cashRequired": "1442712.2565550659650000",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1557287.7434449340350000",
           "referenceStatus": "BLOCKED"
-        },
-        {
-          "cashRequired": "1442712.2563550659650000",
-          "currency": "TWD",
-          "post_term": "1000000.0",
-          "post_total": "1557287.7436449340350000",
-          "referenceStatus": "PASS"
         },
         {
           "cashRequired": "3000000",

@@ -155,12 +155,17 @@ class SrppReportReservationCachePostgresTest {
     static com.steven.assets.service.srpp.decision.DecisionInputCapturePort.Frozen blockedLater(Instant at)throws Exception{
         var original=qualified("09:05",at,false);var input=original.input();
         var facts=(com.fasterxml.jackson.databind.node.ObjectNode)SrppReportModuleCalculator.normalize(MAPPER.valueToTree(original.facts()));
-        var tradability=(com.fasterxml.jackson.databind.node.ObjectNode)facts.path("symbols").path("00865B").path("tradability");
-        tradability.put("status","BLOCK").put("reason","EXPLICIT_TRADABILITY_BLOCK_FIXTURE");
+        // D-239: unverified broker orders no longer block; block every bond symbol by a verified tradability ban instead.
+        var vector=original.sourceVector();
+        for(String code:java.util.List.of("00865B","00719B","00697B")){
+            var tradability=(com.fasterxml.jackson.databind.node.ObjectNode)facts.path("symbols").path(code).path("tradability");
+            if(tradability.isMissingNode())continue;
+            tradability.put("status","BLOCK").put("reason","EXPLICIT_TRADABILITY_BLOCK_FIXTURE");
+            input.withObject("sources").set("tradability:"+code,tradability.deepCopy());
+            var receipt=vector.withObject("tradability:"+code);
+            receipt.put("revision",SrppJcs.hash(tradability)).put("sha256",SrppJcs.hash(tradability));
+        }
         input.set("facts",facts);
-        input.withObject("sources").set("tradability:00865B",tradability.deepCopy());
-        var vector=original.sourceVector();var receipt=vector.withObject("tradability:00865B");
-        receipt.put("revision",SrppJcs.hash(tradability)).put("sha256",SrppJcs.hash(tradability));
         return new com.steven.assets.service.srpp.decision.DecisionInputCapturePort.Frozen(MAPPER.convertValue(facts,com.steven.assets.service.srpp.decision.DecisionFacts.Input.class),input,vector,original.assetSnapshotId(),original.assetGeneratedAt());
     }
 

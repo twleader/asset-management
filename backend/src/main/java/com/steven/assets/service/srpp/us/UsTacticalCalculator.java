@@ -15,6 +15,8 @@ public final class UsTacticalCalculator {
     private static final BigDecimal H = new BigDecimal("100"), ONE = BigDecimal.ONE, ZERO = BigDecimal.ZERO;
     private static final MathContext MC = MathContext.DECIMAL128;
     private static final List<String> NUMBERS = List.of("reference_price", "recommended_limit_price", "checked_limit_price", "net_profit_space_pct", "max_notional_twd", "units", "amount_usd", "fees_usd", "settlement_twd");
+    private static final String PENDING_SOURCE = "US_TACTICAL_PENDING";
+    private static final JsonNode NO_PENDING = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().set("orders", com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.arrayNode());
     private static final List<String> SOURCES = List.of("D186_CANDIDATE", "US_MARKET_REGIME", "US_TACTICAL_BULL_DIP", "US_TACTICAL_POSITIONS", "US_TACTICAL_PENDING", "CATHAY_TWD_US_TACTICAL", "US_TACTICAL_EXIT_PLAN", "US_QUOTE_CROSSCHECK");
     private static final Set<String> MECHANICAL_BLOCKS = Set.of("LIMIT_PRICE_OFF_TICK", "LIMIT_PRICE_BELOW_LIVE_QUOTE", "LIMIT_PRICE_ABOVE_LIVE_QUOTE", "PROFIT_SPACE_BELOW_15PCT", "BATCH_CAP_EXCEEDED", "COMPANY_CAP_EXCEEDED", "TACTICAL_TOTAL_CAP_EXCEEDED");
     private static final Set<String> FULL_BLOCKS = Set.of("US_RISK_OFF", "US_BULL_MARKET_GATE_FAILED", "US_BULL_DRAWDOWN_STABILIZATION_FAILED", "US_MAX_THREE_BATCHES", "US_ADD_THESIS_OR_AVERAGING_DOWN", "US_EXACT_PENDING_BUY_EXISTS", "US_QUOTE_PRICE_DISAGREEMENT", "US_TACTICAL_REVIEW_DUE", "US_PROTECTED_TERM_FLOOR", "US_FUNDING_OR_VOLUME_CAPACITY_EXHAUSTED", "ACTUAL_SIZE_PROFIT_SPACE_BELOW_15PCT");
@@ -66,7 +68,10 @@ public final class UsTacticalCalculator {
         }
         out.put("mechanicalCoverage", mechanicsComplete ? "COMPLETE" : quoteValid ? "PARTIAL" : "UNAVAILABLE");
         Map<String, JsonNode> formal = new HashMap<>();
+        // D-239: unfilled broker orders are never queried; US_TACTICAL_PENDING is a policy check, not a required frozen source.
+        boolean d239 = com.steven.assets.service.srpp.decision.SrppD239.enabled(model);
         for (String source : SOURCES) {
+            if (d239 && PENDING_SOURCE.equals(source)) continue;
             JsonNode row = item.path("formalSources").path(source);
             if (!validReceipt(row, source, day, asOf)) unique(missing, "FORMAL_SOURCE_UNAVAILABLE:" + source); else formal.put(source, row.path("body"));
         }
@@ -85,6 +90,7 @@ public final class UsTacticalCalculator {
         gateEvidence.add(mechanicalGate); mergeBlocks(mechanicalGate, blocking);
         for (String source : SOURCES) {
             if (source.equals("D186_CANDIDATE")) continue;
+            if (d239 && PENDING_SOURCE.equals(source)) { ObjectNode evidence = gate(source, List.of("policy")); finishGate(evidence); gateEvidence.add(evidence); continue; }
             ObjectNode evidence = gate(source, List.of(source));
             if (!formal.containsKey(source)) unavailableGate(evidence, missing, "FORMAL_SOURCE_UNAVAILABLE:" + source);
             else {
@@ -94,10 +100,10 @@ public final class UsTacticalCalculator {
             gateEvidence.add(evidence); mergeBlocks(evidence, blocking);
         }
         boolean fullChecked = false;
-        if (mechanicsComplete && candidateBound && formal.size() == SOURCES.size() && missing.isEmpty()) {
+        if (mechanicsComplete && candidateBound && formal.size() == SOURCES.size() - (d239 ? 1 : 0) && missing.isEmpty()) {
             try {
                 fullChecks(item, out, formal, day, asOf, total, model, namedDeepDrawdown); fullChecked = true;
-                ObjectNode actualGate = gate("D186_ACTUAL_SIZE", new ArrayList<>(SOURCES));
+                List<String> actualSources = new ArrayList<>(SOURCES); if (d239) actualSources.remove(PENDING_SOURCE); ObjectNode actualGate = gate("D186_ACTUAL_SIZE", actualSources);
                 ((ArrayNode)actualGate.path("sourceRefs")).add("assets").add("market");
                 for (JsonNode reason : reasons) if (FULL_BLOCKS.contains(reason.asText())) unique((ArrayNode)actualGate.path("reasons"), reason.asText());
                 finishGate(actualGate); gateEvidence.add(actualGate); mergeBlocks(actualGate, blocking);
@@ -114,7 +120,7 @@ public final class UsTacticalCalculator {
         for (String source : SOURCES) {
             refs.add(source); ObjectNode check = checks.addObject().put("sourceRef", source); String id = source.equals("D186_CANDIDATE") ? "D186_MECHANICAL" : source;
             for (JsonNode evidence : gateEvidence) if (id.equals(evidence.path("gateId").asText())) {
-                check.put("status", evidence.path("status").asText()).put("reason", evidence.path("reasons").isEmpty() ? "FORMAL_FROZEN_SOURCE_CHECKED" : evidence.path("reasons").get(0).asText()); break;
+                check.put("status", evidence.path("status").asText()).put("reason", d239 && PENDING_SOURCE.equals(source) ? com.steven.assets.service.srpp.decision.SrppD239.REASON : evidence.path("reasons").isEmpty() ? "FORMAL_FROZEN_SOURCE_CHECKED" : evidence.path("reasons").get(0).asText()); break;
             }
         }
         // A blocked or unverified row must not present a recommendation quantity or settlement.
@@ -229,9 +235,10 @@ public final class UsTacticalCalculator {
             require(positive(dip.get("recentHigh")) && dip.path("stabilizationEvidence").isArray() && !dip.path("stabilizationEvidence").isEmpty(), "US_BULL_DRAWDOWN_STABILIZATION_UNVERIFIED");
             if (n(dip.get("currentPrice")).compareTo(n(dip.get("recentHigh"))) >= 0) unique(reasons, "US_BULL_DRAWDOWN_STABILIZATION_FAILED");
         }
-        JsonNode positions = formal.get("US_TACTICAL_POSITIONS"), pending = formal.get("US_TACTICAL_PENDING"), funding = formal.get("CATHAY_TWD_US_TACTICAL"), exit = formal.get("US_TACTICAL_EXIT_PLAN"), cross = formal.get("US_QUOTE_CROSSCHECK");
+        boolean d239 = com.steven.assets.service.srpp.decision.SrppD239.enabled(model);
+        JsonNode positions = formal.get("US_TACTICAL_POSITIONS"), pending = d239 ? NO_PENDING : formal.get("US_TACTICAL_PENDING"), funding = formal.get("CATHAY_TWD_US_TACTICAL"), exit = formal.get("US_TACTICAL_EXIT_PLAN"), cross = formal.get("US_QUOTE_CROSSCHECK");
         long owner = candidate.path("ownerUserId").asLong(-1); require(owner > 0, "US_OWNER_EVIDENCE_UNVERIFIED");
-        for (JsonNode body : List.of(positions, pending, funding, exit)) require(body.path("ownerUserId").asLong(-2) == owner && day.equals(body.path("sessionDate").asText()), "US_OWNER_EVIDENCE_UNVERIFIED");
+        for (JsonNode body : d239 ? List.of(positions, funding, exit) : List.of(positions, pending, funding, exit)) require(body.path("ownerUserId").asLong(-2) == owner && day.equals(body.path("sessionDate").asText()), "US_OWNER_EVIDENCE_UNVERIFIED");
         require(positions.path("positions").isArray() && pending.path("orders").isArray(), "US_TACTICAL_POSITION_EVIDENCE_UNVERIFIED");
         BigDecimal company = ZERO, sleeve = ZERO, pendingCompany = ZERO, pendingTotal = ZERO; int batches = 0; Set<String> fillIds = new HashSet<>(), tradeIds = new HashSet<>();
         for (JsonNode position : positions.path("positions")) {

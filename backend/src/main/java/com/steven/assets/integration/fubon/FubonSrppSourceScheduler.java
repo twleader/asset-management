@@ -18,12 +18,15 @@ public class FubonSrppSourceScheduler {
     private static final ZoneId TAIPEI=ZoneId.of("Asia/Taipei");
     private final MarketDataService calendar;private final FubonConfigState config;private final FubonSyncOwnerPort owners;
     private final BrokerRepository brokers;private final FubonSrppObservationPort adapter;private final FubonSrppSourceWriter writer;
-    private final Clock clock;private final AtomicBoolean inFlight=new AtomicBoolean();
-    @Autowired public FubonSrppSourceScheduler(MarketDataService calendar,FubonConfigState config,FubonSyncOwnerPort owners,BrokerRepository brokers,FubonSrppObservationPort adapter,FubonSrppSourceWriter writer){this(calendar,config,owners,brokers,adapter,writer,Clock.systemUTC());}
-    FubonSrppSourceScheduler(MarketDataService calendar,FubonConfigState config,FubonSyncOwnerPort owners,BrokerRepository brokers,FubonSrppObservationPort adapter,FubonSrppSourceWriter writer,Clock clock){this.calendar=calendar;this.config=config;this.owners=owners;this.brokers=brokers;this.adapter=adapter;this.writer=writer;this.clock=clock;}
+    private final Clock clock;private final AtomicBoolean inFlight=new AtomicBoolean();private final java.util.function.BooleanSupplier orderQueryAllowed;
+    /** D-239: Steven has not authorized broker order queries; the order observer never runs while the embedded bundle enables D-239. */
+    @Autowired public FubonSrppSourceScheduler(MarketDataService calendar,FubonConfigState config,FubonSyncOwnerPort owners,BrokerRepository brokers,FubonSrppObservationPort adapter,FubonSrppSourceWriter writer,com.steven.assets.service.srpp.decision.DecisionPolicyAuthority authority){this(calendar,config,owners,brokers,adapter,writer,Clock.systemUTC(),()->!com.steven.assets.service.srpp.decision.SrppD239.enabledRaw(authority.modelBytes()));}
+    FubonSrppSourceScheduler(MarketDataService calendar,FubonConfigState config,FubonSyncOwnerPort owners,BrokerRepository brokers,FubonSrppObservationPort adapter,FubonSrppSourceWriter writer,Clock clock){this(calendar,config,owners,brokers,adapter,writer,clock,()->true);}
+    FubonSrppSourceScheduler(MarketDataService calendar,FubonConfigState config,FubonSyncOwnerPort owners,BrokerRepository brokers,FubonSrppObservationPort adapter,FubonSrppSourceWriter writer,Clock clock,java.util.function.BooleanSupplier orderQueryAllowed){this.calendar=calendar;this.config=config;this.owners=owners;this.brokers=brokers;this.adapter=adapter;this.writer=writer;this.clock=clock;this.orderQueryAllowed=orderQueryAllowed;}
     @Scheduled(cron="${fubon.srpp-source-cron:0 * * * * *}",zone="Asia/Taipei")
     @FubonScheduleSwitched("srpp-order-source")
     public void observe(){
+        if(!orderQueryAllowed.getAsBoolean())return;
         ZonedDateTime now=ZonedDateTime.now(clock.withZone(TAIPEI));if(now.toLocalTime().isBefore(LocalTime.of(9,0))||!now.toLocalTime().isBefore(LocalTime.of(14,0)))return;
         try{if(!Optional.of(true).equals(calendar.isTwTradingDayCachedOnly(now.toLocalDate())))return;}catch(RuntimeException noCalendar){return;}
         var owner=owners.preflight();if(!owner.allowed())return;

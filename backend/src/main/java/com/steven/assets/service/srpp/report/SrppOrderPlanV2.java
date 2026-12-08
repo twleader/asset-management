@@ -27,7 +27,7 @@ import static com.steven.assets.service.srpp.decision.DecisionFacts.*;
 final class SrppOrderPlanV2 {
     static final String VERSION = SrppProjectionRequest.V2;
     static final Set<String> EVIDENCE_GAPS = Set.of("D230_FRESH_QUOTE_REQUIRED", "QUERY_DEADLINE_PASSED", "LIVE_QUOTE_STALE", "POOLED_HEADROOM_UNAVAILABLE");
-    static final Set<String> REDECIDABLE = Set.of("OFFICIAL_SHARED_PENDING_OR_RESERVATION_SOURCE_UNAVAILABLE", "CURRENT_REPORT_SHARED_FUNDS_EXHAUSTED");
+    static final Set<String> REDECIDABLE = Set.of("OFFICIAL_SHARED_PENDING_OR_RESERVATION_SOURCE_UNAVAILABLE", SrppReportModuleCalculator.D239_SHARED_SOURCE_UNAVAILABLE, "CURRENT_REPORT_SHARED_FUNDS_EXHAUSTED");
     static final int MAX_READ_SYMBOLS = 25;
     static final Duration QUERY_WINDOW = Duration.ofMinutes(35), START_LIMIT = Duration.ofMinutes(60);
     static final String BOND = "BOND_D130_D195", PACE = "GLOBAL_EQUITY_PACE", STRATEGIC = "STRATEGIC_FUBON", EMERGENCY = "EMERGENCY_CATHAY";

@@ -120,7 +120,8 @@ class SrppReportModuleCalculatorTest {
         assertThat(unavailableSeller.path("status").asText()).isEqualTo("UNAVAILABLE");
         JsonNode funding=SrppReportModuleCalculator.calculateShared(frozen,base.policy,model,base.registered,MAPPER.createObjectNode()).get(2);
         BigDecimal floor=base.policy.totalFloor().multiply(DailyDecisionCalculator.inflation(base.policy,base.frozen.facts().date()));
-        BigDecimal expected=new BigDecimal("5000000").subtract(new BigDecimal("200200")).subtract(floor);
+        // D-239 (embedded bundle): only the formal reservation (100100) is deducted; the unfilled order is never read.
+        BigDecimal expected=new BigDecimal("5000000").subtract(new BigDecimal("100100")).subtract(floor);
         assertThat(expected).isPositive(); assertThat(n(fact(funding,"deployableCapacity","TWD").path("value"))).isEqualByComparingTo(expected);
         ((ArrayNode)sources.path("topup-state").path("pending").path("orders")).addObject().put("orderId","sell-p1")
             .put("side","SELL").put("market","台股").put("currency","TWD").put("remainingShares","100000").put("limitPrice","1000");
@@ -580,7 +581,7 @@ class SrppReportModuleCalculatorTest {
         assertThat(receipts(missing).get("D152_POOLED:USD").path("status").asText()).isEqualTo("PASS");
         assertThat(missing.path("missing").toString()).doesNotContain("POOLED");
         JsonNode reserved=pooledFunding(base,pooledFrame(base,"1000000","4000000",true,true));
-        assertThat(n(fact(reserved,"deployableCapacity","TWD").path("value"))).isEqualByComparingTo(expected.subtract(new BigDecimal("200200")));
+        assertThat(n(fact(reserved,"deployableCapacity","TWD").path("value"))).isEqualByComparingTo(expected.subtract(new BigDecimal("100100")));  // D-239: reservation only
         assertThat(fact(reserved,"pooledPostBuyHeadroom","TWD")).isEqualTo(twd);
         assertThat(fact(reserved,"pooledPostBuyHeadroom","USD")).isEqualTo(usd);
         assertThat(receipts(reserved).get("D152_POOLED:TWD")).isEqualTo(receipt);

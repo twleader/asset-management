@@ -207,7 +207,16 @@ class UsTacticalCalculatorTest {
         ObjectNode pending = namedFixture("GOOG");
         ((ArrayNode)body(pending, "US_TACTICAL_PENDING").path("orders")).addObject().put("orderId", "GOOGL_PENDING").put("symbol", "GOOGL").put("reservedTwd", "100").put("broker", "國泰").put("account", "SYNTHETIC_ACCOUNT").put("side", "BUY").put("status", "OPEN");
         resign(pending, "US_TACTICAL_PENDING");
-        assertThat(evaluateFull(pending, model).path("blockingReasons").toString()).contains("US_EXACT_PENDING_BUY_EXISTS");
+        // D-239 (embedded bundle): the unfilled order is never read, so it cannot block; the check is a policy receipt.
+        JsonNode d239 = evaluateFull(pending, model);
+        assertThat(d239.path("blockingReasons").toString()).doesNotContain("US_EXACT_PENDING_BUY_EXISTS");
+        JsonNode check = null; for (JsonNode c : d239.path("checks")) if ("US_TACTICAL_PENDING".equals(c.path("sourceRef").asText())) check = c;
+        assertThat(check.path("status").asText()).isEqualTo("PASS");
+        assertThat(check.path("reason").asText()).isEqualTo(com.steven.assets.service.srpp.decision.SrppD239.REASON);
+        for (JsonNode g : d239.path("gateEvidence")) if ("D186_ACTUAL_SIZE".equals(g.path("gateId").asText())) assertThat(g.path("sourceRefs").toString()).doesNotContain("US_TACTICAL_PENDING");
+        // Pre-D-239 bundle keeps the original exact-pending block.
+        ObjectNode legacy = model.deepCopy(); ((ObjectNode)legacy.path("execution_policy").path("self_managed_funding_d238")).put("pending_orders_never_required_all_legs_d239", false);
+        assertThat(evaluateFull(pending, legacy).path("blockingReasons").toString()).contains("US_EXACT_PENDING_BUY_EXISTS");
     }
     @Test void d215OptionalInvalidFactDoesNotVetoTheOtherwiseOrdinaryRoute() throws Exception {
         ObjectNode item = namedFixture("NVDA");

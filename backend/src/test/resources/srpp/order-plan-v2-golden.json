@@ -323,7 +323,7 @@
   "srppSources": {
     "execution_policy.py": "16fb30de344493be599d89541f0f76ee985bcd64996dada819bf0f701aad4a2d",
     "risk_evidence_evaluator.py": "bb8f3e765480706e575814a5f8c30a9d0d4074a97ebdc3e2a15bb37fecaa9d5e",
-    "trade_blocker_policy.py": "ac57d9bf63f2e6acb4331528a3b3c147f35a1509211b2e2c379808283cc49f1b"
+    "trade_blocker_policy.py": "5d1b20da4c13fbfdb76ddb7412b3c7dedb5d164b11722666a49aa8bddf112639"
   },
   "tradingDate": "2026-10-08"
 }
