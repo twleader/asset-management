@@ -1598,7 +1598,7 @@
           "00878",
           "00919"
         ],
-        "eligibility": "Only a fund below its individual target, passing the D-189 strategic_buy_high_gate_d188 no-buying-high gate (distribution-adjusted 52-week position below 0.90, and no single overheat signal from 0.80; run scripts/strategic_buy_gate.py), with radar action and candidateAction not opposite (no REDUCE_CANDIDATE/EXIT_CANDIDATE/AVOID and no WAIT), passing every section-8 hard gate including one exact radar detail, tradability, best-five depth, limit freshness, fill deduplication and the TWD post-buy 800K emergency term / 1.55M total deposit floors.",
+        "eligibility": "Only a fund below its individual target, passing the D-189 strategic_buy_high_gate_d188 no-buying-high gate (distribution-adjusted 52-week position below 0.90, and no single overheat signal from 0.80; run scripts/strategic_buy_gate.py), with radar action and candidateAction not opposite (no REDUCE_CANDIDATE/EXIT_CANDIDATE/AVOID and no WAIT), passing every section-8 hard gate including one exact radar detail, tradability, best-five depth, limit freshness, fill deduplication and the D-238 post-buy TWD deposit floors in self_managed_funding_d238.",
         "selection": "Choose the eligible fund with the largest remaining gap divided by its individual target.",
         "lots": "Autonomous top-up only at a suitable price: at least 1% below the highest distribution-adjusted close of the previous 20 completed sessions permits up to 2 lots; at least 2% below permits up to 3 lots. Otherwise 0 lots. Missing or unverified price, history, distributions or premium means 0 lots. Existing scheduled DCA is unchanged and independent of this rule. Preserve the 3-lot daily and 5-lot weekly group caps.",
         "max_lots_per_day": 3,
@@ -2522,7 +2522,7 @@
       "emergency_target_cap": "Never more lots than ceil(verified emergency gap / (live price x 1000)); stop when the Cathay emergency 00865B TWD market value reaches its elapsed-day-indexed 2026-08-real TWD 800,000 target.",
       "emergency_quota_is_separate": true,
       "threshold_basis": "2025-09 to 2026-09 daily history: a 20-session drawdown of at least 0.3% occurred on about 52% of sessions for 00865B, 57% for 00719B and 72% for 00697B; at least 1% on about 20%, 21% and 37%.",
-      "hard_gates_unchanged": "Price suitability never replaces the SRPP calendar tw:true, same-round price, exact radar detail and non-opposite direction, best-five depth, D-124 premium pause, USD/TWD<=33, TWD post-buy 800K term / 1.55M total deposit floors, allocation caps, sub-ledger reconciliation and fill deduplication. Both slots (09:05 and 12:00) share each sleeve's daily quota after deduplication.",
+      "hard_gates_unchanged": "Price suitability never replaces the SRPP calendar tw:true, same-round price, exact radar detail and non-opposite direction, best-five depth, D-124 premium pause, USD/TWD<=33, the D-238 post-buy TWD deposit floors in self_managed_funding_d238, allocation caps, sub-ledger reconciliation and fill deduplication. Both slots (09:05 and 12:00) share each sleeve's daily quota after deduplication.",
       "places_orders": false,
       "current_settings_authority": "docs/SETTINGS_CURRENT_AUTHORITY.md"
     },
