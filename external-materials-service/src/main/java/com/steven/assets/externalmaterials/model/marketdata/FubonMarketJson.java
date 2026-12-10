@@ -280,8 +280,8 @@ public final class FubonMarketJson {
         // into a different, apparently valid identity.
         String sourceMarket = nullablePreservedAscii(root.get("sourceMarket"), 64);
         String sourceName = boundedText(root.get("sourceName"), 100, true, false);
-        String industry = nullableBoundedText(root.get("industry"), 100, false, true);
-        String securityType = nullableBoundedText(root.get("securityType"), 64, false, true);
+        String industry = nullableBoundedText(root.get("industry"), 100, false, false);
+        String securityType = nullableBoundedText(root.get("securityType"), 64, false, false);
         BigDecimal limitUp = nullableDecimal(root.get("limitUpPrice"), 20, 10, true);
         BigDecimal limitDown = nullableDecimal(root.get("limitDownPrice"), 20, 10, true);
         String status = nullableText(root.get("tradingStatus"));
