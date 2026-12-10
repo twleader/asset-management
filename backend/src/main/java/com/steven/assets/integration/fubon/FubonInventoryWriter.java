@@ -6,7 +6,9 @@ import com.steven.assets.model.BrokerEntity;
 import com.steven.assets.model.StockHolding;
 import com.steven.assets.repository.AssetSnapshotRepository;
 import com.steven.assets.repository.BrokerRepository;
+import com.steven.assets.repository.FubonLentHoldingRepository;
 import com.steven.assets.service.AssetSnapshotMutationLock;
+import com.steven.assets.service.FubonLentHoldingConfirmation;
 import com.steven.assets.service.SnapshotAggregateCalculator;
 import com.steven.assets.service.UserAdminService;
 import com.steven.assets.service.HoldingCostSnapshot;
@@ -25,8 +27,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.HashSet;
-import java.util.Set;
 
 /** Atomic replacement of the Fubon Taiwan stock scope; adapter I/O is completed before entry. */
 @Service
@@ -40,24 +40,27 @@ public class FubonInventoryWriter {
     private final SnapshotAggregateCalculator aggregateCalculator;
     private final UserAdminService userAdminService;
     private final FubonSyncFreshness freshness;
+    private final FubonLentHoldingRepository lentHoldings;
     private final Clock clock;
     @Autowired
     public FubonInventoryWriter(AssetSnapshotMutationLock mutationLock, AssetSnapshotRepository snapshotRepository,
             BrokerRepository brokerRepository, SnapshotAggregateCalculator aggregateCalculator,
-            UserAdminService userAdminService, FubonSyncFreshness freshness) {
+            UserAdminService userAdminService, FubonSyncFreshness freshness, FubonLentHoldingRepository lentHoldings) {
         this(mutationLock, snapshotRepository, brokerRepository, aggregateCalculator,
-                userAdminService, freshness, Clock.system(FubonInventorySyncService.TW_ZONE));
+                userAdminService, freshness, lentHoldings, Clock.system(FubonInventorySyncService.TW_ZONE));
     }
 
     FubonInventoryWriter(AssetSnapshotMutationLock mutationLock, AssetSnapshotRepository snapshotRepository,
             BrokerRepository brokerRepository, SnapshotAggregateCalculator aggregateCalculator,
-            UserAdminService userAdminService, FubonSyncFreshness freshness, Clock clock) {
+            UserAdminService userAdminService, FubonSyncFreshness freshness, FubonLentHoldingRepository lentHoldings,
+            Clock clock) {
         this.mutationLock = mutationLock;
         this.snapshotRepository = snapshotRepository;
         this.brokerRepository = brokerRepository;
         this.aggregateCalculator = aggregateCalculator;
         this.userAdminService = userAdminService;
         this.freshness = freshness;
+        this.lentHoldings = lentHoldings;
         this.clock = clock;
     }
 
@@ -96,9 +99,11 @@ public class FubonInventoryWriter {
                 .peek(this::validatePrepared)
                 .sorted(Comparator.comparing(PreparedPosition::stockCode))
                 .toList();
-        Set<String> incomingCodes = new HashSet<>();
+        Map<String, Long> incomingShares = new HashMap<>();
         for (PreparedPosition position : sorted) {
-            if (!incomingCodes.add(position.stockCode())) throw new CommitRejected("INVALID_PREPARED_POSITION");
+            if (incomingShares.putIfAbsent(position.stockCode(), position.shares()) != null) {
+                throw new CommitRejected("INVALID_PREPARED_POSITION");
+            }
         }
         Map<String, List<StockHolding>> oldScope = new HashMap<>();
         for (StockHolding stock : snapshot.getStocks()) {
@@ -115,7 +120,7 @@ public class FubonInventoryWriter {
         // Preserve the identity of a uniquely identified row, even when its source price/cost changes.
         // Removed symbols and ambiguous old duplicates still use the original full-replacement semantics.
         snapshot.getStocks().removeIf(stock -> isFubonTw(stock)
-                && (!incomingCodes.contains(stock.getStockCode()) || oldScope.get(stock.getStockCode()).size() != 1));
+                && (!incomingShares.containsKey(stock.getStockCode()) || oldScope.get(stock.getStockCode()).size() != 1));
         for (PreparedPosition position : sorted) {
             BigDecimal shares = BigDecimal.valueOf(position.shares());
             // The verified broker inventory mean is the cost authority, independent of fill-history access.
@@ -170,6 +175,9 @@ public class FubonInventoryWriter {
             if (old.size() != 1) snapshot.getStocks().add(replacement);
         }
 
+        lentHoldings.findBySnapshotIdOrderByStockCode(snapshot.getId()).forEach(holding ->
+                FubonLentHoldingConfirmation.observeCashShares(holding,
+                        incomingShares.getOrDefault(holding.getStockCode(), 0L)));
         aggregateCalculator.recalculate(snapshot);
         snapshotRepository.saveAndFlush(snapshot);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {

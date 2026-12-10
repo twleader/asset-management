@@ -1,5 +1,9 @@
 package com.steven.assets.bff.dashboard;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectReader;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.steven.assets.bff.common.LiveAssetsOverlay;
 import com.steven.assets.bff.common.SnapshotEnricher;
 import com.steven.assets.bff.dashboard.dto.DashboardPanelResponse;
@@ -13,6 +17,7 @@ import org.springframework.web.reactive.function.client.WebClientResponseExcepti
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Mono;
 
+import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -31,6 +36,10 @@ public class DashboardPanelService {
             new ParameterizedTypeReference<>() {};
     private static final ParameterizedTypeReference<Map<String, Object>> MAP =
             new ParameterizedTypeReference<>() {};
+    private static final ObjectReader LENT_HOLDINGS_READER = JsonMapper.builder()
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .build().readerFor(new TypeReference<Map<String, Object>>() {});
+    private static final String LENT_HOLDINGS_PATH = "/api/snapshots/{id}/fubon-lent-holdings";
     private static final Duration PANEL_BUDGET = Duration.ofSeconds(20);
     private static final Duration OPTIONAL_BUDGET = Duration.ofSeconds(5);
 
@@ -69,6 +78,37 @@ public class DashboardPanelService {
         return complete(readList("/api/snapshots"));
     }
 
+    public Mono<Map<String, Object>> lentHoldings(Long id) {
+        return loanResponse(businessServicesClient.get().uri(LENT_HOLDINGS_PATH, id))
+                .map(DashboardLentHoldings::present);
+    }
+
+    public Mono<Map<String, Object>> confirmLentHoldings(Long id, Map<String, Object> confirmation) {
+        return loanResponse(businessServicesClient.put().uri(LENT_HOLDINGS_PATH, id).bodyValue(confirmation))
+                .map(DashboardLentHoldings::present);
+    }
+
+    private Mono<Map<String, Object>> loanResponse(WebClient.RequestHeadersSpec<?> request) {
+        return readLoanResponse(request).timeout(panelBudget, Mono.error(timedOut(null)));
+    }
+
+    private static Mono<Map<String, Object>> readLoanResponse(WebClient.RequestHeadersSpec<?> request) {
+        // Preserve the original decimal tokens before any JSON-to-Map conversion.
+        return request.retrieve().bodyToMono(byte[].class)
+                .map(DashboardPanelService::decodeLoanResponse)
+                .switchIfEmpty(Mono.error(invalidResponse()));
+    }
+
+    private static Map<String, Object> decodeLoanResponse(byte[] body) {
+        try {
+            Map<String, Object> payload = LENT_HOLDINGS_READER.readValue(body);
+            if (payload == null) throw invalidResponse();
+            return payload;
+        } catch (IOException error) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "無法讀取上游出借餘額回應", error);
+        }
+    }
+
     public Mono<DashboardPanelResponse> kpis(Long id) {
         return stockSummary("kpis", id);
     }
@@ -77,10 +117,11 @@ public class DashboardPanelService {
         return switch (tab) {
             case "category" -> stockSummary("allocation", id);
             case "assetClass" -> complete(Mono.zip(detail(id), history(id),
-                            readList("/api/snapshots/" + id + "/holdings-classified"))
-                    .map(t -> response("allocation", id, Map.of(
-                            "snapshot", projectSnapshot(t.getT1(), null),
-                            "history", t.getT2(), "classifiedHoldings", t.getT3()), List.of())));
+                            readList("/api/snapshots/" + id + "/holdings-classified"), optionalLentHoldings(id))
+                    .map(t -> response("allocation", id, withLentHoldings(Map.of(
+                                    "snapshot", projectSnapshot(t.getT1(), null),
+                                    "history", t.getT2(), "classifiedHoldings", t.getT3()),
+                            t.getT4().data(), t.getT1(), Map.of()), t.getT4().warnings())));
             case "twStock" -> complete(enrichedDetail(id).flatMap(stock ->
                     lookthroughService.taiwan(stock.detail(), stock.mergedStocks())
                             .map(lookthrough -> response("allocation", id, Map.of(
@@ -126,35 +167,52 @@ public class DashboardPanelService {
 
     private Mono<DashboardPanelResponse> stockSummary(String panel, Long id) {
         // detail/close 是一條相依鏈；history、live 與整條鏈平行訂閱。
-        return complete(Mono.zip(enrichedDetail(id), history(id), liveAssets())
+        return complete(Mono.zip(enrichedDetail(id), history(id), liveAssets(), optionalLentHoldings(id))
                 .map(t -> {
                     StockSnapshot stock = t.getT1();
                     OptionalData live = t.getT3();
+                    OptionalData loans = t.getT4();
                     LiveAssetsOverlay.applyToLatest(t.getT2(), live.data(), clock);
-                    return response(panel, id, Map.of(
+                    List<String> warnings = new ArrayList<>(live.warnings());
+                    warnings.addAll(loans.warnings());
+                    return response(panel, id, withLentHoldings(Map.of(
                             "snapshot", projectSnapshot(stock.detail(), null),
                             "history", t.getT2(),
                             "mergedStocks", stock.mergedStocks(),
                             "stockPrices", prices(stock, live.data()),
-                            "liveAssets", live.data()), live.warnings());
+                            "liveAssets", live.data()), loans.data(), stock.detail(), live.data()), warnings);
                 }));
     }
 
     private Mono<DashboardPanelResponse> stocks(String panel, Long id) {
-        return complete(Mono.zip(enrichedDetail(id), liveAssets(), marketStatus())
+        return complete(Mono.zip(enrichedDetail(id), liveAssets(), marketStatus(), optionalLentHoldings(id))
                 .map(t -> {
                     StockSnapshot stock = t.getT1();
                     OptionalData live = t.getT2();
                     OptionalData status = t.getT3();
+                    OptionalData loans = t.getT4();
                     List<String> warnings = new ArrayList<>(live.warnings());
                     warnings.addAll(status.warnings());
-                    return response(panel, id, Map.of(
+                    warnings.addAll(loans.warnings());
+                    return response(panel, id, withLentHoldings(Map.of(
                             "snapshot", projectSnapshot(stock.detail(), null),
                             "mergedStocks", stock.mergedStocks(),
                             "stockPrices", prices(stock, live.data()),
                             "marketStatus", status.data(),
-                            "liveAssets", live.data()), warnings);
+                            "liveAssets", live.data()), loans.data(), stock.detail(), live.data()), warnings);
                 }));
+    }
+
+    private Map<String, Object> withLentHoldings(Map<String, Object> panel, Map<String, Object> loans,
+                                                 Map<String, Object> detail, Map<String, Object> live) {
+        Map<String, Object> payload = new LinkedHashMap<>(panel);
+        payload.putAll(DashboardLentHoldings.project(loans, detail, live, clock));
+        return payload;
+    }
+
+    private Mono<OptionalData> optionalLentHoldings(Long id) {
+        return optional(readLoanResponse(businessServicesClient.get().uri(LENT_HOLDINGS_PATH, id)),
+                "LENT_HOLDINGS_UNAVAILABLE");
     }
 
     private Mono<StockSnapshot> enrichedDetail(Long id) {
@@ -224,8 +282,11 @@ public class DashboardPanelService {
     }
 
     private Mono<OptionalData> optional(String path, String warning) {
-        return businessServicesClient.get().uri(path).retrieve().bodyToMono(MAP)
-                .switchIfEmpty(Mono.error(invalidResponse()))
+        return optional(businessServicesClient.get().uri(path).retrieve().bodyToMono(MAP), warning);
+    }
+
+    private Mono<OptionalData> optional(Mono<Map<String, Object>> upstream, String warning) {
+        return upstream.switchIfEmpty(Mono.error(invalidResponse()))
                 .timeout(optionalBudget)
                 .map(data -> new OptionalData(data, List.of()))
                 .onErrorResume(error -> preservesStatus(error)

@@ -3,10 +3,13 @@ package com.steven.assets.integration.fubon;
 import com.steven.assets.model.AppUser;
 import com.steven.assets.model.AssetSnapshot;
 import com.steven.assets.model.BrokerEntity;
+import com.steven.assets.model.FubonLentHolding;
 import com.steven.assets.model.StockHolding;
 import com.steven.assets.repository.AssetSnapshotRepository;
 import com.steven.assets.repository.BrokerRepository;
+import com.steven.assets.repository.FubonLentHoldingRepository;
 import com.steven.assets.service.AssetSnapshotMutationLock;
+import com.steven.assets.service.FubonLentHoldingConfirmation;
 import com.steven.assets.service.SnapshotAggregateCalculator;
 import com.steven.assets.service.UserAdminService;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,6 +41,7 @@ class FubonInventoryWriterTest {
     @Mock BrokerRepository brokerRepository;
     @Mock UserAdminService userAdminService;
     @Mock FubonSyncFreshness freshness;
+    @Mock FubonLentHoldingRepository lentHoldings;
 
     private final SnapshotAggregateCalculator calculator = new SnapshotAggregateCalculator();
     private FubonInventoryWriter writer;
@@ -48,7 +52,7 @@ class FubonInventoryWriterTest {
     @BeforeEach
     void setUp() {
         writer = new FubonInventoryWriter(
-                mutationLock, snapshotRepository, brokerRepository, calculator, userAdminService, freshness,
+                mutationLock, snapshotRepository, brokerRepository, calculator, userAdminService, freshness, lentHoldings,
                 Clock.fixed(Instant.parse("2026-08-21T02:00:00Z"), ZoneOffset.UTC));
         fubon = BrokerEntity.builder().id(1L).code("fubon").displayName("富邦證券").active(true).build();
         other = BrokerEntity.builder().id(2L).code("cathay").displayName("國泰證券").active(true).build();
@@ -65,6 +69,25 @@ class FubonInventoryWriterTest {
             for (StockHolding holding : snapshot.getStocks()) if (holding.getId() == null) holding.setId(id++);
             return snapshot;
         });
+    }
+
+    @Test
+    void successfulInventoryChangesFlagLentPositionAndReversionDoesNotReactivateIt() {
+        var holding = new FubonLentHolding(7L, "00912B");
+        FubonLentHoldingConfirmation.confirm(holding, 3000, 2000, Instant.parse("2026-08-21T02:00:00Z"));
+        when(lentHoldings.findBySnapshotIdOrderByStockCode(7L)).thenReturn(List.of(holding));
+        var partialReturn = new FubonInventoryWriter.PreparedPosition(
+                "00912B", 2500, new BigDecimal("32"), new BigDecimal("34"), "合成債券");
+        writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(partialReturn), false);
+
+        var reverted = new FubonInventoryWriter.PreparedPosition(
+                "00912B", 2000, new BigDecimal("32"), new BigDecimal("34"), "合成債券");
+        writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(reverted), false);
+
+        assertThat(holding.isRequiresReconfirmation()).isTrue();
+        assertThat(holding.getRevision()).isEqualTo(2);
+        assertThat(holding.getLentShares()).isEqualTo(3000);
+        assertThat(holding.getReferenceCashShares()).isEqualTo(2000);
     }
 
     @Test

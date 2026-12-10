@@ -32,7 +32,8 @@ const props = defineProps({
 defineEmits(['retry'])
 const warnings = computed(() => (props.state.data?.warnings ?? []).map(warning => ({
   LIVE_ASSETS_UNAVAILABLE: '即時估值暫無資料，已顯示快照凍結值。',
-  MARKET_STATUS_UNAVAILABLE: '市場狀態暫無資料。'
+  MARKET_STATUS_UNAVAILABLE: '市場狀態暫無資料。',
+  LENT_HOLDINGS_UNAVAILABLE: '出借餘額暫無法載入，目前顯示現股庫存。'
 }[warning] ?? warning)))
 </script>
 

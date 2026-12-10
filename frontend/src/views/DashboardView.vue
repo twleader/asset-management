@@ -109,6 +109,9 @@
               </div>
             </div>
           </div>
+          <p v-if="!hoveredHistoryDate && kpiPayload?.lentAdjustment?.totalAssets != null" class="lent-summary-note">
+            選中快照的出借市值 {{ formatCurrency(kpiPayload.lentAdjustment.totalValue) }}，另列於持股明細。
+          </p>
           <v-chart :option="trendOption" style="height: 318px; cursor: pointer" autoresize
             @updateAxisPointer="onTrendAxisPointer"
             @click="onTrendClick" />
@@ -189,7 +192,7 @@
             @dblclick="onBarDblClick" />
           <div class="chart-summary-bar">
             <div class="csb-item">
-              <span class="csb-label">總值</span>
+              <span class="csb-label">{{ stockValuesLentTotal == null ? '總值' : '現股市值' }}</span>
               <span class="csb-val">{{ formatCurrency(chartSummary.totalValue) }}</span>
             </div>
             <div class="csb-sep" />
@@ -206,6 +209,9 @@
               </span>
             </div>
           </div>
+          <p v-if="stockValuesLentTotal != null" class="lent-summary-note">
+            含出借快照市值 <strong>{{ formatCurrency(stockValuesLentTotal) }}</strong>
+          </p>
           </DashboardPanelState>
         </el-card>
       </el-col>
@@ -285,9 +291,13 @@
                 <span v-else style="color:#94a3b8">-</span>
               </template>
             </el-table-column>
-            <el-table-column label="股數" width="95" align="right">
+            <el-table-column label="股數" width="115" align="right">
               <template #default="{ row }">
-                {{ formatShares(row.shares, row.market) }}
+                <template v-if="row.market === '台股' && lentTotalShares[row.stockCode] != null">
+                  <div>現股 {{ formatShares(row.shares, row.market) }}</div>
+                  <div class="lent-row-total">總持有 {{ formatShares(lentTotalShares[row.stockCode], row.market) }}</div>
+                </template>
+                <template v-else>{{ formatShares(row.shares, row.market) }}</template>
               </template>
             </el-table-column>
             <el-table-column label="買入均價" width="110" align="right">
@@ -330,7 +340,7 @@
           </el-table>
           <div class="chart-summary-bar">
             <div class="csb-item">
-              <span class="csb-label">目前總值</span>
+              <span class="csb-label">{{ holdingsLentTotal == null ? '目前總值' : '現股市值' }}</span>
               <span class="csb-val">{{ formatCurrency(stockTableSummary.value) }}</span>
             </div>
             <div class="csb-sep" />
@@ -357,6 +367,16 @@
               <span class="csb-val">{{ stockTableSummary.count }} 檔</span>
             </div>
           </div>
+          <p v-if="holdingsLentTotal != null" class="lent-summary-note">
+            含出借快照市值 <strong>{{ formatCurrency(holdingsLentTotal) }}</strong>
+          </p>
+          <DashboardFubonLentHoldings
+            v-if="holdingPayload?.lentHoldings && latest"
+            v-show="stockMarketTab === '台股'"
+            :key="`${latest.id}:${latest.snapshotDate}`"
+            :snapshot-id="latest.id"
+            :data="holdingPayload.lentHoldings"
+            @refresh="refreshLentHoldingPanels" />
           </DashboardPanelState>
         </el-card>
       </el-col>
@@ -421,6 +441,7 @@ import { createTrailingRefresh, mergeLiveQuote } from '@/utils/livePrices.js'
 import { bffApi, livePriceStream } from '@/api'
 import StockAnalysisDialog from '@/components/StockAnalysisDialog.vue'
 import DashboardPanelState from '@/components/DashboardPanelState.vue'
+import DashboardFubonLentHoldings from '@/components/DashboardFubonLentHoldings.vue'
 import { escapeHtml } from '@/utils/escapeHtml'
 import { isAcceptedTodayQuote, isClosePending, marketToday, mergeSseQuote } from '@/utils/displayQuote'
 import { createDashboardPanelLoader } from '@/utils/dashboardPanelLoader'
@@ -445,7 +466,10 @@ const panelLoader = createDashboardPanelLoader({
     if (panel === 'deposits') return Array.isArray(data.snapshot?.deposits) && data.snapshot.deposits.length === 0
     if (panel === 'funds') return Array.isArray(data.snapshot?.funds) && data.snapshot.funds.length === 0
     if (panel === 'holdings' || panel === 'stock-values') {
-      return Array.isArray(data.mergedStocks) && data.mergedStocks.length === 0
+      const displaysLentHoldings = panel === 'holdings'
+        ? data.lentHoldings?.editable === true || data.lentHoldings?.displayPositions?.length
+        : data.lentAdjustment?.twStockValue != null
+      return !displaysLentHoldings && Array.isArray(data.mergedStocks) && data.mergedStocks.length === 0
     }
     return false
   },
@@ -466,6 +490,12 @@ const panelLoader = createDashboardPanelLoader({
 const panels = panelLoader.states
 const panelData = panel => panels[panel]?.data?.data ?? null
 const retryPanel = panel => panelLoader.retry(panel)
+
+function refreshLentHoldingPanels() {
+  for (const panel of ['kpis', 'allocation', 'stock-values', 'holdings']) {
+    retryPanel(panel)
+  }
+}
 
 // 各 Panel 只維護自己的即時價副本；SSE 只是完成 payload 後的增量，不能成為首屏資料來源。
 const livePrices = reactive({ kpis: {}, allocation: {}, 'stock-values': {}, holdings: {} })
@@ -620,6 +650,12 @@ function resumeBackgroundReads() {
 function refreshTrend() {
   const trend = panels.trend
   if (!isMounted || !livePriceStream.visible() || trend.data == null || trend.loading) return null
+  const lentPositions = panelData('holdings')?.lentHoldings?.displayPositions ?? []
+  if (selectedSnapshotId.value === snapshots.value[0]?.id
+      && lentPositions.length > 0
+      && !['kpis', 'allocation', 'stock-values', 'holdings'].some(panel => panels[panel].loading)) {
+    refreshLentHoldingPanels()
+  }
   return panelLoader.run('trend', { context: trend.context ?? {}, preserve: true })
 }
 
@@ -883,7 +919,10 @@ const kpiCards = computed(() => {
   // 點趨勢圖某點＝onSnapshotChange 換 selectedSnapshotId，與右上下拉同一路徑、一次切換全部。
   const s = liveLatest.value
   if (!s) return []
-  const total = Number(s.totalAssets || 0)
+  // Use the BFF's matched close-basis total. The live total can change
+  // independently of the verified loan projection during background refresh.
+  const lentTotal = kpiPayload.value?.lentAdjustment?.totalAssets
+  const total = Number(lentTotal ?? s.totalAssets ?? 0)
   // 在過濾後的 history 中找選中快照的前一筆
   const h = filteredHistory.value
   const idx = h.findIndex(r => r.snapshotDate === s.snapshotDate)
@@ -896,7 +935,7 @@ const kpiCards = computed(() => {
   //   債券現值 = bondValue（債券型：債券 ETF ＋ 債券型基金）
   // 與圓餅圖同源（history row）、同值：兩卡佔比 == 圓餅圖股票／債券；存款+股票現值+債券現值 == 資產總計。
   // 採快照凍結逐筆 currentValue、不套盤中 live（同 Req 25，與圓餅圖一致）。
-  const classRow = filteredHistory.value.find(r => r.id === s.id)
+  const classRow = kpiPayload.value?.selectedAssetClass ?? filteredHistory.value.find(r => r.id === s.id)
   const stockClassified = Number(classRow?.stockValue || 0)
   const bondClassified = Number(classRow?.bondValue || 0)
   const pctOfTotal = v => total > 0 ? (v / total * 100).toFixed(1) : '0.0'
@@ -905,7 +944,7 @@ const kpiCards = computed(() => {
     {
       label: '資產總計', img: '/icons/gold-coins-v2.svg',
       value: formatCurrency(total), bg: '#eff6ff', color: '#2563eb',
-      sub: change != null ? `較上次 ${change >= 0 ? '+' : ''}${change}%` : null,
+      sub: lentTotal != null ? '含出借快照市值' : change != null ? `較上次 ${change >= 0 ? '+' : ''}${change}%` : null,
       valueColor: '#1e293b'
     },
     {
@@ -997,25 +1036,28 @@ const trendLegendItems = computed(() => {
 })
 
 const pieOption = computed(() => {
-  // 一律從 filteredHistory（已含 totalTwdDeposit / totalUsdDeposit / totalTw|UsStockValue / totalFundValue）
-  // 取資料：hover 時用對應日期那筆；否則用選中／最新快照那筆。
-  // 這樣不論選的是哪個快照，5 區都能正確顯示。
   const targetDate = hoveredHistoryDate.value ?? latest.value?.snapshotDate
-  const r = categoryHistory.value.find(x => x.snapshotDate === targetDate)
-  if (!r) return {}
+  const history = categoryHistory.value.find(x => x.snapshotDate === targetDate)
+  const selected = targetDate === latest.value?.snapshotDate ? allocationPayload.value : null
+  const loan = selected?.lentAdjustment
+  // When lending applies, all slices use the same verified closing snapshot.
+  // The history row can already carry realtime values from a separate read.
+  const useLentClose = loan?.twStockValue != null && selected?.selectedAssetClass != null
+  const basis = useLentClose ? selected.selectedAssetClass : history
+  if (!basis) return {}
   const live = allocationLiveLatest.value
-  const useLive = !hoveredHistoryDate.value && live && targetDate === live.snapshotDate
-  const twStock = useLive ? Number(live.totalTwStockValue ?? r.totalTwStockValue ?? 0) : Number(r.totalTwStockValue || 0)
-  const usStock = useLive ? Number(live.totalUsStockValue ?? r.totalUsStockValue ?? 0) : Number(r.totalUsStockValue || 0)
-  const ukStock = useLive ? Number(live.totalUkStockValue ?? r.totalUkStockValue ?? 0) : Number(r.totalUkStockValue || 0)
+  const useLive = !useLentClose && !hoveredHistoryDate.value && live && targetDate === live.snapshotDate
+  const twStock = useLentClose ? loan.twStockValue : (useLive ? live.totalTwStockValue : null) ?? basis.totalTwStockValue
+  const usStock = useLentClose ? loan.usStockValue : (useLive ? live.totalUsStockValue : null) ?? basis.totalUsStockValue
+  const ukStock = useLentClose ? loan.ukStockValue : (useLive ? live.totalUkStockValue : null) ?? basis.totalUkStockValue
   const segments = [
-    { value: Math.round(Number(r.totalTwdDeposit || 0)),    name: '台幣存款',  color: '#3b82f6' },
-    { value: Math.round(Number(r.totalUsdDeposit || 0)),    name: '美元存款',  color: '#60a5fa' },
-    { value: Math.round(twStock),                           name: '台股',      color: '#f59e0b' },
-    { value: Math.round(usStock),                           name: '美股',      color: '#ef4444' },
-    { value: Math.round(ukStock),                           name: '英股',      color: '#0ea5e9' },
-    { value: Math.round(Number(r.totalFundValue || 0)),     name: '信託基金',  color: '#10b981' }
-  ]
+    { value: basis.totalTwdDeposit, name: '台幣存款', color: '#3b82f6' },
+    { value: basis.totalUsdDeposit, name: '美元存款', color: '#60a5fa' },
+    { value: twStock, name: '台股', color: '#f59e0b' },
+    { value: usStock, name: '美股', color: '#ef4444' },
+    { value: ukStock, name: '英股', color: '#0ea5e9' },
+    { value: basis.totalFundValue, name: '信託基金', color: '#10b981' }
+  ].map(segment => ({ ...segment, value: Math.round(Number(segment.value ?? 0)) }))
   const data = segments.filter(d => d.value > 0)
   return {
     animation: false,
@@ -1037,6 +1079,8 @@ const pieOption = computed(() => {
 // 雙層圓餅外圈 hover 用：載入該快照逐持股分類，群組成 { 成長型/收益型/短期/中期/長期: [{name,value}] }
 const classifiedHoldings = computed(() => allocationPayload.value?.classifiedHoldings ?? [])
 const holdingsByBucket = computed(() => {
+  const selectedClassBuckets = allocationPayload.value?.selectedClassBuckets
+  if (selectedClassBuckets != null) return selectedClassBuckets
   // 以代號合併同一標的的多筆 broker 持股，避免 tooltip 同名重複多列
   const buckets = { 成長型: {}, 收益型: {}, 短期: {}, 中期: {}, 長期: {} }
   for (const h of classifiedHoldings.value || []) {
@@ -1063,7 +1107,8 @@ const holdingsByBucket = computed(() => {
 // 資料同源（history 的 totalTwd/UsdDeposit + cash/bond/stock + bondShort/Mid/Long + growth/income）。
 const assetClassPieOption = computed(() => {
   const targetDate = hoveredHistoryDate.value ?? latest.value?.snapshotDate
-  const r = categoryHistory.value.find(x => x.snapshotDate === targetDate)
+  const selected = targetDate === latest.value?.snapshotDate ? allocationPayload.value?.selectedAssetClass : null
+  const r = selected ?? categoryHistory.value.find(x => x.snapshotDate === targetDate)
   if (!r) return {}
   const num = k => Math.round(Number(r[k] || 0))
   const twd = num('totalTwdDeposit'), usd = num('totalUsdDeposit')
@@ -1092,7 +1137,7 @@ const assetClassPieOption = computed(() => {
      </div>`
   const fmtTooltip = p => {
     const head = `${escapeHtml(p.name)}：$${Number(p.value).toLocaleString()}（${p.percent}%）`
-    const list = holdingsByBucket.value[p.name]
+    const list = targetDate === latest.value?.snapshotDate ? holdingsByBucket.value[p.name] : null
     if (p.seriesName === '細分' && Array.isArray(list) && list.length) {
       const TOPN = 10
       let rows = list.slice(0, TOPN).map(h => fmtRow(h.name, h.value)).join('')
@@ -1528,6 +1573,11 @@ const allocationLiveLatest = computed(() => withPanelLiveOverlay(
   livePrices.allocation
 ))
 
+const holdingsLentTotal = computed(() =>
+  stockMarketTab.value === '台股' ? holdingPayload.value?.lentAdjustment?.twStockValue : null
+)
+const lentTotalShares = computed(() => holdingPayload.value?.lentHoldings?.totalHeldSharesByCode ?? {})
+
 const stockTableData = computed(() =>
   (customTableData[stockMarketTab.value] ?? []).map(row => overlayLivePrice(
     row,
@@ -1652,6 +1702,9 @@ const fundBarOption = computed(() => {
 })
 
 const chartMarketTab = ref('台股')
+const stockValuesLentTotal = computed(() =>
+  chartMarketTab.value === '台股' ? stockValuesPayload.value?.lentAdjustment?.twStockValue : null
+)
 
 const chartFilteredStocks = computed(() =>
   stockValueMergedStocks.value.filter(s => s.market === chartMarketTab.value)
@@ -1801,6 +1854,8 @@ function onLookthroughPieClick(params, market) {
 .card-title { font-size: 15px; font-weight: 600; color: #1e293b; }
 .card-sub { font-size: 12px; color: #94a3b8; margin-left: 8px; }
 
+.lent-summary-note { margin: 10px 0 0; color: #475569; font-size: 13px; }
+.lent-row-total { color: #0d766b; font-size: 12px; }
 .profit { color: #16a34a; font-weight: 600; }
 .loss { color: #dc2626; font-weight: 600; }
 .stock-tabs { margin-bottom: 4px; }
