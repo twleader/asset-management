@@ -1,5 +1,6 @@
 package com.steven.assets.externalmaterials.client;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.steven.assets.externalmaterials.model.marketdata.FubonMarketData;
 import com.steven.assets.externalmaterials.model.marketdata.FubonMarketJson;
 import com.steven.assets.externalmaterials.service.ExternalApiErrorLogWriter;
@@ -9,7 +10,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -52,6 +57,54 @@ class FubonScheduledMarketClientApiErrorLogTest {
                 (uri, token, body, limit, timeout) -> { throw new AssertionError("must not call transport"); }, writer);
         assertThatThrownBy(() -> disabled.technical("2330", DAY)).hasMessage("DISABLED");
         verifyNoInteractions(writer);
+    }
+
+    @Test void stockBasicAcceptsIndustryAndSecurityCodesWithoutLoggingAnError() {
+        ExternalApiErrorLogWriter writer = mock(ExternalApiErrorLogWriter.class);
+        FubonMarketData.StockBasicRead basic = stockBasicClient(writer, stockBasicPayload()).basic("2330", DAY);
+
+        assertThat(basic.industry()).isEqualTo("24");
+        assertThat(basic.securityType()).isEqualTo("01");
+        assertThat(basic.currency()).isEqualTo("TWD");
+        verifyNoInteractions(writer);
+    }
+
+    @Test void stockBasicAcceptsNullIndustryAndSecurityCodesWithoutLoggingAnError() {
+        ExternalApiErrorLogWriter writer = mock(ExternalApiErrorLogWriter.class);
+        ObjectNode payload = stockBasicPayload().putNull("industry").putNull("securityType");
+        FubonMarketData.StockBasicRead basic = stockBasicClient(writer, payload).basic("2330", DAY);
+
+        assertThat(basic.industry()).isNull();
+        assertThat(basic.securityType()).isNull();
+        assertThat(basic.currency()).isEqualTo("TWD");
+        verifyNoInteractions(writer);
+    }
+
+    @ParameterizedTest(name = "{0}: {1}")
+    @MethodSource("invalidStockBasicFields")
+    void stockBasicRejectsMalformedOptionalFieldsAndLogsExactlyOnce(String field, String jsonValue) {
+        ExternalApiErrorLogWriter writer = mock(ExternalApiErrorLogWriter.class);
+        ObjectNode payload = stockBasicPayload();
+        payload.set(field, FubonMarketJson.parse(jsonValue));
+        FubonScheduledMarketClient client = stockBasicClient(writer, payload);
+
+        assertThatThrownBy(() -> client.basic("2330", DAY)).hasMessage("STOCK_BASIC_SCHEMA_INVALID");
+        verify(writer).record(eq("FUBON_STOCK_BASIC_READ"), eq("個股基本資料查詢"), any(Throwable.class), eq(NOW));
+        verifyNoMoreInteractions(writer);
+    }
+
+    private static Stream<Arguments> invalidStockBasicFields() {
+        return Stream.of(
+                Arguments.of("industry", "24"),
+                Arguments.of("industry", "\"  \""),
+                Arguments.of("industry", "\"2\\t4\""),
+                Arguments.of("industry", "\"" + "2".repeat(101) + "\""),
+                Arguments.of("securityType", "1"),
+                Arguments.of("securityType", "\"  \""),
+                Arguments.of("securityType", "\"0\\t1\""),
+                Arguments.of("securityType", "\"" + "0".repeat(65) + "\""),
+                Arguments.of("currency", "\"24\""),
+                Arguments.of("currency", "\"twd\""));
     }
 
     @Test void task425OutboundFailuresUseTheTwoSeededImmutableErrorLogIdentities() {
@@ -175,6 +228,25 @@ class FubonScheduledMarketClientApiErrorLogTest {
         assertThatThrownBy(() -> cancelledClient.technicalV2("2330", DAY.minusDays(10), DAY))
                 .hasMessage("CANCELLED");
         verifyNoInteractions(writer);
+    }
+
+    private static ObjectNode stockBasicPayload() {
+        return (ObjectNode) FubonMarketJson.parse("""
+                {
+                  "schemaVersion": 1, "symbol": "2330", "market": "台股", "provider": "FUBON_SDK",
+                  "sourceDate": "%s", "observedAt": "%s", "instrumentType": "EQUITY", "exchange": "TWSE",
+                  "sourceMarket": "TSE", "sourceName": "台積電", "industry": "24", "securityType": "01",
+                  "limitUpPrice": null, "limitDownPrice": null, "tradingEligible": true, "tradingStatus": "NORMAL",
+                  "matchingInterval": 0, "boardLot": 1000, "currency": "TWD"
+                }
+                """.formatted(DAY, NOW));
+    }
+
+    private static FubonScheduledMarketClient stockBasicClient(ExternalApiErrorLogWriter writer, ObjectNode payload) {
+        MarketClock clock = mock(MarketClock.class);
+        when(clock.instant()).thenReturn(NOW);
+        return client(clock, writer, (uri, token, body, limit, timeout) ->
+                new FubonScheduledMarketClient.RawResponse(200, payload.toString().getBytes(StandardCharsets.UTF_8)));
     }
 
     private static String technicalBundle(String firstFailedProfile, String firstReason,
