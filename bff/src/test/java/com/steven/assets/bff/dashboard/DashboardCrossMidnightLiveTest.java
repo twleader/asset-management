@@ -178,6 +178,7 @@ class DashboardCrossMidnightLiveTest {
                 case "/api/snapshots/15" -> "{\"id\":15,\"snapshotDate\":\"" + date + "\",\"stocks\":" + STOCKS + "}";
                 case "/api/snapshots/history" -> "[{\"id\":15,\"snapshotDate\":\"" + date + "\"}]";
                 case "/api/market-data/market-status" -> "{\"usMarketOpen\":true}";
+                case "/api/snapshots/15/fubon-lent-holdings" -> "{\"editable\":true,\"positions\":[],\"cashPositions\":[]}";
                 case "/api/market-data/history/prices-on-date" -> """
                         [{"market":"美股","stockCode":"GOOGL","tradingDate":"%s","quoteStatus":"CLOSE_PENDING","price":null},
                          {"market":"美股","stockCode":"VOO","tradingDate":"%s","quoteStatus":"VERIFIED_CLOSE","price":709.64},

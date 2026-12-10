@@ -39,6 +39,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class DashboardPanelServiceTest {
     private static final long ID = 15L;
     private static final String DATE = "2020-01-02";
+    private static final String LENT_PATH = "/api/snapshots/15/fubon-lent-holdings";
+    private static final String EMPTY_LENDING = """
+            {"editable":true,"snapshotId":15,"snapshotDate":"2020-01-02","brokerId":33,
+             "positions":[],"cashPositions":[]}
+            """;
 
     @Test
     void kpisAndCategoryAreSelfContainedAndOnlyRequestBoundedHistory() {
@@ -49,7 +54,8 @@ class DashboardPanelServiceTest {
             assertThat(result.panel()).isEqualTo(panel);
             assertThat(result.snapshotId()).isEqualTo(ID);
             assertThat(result.warnings()).isEmpty();
-            assertThat(result.data()).containsOnlyKeys("snapshot", "history", "mergedStocks", "stockPrices", "liveAssets");
+            assertThat(result.data()).containsOnlyKeys("snapshot", "history", "mergedStocks", "stockPrices", "liveAssets",
+                    "lentHoldings", "lentAdjustment");
             assertNoChildren(result);
             assertThat(rows(result, "history")).extracting(row -> row.get("id")).containsExactly(14, 15);
             assertThat(rows(result, "mergedStocks")).hasSize(4).allSatisfy(row ->
@@ -58,7 +64,7 @@ class DashboardPanelServiceTest {
             assertThat(h.requests).extracting(request -> request.url().getRawQuery())
                     .contains("snapshotId=15");
             assertThat(h.paths()).containsExactlyInAnyOrder("/api/snapshots/15", "/api/snapshots/history",
-                    "/api/market-data/live-assets", "/api/market-data/history/prices-on-date");
+                    "/api/market-data/live-assets", "/api/market-data/history/prices-on-date", LENT_PATH);
             assertOnlyReadRequests(h.requests);
         }
     }
@@ -68,12 +74,12 @@ class DashboardPanelServiceTest {
         Harness h = new Harness();
         DashboardPanelResponse result = h.service.allocation(ID, "assetClass").block();
         assertThat(result.panel()).isEqualTo("allocation");
-        assertThat(result.data()).containsOnlyKeys("snapshot", "history", "classifiedHoldings");
+        assertThat(result.data()).containsOnlyKeys("snapshot", "history", "classifiedHoldings", "lentHoldings", "lentAdjustment");
         assertNoChildren(result);
         assertThat(rows(result, "classifiedHoldings")).containsExactly(Map.of(
                 "stockCode", "0050", "assetClass", "STOCK", "currentValue", 1000));
         assertThat(h.paths()).containsExactlyInAnyOrder("/api/snapshots/15", "/api/snapshots/history",
-                "/api/snapshots/15/holdings-classified");
+                "/api/snapshots/15/holdings-classified", LENT_PATH);
     }
 
     @Test
@@ -119,12 +125,13 @@ class DashboardPanelServiceTest {
         Harness h = new Harness();
         DashboardPanelResponse result = (panel.equals("holdings") ? h.service.holdings(ID) : h.service.stockValues(ID)).block();
         assertThat(result.panel()).isEqualTo(panel);
-        assertThat(result.data()).containsOnlyKeys("snapshot", "mergedStocks", "stockPrices", "marketStatus", "liveAssets");
+        assertThat(result.data()).containsOnlyKeys("snapshot", "mergedStocks", "stockPrices", "marketStatus", "liveAssets",
+                "lentHoldings", "lentAdjustment");
         assertNoChildren(result);
         assertThat(snapshot(result)).containsEntry("usdExchangeRate", 30);
         assertThat(rows(result, "mergedStocks")).hasSize(4);
         assertThat(h.paths()).containsExactlyInAnyOrder("/api/snapshots/15", "/api/market-data/live-assets",
-                "/api/market-data/market-status", "/api/market-data/history/prices-on-date");
+                "/api/market-data/market-status", "/api/market-data/history/prices-on-date", LENT_PATH);
     }
 
     @Test
@@ -173,9 +180,10 @@ class DashboardPanelServiceTest {
         AtomicReference<DashboardPanelResponse> emitted = new AtomicReference<>();
         Disposable request = h.service.kpis(ID).subscribe(emitted::set);
         try {
-            assertThat(started).containsExactlyInAnyOrder("/api/snapshots/15", "/api/snapshots/history", "/api/market-data/live-assets");
+            assertThat(started).containsExactlyInAnyOrder("/api/snapshots/15", "/api/snapshots/history", "/api/market-data/live-assets", LENT_PATH);
             pending.get("/api/snapshots/history").tryEmitValue(response(history(DATE, true)));
             pending.get("/api/market-data/live-assets").tryEmitValue(response(live(DATE)));
+            pending.get(LENT_PATH).tryEmitValue(response(EMPTY_LENDING));
             assertThat(emitted.get()).isNull();
             pending.get("/api/snapshots/15").tryEmitValue(response(detail(DATE)));
             assertThat(emitted.get()).isNotNull();
@@ -276,7 +284,7 @@ class DashboardPanelServiceTest {
         });
         Disposable request = h.service.kpis(ID).subscribe();
         request.dispose();
-        assertThat(started).containsExactlyInAnyOrder("/api/snapshots/15", "/api/snapshots/history", "/api/market-data/live-assets");
+        assertThat(started).containsExactlyInAnyOrder("/api/snapshots/15", "/api/snapshots/history", "/api/market-data/live-assets", LENT_PATH);
         assertThat(cancelled).containsExactlyInAnyOrderElementsOf(started);
     }
 
@@ -387,6 +395,61 @@ class DashboardPanelServiceTest {
     }
 
     @Test
+    void lentHoldingRoutesRelayReadAndConflictWithoutChangingBusinessStatus() {
+        Harness h = new Harness(request -> request.url().getPath().equals(LENT_PATH)
+                && org.springframework.http.HttpMethod.PUT.equals(request.method()) ? failure(409) : null);
+        WebTestClient browser = WebTestClient.bindToController(h.controller())
+                .controllerAdvice(new BusinessErrorAdvice()).build();
+        String path = "/api/bff/dashboard/snapshots/15/fubon-lent-holdings";
+        browser.get().uri(path).exchange().expectStatus().isOk()
+.expectBody().jsonPath("$.editable").isEqualTo(true)
+                .jsonPath("$.displayPositions").isArray().jsonPath("$.confirmationChoices").isArray()
+                .jsonPath("$.totalHeldSharesByCode").exists();
+        browser.put().uri(path).contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("stockCode", "00X1B", "lentShares", 3000,
+                        "expectedCashShares", 2000, "expectedRevision", 0))
+                .exchange().expectStatus().isEqualTo(409)
+                .expectBody().jsonPath("$.message").isEqualTo("upstream unavailable");
+        assertThat(h.requests).extracting(ClientRequest::method)
+                .containsExactly(org.springframework.http.HttpMethod.GET, org.springframework.http.HttpMethod.PUT);
+        assertThat(h.paths()).containsOnly(LENT_PATH);
+    }
+
+    @Test
+    void loanGetPutAndPanelDecodeExactDecimalsFromTheWebClientWire() {
+        String preciseWire = """
+                {"editable":true,"snapshotId":15,"snapshotDate":"2020-01-02","brokerId":33,
+                 "positions":[
+                  {"stockCode":"00X1B","stockName":"合成債券甲","assetClass":"BOND","bondTerm":"SHORT",
+                   "lentShares":3000,"effectiveLentShares":3000,"currentCashShares":0,"referenceCashShares":0,
+                   "estimatedValue":9007199254740992.11,"requiresReconfirmation":false},
+                  {"stockCode":"00X2B","stockName":"合成債券乙","assetClass":"BOND","bondTerm":"SHORT",
+                   "lentShares":1,"effectiveLentShares":1,"currentCashShares":0,"referenceCashShares":0,
+                   "estimatedValue":0.01,"requiresReconfirmation":false}],
+                 "cashPositions":[],
+                 "assetClassBasis":{"cashValue":0.01,"totalTwdDeposit":0.01,"totalUsdDeposit":0,"totalFundValue":0,
+                    "bondValue":0,"stockValue":0,"bondShortValue":0,"bondMidValue":0,"bondLongValue":0,
+                    "growthValue":0,"incomeValue":0,"totalAssets":0.01,"totalTwStockValue":0,
+                    "totalUsStockValue":0,"totalUkStockValue":0},
+                 "classifiedHoldingsBasis":[]}
+                """;
+        Harness h = new Harness(request -> request.url().getPath().equals(LENT_PATH) ? json(preciseWire) : null);
+        BigDecimal firstValue = new BigDecimal("9007199254740992.11");
+        var get = h.service.lentHoldings(ID).block();
+        var put = h.service.confirmLentHoldings(ID, Map.of("stockCode", "00X1B")).block();
+        var panel = h.service.kpis(ID).block().data();
+        for (Map<?, ?> presented : List.of(get, put, (Map<?, ?>) panel.get("lentHoldings"))) {
+            var rows = (List<?>) presented.get("displayPositions");
+            assertThat(((Map<?, ?>) rows.getFirst()).get("estimatedValue")).isEqualTo(firstValue);
+        }
+        var adjusted = (Map<?, ?>) panel.get("lentAdjustment");
+        assertThat(adjusted.get("totalValue")).isEqualTo(new BigDecimal("9007199254740992.12"));
+        assertThat(adjusted.get("totalAssets")).isEqualTo(new BigDecimal("9007199254740992.13"));
+        var assetClass = (Map<?, ?>) panel.get("selectedAssetClass");
+        assertThat(assetClass.get("bondValue")).isEqualTo(new BigDecimal("9007199254740992.12"));
+    }
+
+    @Test
     void legacyLookthroughKeepsItsFallbackWhileNewPanelRejectsThatSameFailure() {
         Harness h = new Harness(request -> request.url().getPath().equals("/api/market-data/etf-holdings") ? failure(503) : null);
         var legacyTw = h.controller().getTwStockLookthrough(ID).block().getBody();
@@ -488,6 +551,7 @@ class DashboardPanelServiceTest {
         return switch (request.url().getPath()) {
             case "/api/snapshots" -> json("[{\"id\":15,\"snapshotDate\":\"" + DATE + "\"}]");
             case "/api/snapshots/15" -> json(detail(DATE));
+            case LENT_PATH -> json(EMPTY_LENDING);
             case "/api/snapshots/history" -> json(history(DATE, request.url().getRawQuery() != null));
             case "/api/market-data/live-assets" -> json(live(DATE));
             case "/api/market-data/market-status" -> json("{\"twMarketOpen\":false,\"usMarketOpen\":false}");

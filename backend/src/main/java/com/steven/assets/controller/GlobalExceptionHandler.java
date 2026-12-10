@@ -4,14 +4,17 @@ import com.steven.assets.security.AdminRequiredException;
 import com.steven.assets.security.TenantAccessException;
 import com.steven.assets.security.UnauthenticatedException;
 import com.steven.assets.service.BackupRemoteUnavailableException;
+import com.steven.assets.service.FubonLentHoldingService;
 import com.steven.assets.service.BackupIndexCommitUncertainException;
 import com.steven.assets.service.BackupIndexRollbackConfirmedException;
 import com.steven.assets.service.BackupLegacyUnavailableException;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.net.URI;
@@ -50,6 +53,19 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     public ProblemDetail handleBadRequest(IllegalArgumentException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    @ExceptionHandler(FubonLentHoldingService.Conflict.class)
+    public ProblemDetail handleFubonLentHoldingConflict(FubonLentHoldingService.Conflict ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ProblemDetail handleUnreadableBody(HttpMessageNotReadableException ex, HandlerMethod handler) {
+        if (FubonLentHoldingController.class.equals(handler.getBeanType())) {
+            return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "無法讀取出借餘額登錄資料");
+        }
+        return handleGeneral(ex);
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)

@@ -4,14 +4,17 @@ import com.steven.assets.dto.AssetSnapshotDto;
 import com.steven.assets.model.AppUser;
 import com.steven.assets.model.AssetSnapshot;
 import com.steven.assets.model.BrokerEntity;
+import com.steven.assets.model.FubonLentHolding;
 import com.steven.assets.model.StockHolding;
 import com.steven.assets.repository.AssetSnapshotRepository;
 import com.steven.assets.repository.AppUserRepository;
 import com.steven.assets.repository.BrokerRepository;
+import com.steven.assets.repository.FubonLentHoldingRepository;
 import com.steven.assets.repository.JpaFubonSyncFreshness;
 import com.steven.assets.service.AssetClassifier;
 import com.steven.assets.service.AssetService;
 import com.steven.assets.service.AssetSnapshotMutationLock;
+import com.steven.assets.service.FubonLentHoldingConfirmation;
 import com.steven.assets.service.FundDividendService;
 import com.steven.assets.service.FundNavService;
 import com.steven.assets.service.MarketDataService;
@@ -74,11 +77,41 @@ import static org.mockito.Mockito.when;
 @Testcontainers
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class FubonSnapshotLockPostgresTest {
+    @Test
+    void fubonSyncPersistsLoanMismatchInTheSameSnapshotAndDoesNotRevertConfirmationOnMatchingShares() {
+        var transaction = new TransactionTemplate(transactionManager);
+        transaction.executeWithoutResult(status -> {
+            var record = new FubonLentHolding(snapshotId, "2330");
+            FubonLentHoldingConfirmation.confirm(record, 250, 1, CLOCK.instant());
+            lentHoldings.save(record);
+        });
+        try {
+            var partialReturn = new FubonInventoryWriter.PreparedPosition(
+                    "2330", 101, new BigDecimal("10"), new BigDecimal("11"), "台積電");
+            writer.replace(9L, snapshotId, TODAY, List.of(partialReturn), false);
+            var originalCash = new FubonInventoryWriter.PreparedPosition(
+                    "2330", 1, new BigDecimal("10"), new BigDecimal("11"), "台積電");
+            writer.replace(9L, snapshotId, TODAY, List.of(originalCash), false);
+
+            transaction.executeWithoutResult(status -> {
+                var persisted = lentHoldings.findBySnapshotIdOrderByStockCode(snapshotId).getFirst();
+                assertThat(persisted.isRequiresReconfirmation()).isTrue();
+                assertThat(persisted.getLentShares()).isEqualTo(250);
+                assertThat(persisted.getReferenceCashShares()).isEqualTo(1);
+                assertThat(persisted.getRevision()).isEqualTo(2);
+                assertThat(persisted.getConfirmedAt()).isEqualTo(CLOCK.instant());
+            });
+        } finally {
+            transaction.executeWithoutResult(status ->
+                    lentHoldings.findBySnapshotIdOrderByStockCode(snapshotId).forEach(entityManager::remove));
+        }
+    }
+
     @TestConfiguration
     static class Config {
         @Bean FubonInventoryWriter inventoryWriter(AssetSnapshotMutationLock lock, AssetSnapshotRepository snapshots,
-                BrokerRepository brokers, SnapshotAggregateCalculator calculator, UserAdminService users, FubonSyncFreshness freshness) {
-            return new FubonInventoryWriter(lock, snapshots, brokers, calculator, users, freshness, CLOCK);
+                BrokerRepository brokers, SnapshotAggregateCalculator calculator, UserAdminService users, FubonSyncFreshness freshness, FubonLentHoldingRepository lentHoldings) {
+            return new FubonInventoryWriter(lock, snapshots, brokers, calculator, users, freshness, lentHoldings, CLOCK);
         }
     }
 
@@ -116,6 +149,7 @@ class FubonSnapshotLockPostgresTest {
     @Autowired BrokerRepository brokerRepository;
     @Autowired AssetSnapshotMutationLock mutationLock;
     @Autowired FubonInventoryWriter writer;
+    @Autowired FubonLentHoldingRepository lentHoldings;
     @Autowired AssetService assetService;
     @Autowired PlatformTransactionManager transactionManager;
     @Autowired EntityManager entityManager;

@@ -576,6 +576,93 @@ test('Dashboard ordinary first-trend errors wait for user retry instead of visib
   f.hide(true)
 })
 
+test('Lending editor retains a cleared record revision and refreshes its frozen confirmation basis on conflict', async () => {
+  const initial = { stockCode: '00719B', currentCashShares: 2400, lentShares: 0, revision: 7 }
+  const changed = { ...initial, currentCashShares: 2600, revision: 9 }
+  const props = { snapshotId: 15, data: { editable: true, displayPositions: [], confirmationChoices: [initial] } }
+  const lentShares = ref(null), visible = ref(false), errorMessage = ref('')
+  const calls = []
+  const bffApi = { dashboard: {
+    async updateFubonLentHolding(id, request) {
+      calls.push([id, request])
+      if (calls.length === 1) throw { response: { status: 409 } }
+    },
+    async fubonLentHoldings() { return props.data }
+  } }
+  const ctx = page('../components/DashboardFubonLentHoldings.vue', [
+    'positions', 'choices', 'selectedChoice', 'referenceCashShares', 'canSave', 'openForm', 'resetAmount', 'save'
+  ], {
+    computed, props, active: true, conflictRequest: null, confirmation: ref(null), editingExisting: ref(false),
+    saving: ref(false), stockCode: ref(''), lentShares, visible, errorMessage, bffApi, emit: () => {}
+  })
+  ctx.openForm()
+  ctx.resetAmount(initial.stockCode)
+  assert.equal(lentShares.value, 0)
+  props.data = { ...props.data, confirmationChoices: [changed] }
+  lentShares.value = 500
+  await ctx.save()
+  assert.match(errorMessage.value, /重新核對/)
+  assert.equal(lentShares.value, 0, 'a conflicted quantity is not resubmitted automatically')
+  lentShares.value = 400
+  await ctx.save()
+  assert.equal(visible.value, false)
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    [15, { stockCode: '00719B', lentShares: 500, expectedCashShares: 2400, expectedRevision: 7 }],
+    [15, { stockCode: '00719B', lentShares: 400, expectedCashShares: 2600, expectedRevision: 9 }]
+  ])
+})
+
+test('Dashboard category pie uses one verified close basis for all slices when lending applies', () => {
+  const hoveredHistoryDate = ref(null)
+  const ctx = page('../views/DashboardView.vue', ['pieOption'], {
+    computed, hoveredHistoryDate, latest: ref({ snapshotDate: today }),
+    categoryHistory: ref([
+      { snapshotDate: today, totalTwdDeposit: 900, totalUsdDeposit: 901, totalTwStockValue: 902,
+        totalUsStockValue: 903, totalUkStockValue: 904, totalFundValue: 905 },
+      { snapshotDate: yesterday, totalUsStockValue: 25 }
+    ]),
+    allocationLiveLatest: ref({ snapshotDate: today, totalTwStockValue: 1000, totalUsStockValue: 1001 }),
+    allocationPayload: ref({
+      selectedAssetClass: { totalTwdDeposit: 400, totalUsdDeposit: 100, totalFundValue: 70 },
+      lentAdjustment: { twStockValue: 660, usStockValue: 310, ukStockValue: 40 }
+    })
+  })
+  const pieValues = () => JSON.parse(JSON.stringify(vm.runInContext(
+    'pieOption.value.series[0].data.map(({ name, value }) => [name, value])', ctx
+  )))
+  assert.deepEqual(pieValues(), [
+    ['台幣存款', 400], ['美元存款', 100], ['台股', 660], ['美股', 310], ['英股', 40], ['信託基金', 70]
+  ])
+  hoveredHistoryDate.value = yesterday
+  assert.deepEqual(pieValues(), [['美股', 25]])
+})
+
+test('Dashboard refreshes verified lending on the current snapshot without refreshing historical panels', async () => {
+  const selectedSnapshotId = { value: 15 }
+  const runs = []
+  const lentPositions = [{ lentShares: 3000 }]
+  const panelNames = ['kpis', 'allocation', 'stock-values', 'holdings']
+  const panels = Object.fromEntries(panelNames.map(panel => [panel, { loading: false }]))
+  panels.trend = { data: { history: [] }, loading: false, context: {} }
+  const ctx = page('../views/DashboardView.vue', ['refreshTrend', 'refreshLentHoldingPanels'], {
+    isMounted: true, livePriceStream: { visible: () => true },
+    panels, selectedSnapshotId, snapshots: { value: [{ id: 15 }] },
+    panelData: () => ({ lentHoldings: { displayPositions: lentPositions } }),
+    retryPanel: panel => runs.push(panel),
+    panelLoader: { run: panel => runs.push(panel) }
+  })
+
+  await ctx.refreshTrend()
+  assert.deepEqual(runs.splice(0), [...panelNames, 'trend'])
+  selectedSnapshotId.value = 14
+  await ctx.refreshTrend()
+  assert.deepEqual(runs.splice(0), ['trend'])
+  selectedSnapshotId.value = 15
+  lentPositions.length = 0
+  await ctx.refreshTrend()
+  assert.deepEqual(runs, ['trend'])
+})
+
 test('Dashboard realtime rollover skips trend after a recent trend refresh', async () => {
   const clock = new Timers(), trendReads = [], selects = []
   const oldSnapshot = { id: 15, snapshotDate: '2026-11-13' }, nextSnapshot = { id: 15, snapshotDate: '2026-11-14' }

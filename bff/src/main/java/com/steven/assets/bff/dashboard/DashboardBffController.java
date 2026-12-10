@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -48,6 +49,17 @@ public class DashboardBffController {
     @GetMapping("/snapshots")
     public Mono<ResponseEntity<List<Map<String, Object>>>> getSnapshots() {
         return panelService.snapshots().map(ResponseEntity::ok);
+    }
+
+    @GetMapping("/snapshots/{id}/fubon-lent-holdings")
+    public Mono<ResponseEntity<Map<String, Object>>> getFubonLentHoldings(@PathVariable Long id) {
+        return panelService.lentHoldings(id).map(ResponseEntity::ok);
+    }
+
+    @PutMapping("/snapshots/{id}/fubon-lent-holdings")
+    public Mono<ResponseEntity<Map<String, Object>>> putFubonLentHoldings(
+            @PathVariable Long id, @RequestBody Map<String, Object> confirmation) {
+        return panelService.confirmLentHoldings(id, confirmation).map(ResponseEntity::ok);
     }
 
     @GetMapping("/panels/kpis/{id}")

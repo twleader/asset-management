@@ -6,6 +6,7 @@ import com.steven.assets.security.CurrentUserContext;
 import com.steven.assets.security.CurrentUserFilter;
 import com.steven.assets.security.TenantFilterAspect;
 import com.steven.assets.service.AssetSnapshotMutationLock;
+import com.steven.assets.service.FubonLentHoldingConfirmation;
 import com.steven.assets.service.MarketDataService;
 import com.steven.assets.service.HoldingCostCachePort;
 import com.steven.assets.service.SnapshotAggregateCalculator;
@@ -377,9 +378,12 @@ class FubonConfiguredOwnerSnapshotPostgresTest {
 
     @Test void deferredCommitFailureNeverPublishesCostsAndKeepsPreviousInventory() {
         tx(() -> {
+            var loan = new FubonLentHolding(snapshotId, "2330");
+            FubonLentHoldingConfirmation.confirm(loan, 200, 1, NOW);
+            em.persist(loan);
             em.createNativeQuery("CREATE OR REPLACE FUNCTION reject_inventory_commit() RETURNS trigger LANGUAGE plpgsql AS "
                     + "'BEGIN RAISE EXCEPTION ''synthetic deferred cost rejection''; RETURN NEW; END'").executeUpdate();
-            em.createNativeQuery("CREATE CONSTRAINT TRIGGER reject_inventory_commit AFTER INSERT ON stock_holding "
+            em.createNativeQuery("CREATE CONSTRAINT TRIGGER reject_inventory_commit AFTER INSERT OR UPDATE ON stock_holding "
                     + "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.investment_cost = 37.04) "
                     + "EXECUTE FUNCTION reject_inventory_commit()").executeUpdate();
         });
@@ -391,11 +395,16 @@ class FubonConfiguredOwnerSnapshotPostgresTest {
                 assertThat(snapshots.findById(snapshotId).orElseThrow().getStocks().stream()
                         .filter(stock -> stock.getBroker().getCode().equals("fubon")).findFirst().orElseThrow().getInvestmentCost())
                         .isEqualByComparingTo("20");
+                var unchanged = em.find(FubonLentHolding.class, new FubonLentHolding.IdKey(snapshotId, "2330"));
+                assertThat(unchanged.isRequiresReconfirmation()).isFalse();
+                assertThat(unchanged.getRevision()).isEqualTo(1);
+                assertThat(unchanged.getLentShares()).isEqualTo(200);
             });
         } finally {
             tx(() -> {
                 em.createNativeQuery("DROP TRIGGER IF EXISTS reject_inventory_commit ON stock_holding").executeUpdate();
                 em.createNativeQuery("DROP FUNCTION IF EXISTS reject_inventory_commit()").executeUpdate();
+                em.remove(em.find(FubonLentHolding.class, new FubonLentHolding.IdKey(snapshotId, "2330")));
             });
         }
     }
@@ -459,8 +468,8 @@ class FubonConfiguredOwnerSnapshotPostgresTest {
             return new FubonBankBalanceSyncService(config, client, users, writer, new FubonBankBalanceOutcomeCounters(), true, clock);
         }
         @Bean FubonInventoryWriter inventoryWriter(AssetSnapshotMutationLock lock, AssetSnapshotRepository snapshots, BrokerRepository brokers,
-                SnapshotAggregateCalculator calculator, UserAdminService users, FubonSyncFreshness freshness, MutableClock clock) {
-            return new FubonInventoryWriter(lock, snapshots, brokers, calculator, users, freshness, clock);
+                SnapshotAggregateCalculator calculator, UserAdminService users, FubonSyncFreshness freshness, FubonLentHoldingRepository lentHoldings, MutableClock clock) {
+            return new FubonInventoryWriter(lock, snapshots, brokers, calculator, users, freshness, lentHoldings, clock);
         }
         @Bean FubonInventorySyncService inventoryService(FubonConfigState config, FubonBrokerClient client, MarketDataService marketData,
                 UserAdminService users, AssetSnapshotRepository snapshots, BrokerRepository brokers, StockRepository stocks, FubonInventoryWriter writer, MutableClock clock, HoldingCostCachePort holdingCostCache) {

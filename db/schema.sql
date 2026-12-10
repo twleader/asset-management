@@ -45,7 +45,7 @@
 --   asset-postgres 是多個 worktree 共用的可變狀態，本檔因此可能短暫含尚未 merge 的表；
 --   那不影響它的標準地位——那些 changeset 其後都會 land，本檔的下一次重產也會自動收斂。
 --
--- 產生當下表數：131 張（對照：SELECT count(*) FROM pg_tables WHERE schemaname='public';）
+-- 產生當下表數：132 張（對照：SELECT count(*) FROM pg_tables WHERE schemaname='public';）
 --
 --
 --
@@ -1810,6 +1810,24 @@ CREATE TABLE public.fubon_intraday_candle_capture (
     CONSTRAINT ck_fubon_intraday_capture_observation CHECK ((captured_at >= request_started_at)),
     CONSTRAINT ck_fubon_intraday_capture_source_day CHECK ((((request_started_at AT TIME ZONE 'Asia/Taipei'::text))::date = source_date)),
     CONSTRAINT ck_fubon_intraday_capture_status CHECK (((status)::text = ANY ((ARRAY['AVAILABLE'::character varying, 'UNAVAILABLE'::character varying, 'CONFLICT'::character varying])::text[])))
+);
+
+
+--
+-- Name: fubon_lent_holding; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fubon_lent_holding (
+    snapshot_id bigint NOT NULL,
+    stock_code character varying(20) NOT NULL,
+    lent_shares bigint NOT NULL,
+    reference_cash_shares bigint NOT NULL,
+    confirmed_at timestamp with time zone NOT NULL,
+    revision bigint NOT NULL,
+    requires_reconfirmation boolean DEFAULT false NOT NULL,
+    CONSTRAINT fubon_lent_holding_lent_shares_check CHECK (((lent_shares >= 0) AND (lent_shares <= '9999999999'::bigint))),
+    CONSTRAINT fubon_lent_holding_reference_cash_shares_check CHECK (((reference_cash_shares >= 0) AND (reference_cash_shares <= '9999999999'::bigint))),
+    CONSTRAINT fubon_lent_holding_revision_check CHECK ((revision > 0))
 );
 
 
@@ -4931,6 +4949,14 @@ ALTER TABLE ONLY public.fubon_historical_daily_candle
 
 
 --
+-- Name: fubon_lent_holding fubon_lent_holding_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fubon_lent_holding
+    ADD CONSTRAINT fubon_lent_holding_pkey PRIMARY KEY (snapshot_id, stock_code);
+
+
+--
 -- Name: fubon_schedule_switch fubon_schedule_switch_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7335,6 +7361,14 @@ ALTER TABLE ONLY public.stock_holding
 
 ALTER TABLE ONLY public.fund_holding
     ADD CONSTRAINT fkq9964x3qa2cdcxgdbqpitmobd FOREIGN KEY (bank_id) REFERENCES public.bank(id);
+
+
+--
+-- Name: fubon_lent_holding fubon_lent_holding_snapshot_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fubon_lent_holding
+    ADD CONSTRAINT fubon_lent_holding_snapshot_id_fkey FOREIGN KEY (snapshot_id) REFERENCES public.asset_snapshot(id) ON DELETE CASCADE;
 
 
 --

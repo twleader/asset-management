@@ -553,3 +553,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/changes/v1.174.0-srpp-voo-completed-evidence.sql
       relativeToChangelogFile: false
+  - include:
+      file: db/changelog/changes/v1.175.0-fubon-lent-holdings.sql
+      relativeToChangelogFile: false

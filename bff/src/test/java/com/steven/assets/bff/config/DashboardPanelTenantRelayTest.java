@@ -45,6 +45,7 @@ class DashboardPanelTenantRelayTest {
                                    "currentValue":300,"investmentCost":250}]}
                                 """.formatted(owner);
                         case "/api/snapshots/history" -> "[{\"id\":15,\"snapshotDate\":\"2020-01-02\",\"totalAssets\":" + owner + "}]";
+                        case "/api/snapshots/15/fubon-lent-holdings" -> "{\"editable\":true,\"positions\":[],\"cashPositions\":[]}";
                         case "/api/snapshots/15/holdings-classified", "/api/market-data/history/prices-on-date" -> "[]";
                         case "/api/market-data/etf-holdings" -> "{\"supported\":false,\"holdings\":[]}";
                         case "/api/market-data/live-assets", "/api/market-data/market-status" -> "{}";
@@ -69,13 +70,15 @@ class DashboardPanelTenantRelayTest {
             service.stockValues(15L).contextWrite(identity).block();
             service.holdings(15L).contextWrite(identity).block();
             service.snapshots().contextWrite(identity).block();
+            service.confirmLentHoldings(15L, Map.of("stockCode", "00X1B")).contextWrite(identity).block();
         }
         for (String owner : List.of("77", "88")) {
             assertThat(requests.stream().filter(request -> owner.equals(request.headers().getFirst(AuthConstants.HDR_USER_ID)))
                     .map(request -> request.url().getPath()).toList())
                     .contains("/api/snapshots/15", "/api/snapshots/history", "/api/snapshots/15/holdings-classified",
                             "/api/market-data/history/prices-on-date", "/api/market-data/etf-holdings",
-                            "/api/market-data/live-assets", "/api/market-data/market-status", "/api/snapshots");
+                            "/api/market-data/live-assets", "/api/market-data/market-status", "/api/snapshots",
+                            "/api/snapshots/15/fubon-lent-holdings");
         }
         assertThat(requests).allSatisfy(request -> assertThat(request.url().getHost()).isEqualTo("business"));
     }
