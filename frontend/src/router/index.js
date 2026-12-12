@@ -135,6 +135,12 @@ const router = createRouter({
       meta: { title: '今日股市分析', icon: 'Sunrise' }
     },
     {
+      path: '/investment-reports',
+      name: 'InvestmentReports',
+      component: () => import('@/views/InvestmentReportsView.vue'),
+      meta: { title: '投資報告', icon: 'Document', requiresAdmin: true }
+    },
+    {
       path: '/trading-radar',
       name: 'TradingRadar',
       component: () => import('@/views/TradingRadarView.vue'),
