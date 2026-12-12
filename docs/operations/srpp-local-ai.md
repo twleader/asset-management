@@ -2,6 +2,10 @@
 
 此功能只將系統已算好的情境數值交給 AI 補充文字。計算引擎、數值雜湊、發布內容與正式 SRPP 規則不受 AI 影響。使用者可選工具、模型及該模型支援的思考程度；本機 Gemma 透過 Ollama 使用，並非單獨寫死的工具。
 
+Task 661 另提供今日股市分析的固定用途。business service 以同一專屬 token 呼叫 exact `POST /market-analysis`，不得由瀏覽器、9090 或任意使用者輸入 prompt 直呼。它只接收封閉格式的台股與美股完成日收盤、統計及近日本地新聞，新聞視為不可信資料；模型只能回傳輸入新聞的 ID，由 business 還原資料及執行既有來源、日期與網址檢查。只接受結構完整的 JSON，無效、未知或重複新聞 ID 會使本次分析失敗。此用途限定 `codex` CLI 的 runtime 目錄首個模型（其預設 effort）或本機 `ollama` 的 `gemma4:31b`；不得自動改用其他模型或引擎。Codex 使用目前訂閱額度，並非離線；Gemma 在本機推論。
+
+兩種用途共用驗證、程序隔離、選擇目錄檢查、執行前即時費用／本機模型證據、工作互斥及 120 秒工作上限。市場分析另限制資料至 200,000 bytes、每指數最多 60 筆收盤及最多 40 則新聞；Ollama 該用途的生成上限為 3,000 tokens，原退休解讀仍為 900 tokens。任何忙碌、逾時、不可用、無法確認費用、錯誤回應或非本機模型均 fail closed，不自動重試或切換。部署有修改此 bridge 時，需按下方安裝流程重新載入 LaunchAgent；單憑存活狀態不能證明模型分析成功。
+
 ## 執行方式與費用限制
 
 | Adapter | 使用方式 | 每次解讀前的限制 |
@@ -52,7 +56,7 @@ python3 -B scripts/srpp-local-ai-bridge.py --check
 python3 -B scripts/install-srpp-local-ai-bridge.py --stop
 ```
 
-`--check` 僅查模型 metadata、登入及費用狀態，不發模型推論；輸出僅含能力清單及安全原因碼。它也遵守共享退避，真 429 時可更新私有負向狀態，不會修改供應商帳戶。安裝器無參數時只讀狀態，不重啟工作。停止會保留 token、registry 和訂閱憑證。重新啟動使用 `--install`；每次明確安裝都會 `kickstart -k` 重新載入程式，因此同一路徑的程式更新也會生效。
+`--check` 僅查模型 metadata、登入及費用狀態，不發模型推論；輸出僅含能力清單及安全原因碼。它也遵守共享退避，真 429 時可更新私有負向狀態，不會修改供應商帳戶。安裝器無參數時只讀狀態，不重啟工作。停止會保留 token、registry 和訂閱憑證。重新啟動使用 `--install`：新工作或切換來源時以 bootstrap 的 RunAtLoad 啟動，不立即重啟；同一路徑的既有工作已載入時才 `kickstart -k`，確保程式更新生效。兩種路徑都讀回 launchctl 狀態，仍應另外確認程序與服務實際可用。失敗結果只含固定 operation 和數值 exitCode，不輸出子程序內容或憑證；124 表示安裝器等待逾時、127 表示無法啟動 launchctl，這兩個值是安裝器分類，不假稱為 launchctl 實際退出碼。
 
 `GET /capabilities` 與 `POST /interpret` 均需 `Authorization: Bearer <token>`。不要在命令列或日誌列印 token；操作程式應從私有檔在記憶體中讀取。HTTP 路徑為 exact match，拒絕 query token、redirect、proxy 及遠端地址。body 最大 2 MiB，輸出最多 20,000 字元，同時僅一個解讀工作。推論 worker 最長 120 秒，逾時終止整個程序群組；CLI／本機模型均沒有自動 fallback。
 

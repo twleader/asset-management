@@ -376,6 +376,12 @@ class TradingRadarServiceOwnerScopeTest {
         // Task 565：非債券美股在首次還原不可用後改試 price-only。adjustedPriceService 是 @Mock，必須明寫
         // thenCallRealMethod，偵測與退避邏輯才會真的執行（不 stub 會回 null 而 NPE 被吞成整列失敗）。
         when(adjustedPriceService.priceOnlyBasis(anyList(), anyList())).thenCallRealMethod();
+        // Task 638：獨立的 price-return 價基使用真實計算；Mockito 預設 null 會在
+        // RadarInputAssembler.withAccumulation() 偽造失敗，掩蓋本測試要驗證的收盤價。
+        var actualPriceBasis = new DistributionAdjustedPriceService();
+        when(adjustedPriceService.priceReturnBasis(anyList(), anyList(), eq("美股")))
+                .thenAnswer(call -> actualPriceBasis.priceReturnBasis(
+                        call.getArgument(0), call.getArgument(1), call.getArgument(2)));
         TradingRadarListBatchPreloader.Entry entry = new TradingRadarListBatchPreloader.Entry(
                 Optional.of(asml), rows, Optional.empty(), Optional.empty(), List.of(),
                 DividendEventEvidenceResolver.Resolution.MISSING,

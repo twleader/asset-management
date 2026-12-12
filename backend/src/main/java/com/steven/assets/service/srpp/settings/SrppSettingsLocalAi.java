@@ -3,6 +3,7 @@ package com.steven.assets.service.srpp.settings;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.steven.assets.dto.SrppSettingsDto.*;
+import com.steven.assets.service.port.MarketAnalysisAiPort;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -18,7 +19,7 @@ import java.util.concurrent.*;
 
 /** Fixed host-local text bridge. No vendor SDK, API key, provider URL, or shell enters business code. */
 @Component
-public final class SrppSettingsLocalAi implements SrppSettingsAiPort {
+public final class SrppSettingsLocalAi implements SrppSettingsAiPort, MarketAnalysisAiPort {
     private static final int MAX_BYTES=2*1024*1024;
     private static final Set<String> CODES=Set.of("AI_UNAUTHORIZED","AI_AUTH_REQUIRED","AI_AUTH_EXPIRED","AI_AUTH_IN_PROGRESS","AI_INVALID_REQUEST","AI_INVALID_SELECTION",
             "AI_CATALOG_STALE","AI_TOOL_UNAVAILABLE","AI_SUBSCRIPTION_REQUIRED","AI_BILLING_UNVERIFIED",
@@ -115,6 +116,34 @@ public final class SrppSettingsLocalAi implements SrppSettingsAiPort {
         try {
             JsonNode raw=call("/interpret",body,Duration.ofSeconds(125));
             requireKeys(raw,"text","execution");if(!raw.path("text").isTextual())throw failure("AI_EXECUTION_FAILED");requireReceiptKeys(raw.path("execution"));
+            AiResult result=SettingsCanonicalJson.bind(raw,AiResult.class);
+            if(result.text()==null||result.text().isBlank()||result.text().length()>20000)throw failure("AI_EMPTY_RESPONSE");
+            validateReceipt(result.execution(),selection,tool.billingMode(),"SUCCEEDED",null);
+            return result;
+        }catch(BridgeFailure rejected) {
+            AiExecution receipt=null;
+            try {
+                if(rejected.body.path("execution").isObject()) {
+                    requireReceiptKeys(rejected.body.path("execution"));
+                    receipt=SettingsCanonicalJson.bind(rejected.body.path("execution"),AiExecution.class);
+                    validateReceipt(receipt,selection,tool.billingMode(),"FAILED",rejected.code);
+                }
+            }catch(RuntimeException invalid){throw failure("AI_EXECUTION_FAILED");}
+            throw new SrppSettingsAiFailure(rejected.code,receipt);
+        }catch(SrppSettingsAiFailure failure){throw failure;}
+        catch(RuntimeException invalid){throw failure("AI_EXECUTION_FAILED");}
+    }
+    @Override public AiResult analyzeMarket(JsonNode market,AiSelection selection) {
+        AiTool tool;
+        try {tool=selected(catalogSnapshot(),selection);}
+        catch(SrppSettingsProblem invalid){throw failure(safeCode(invalid.code()));}
+        ObjectNode body=com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        body.set("selection",SettingsCanonicalJson.tree(selection));body.set("market",market.deepCopy());
+        try {
+            JsonNode raw=call("/market-analysis",body,Duration.ofSeconds(125));
+            requireKeys(raw,"text","execution");
+            if(!raw.path("text").isTextual())throw failure("AI_EXECUTION_FAILED");
+            requireReceiptKeys(raw.path("execution"));
             AiResult result=SettingsCanonicalJson.bind(raw,AiResult.class);
             if(result.text()==null||result.text().isBlank()||result.text().length()>20000)throw failure("AI_EMPTY_RESPONSE");
             validateReceipt(result.execution(),selection,tool.billingMode(),"SUCCEEDED",null);

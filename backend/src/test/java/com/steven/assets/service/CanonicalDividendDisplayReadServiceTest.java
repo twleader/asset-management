@@ -5,6 +5,7 @@ import com.steven.assets.model.CanonicalDividendResolver;
 import com.steven.assets.model.AnnualDividendData;
 import com.steven.assets.security.TenantGuard;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
@@ -29,7 +30,9 @@ class CanonicalDividendDisplayReadServiceTest {
         when(positions.load(1,LocalDate.of(2026,11,5))).thenReturn(new AnnualDividendData.Facts(List.of(new AnnualDividendData.Security("AAPL","Apple","美股")),
                 List.of(new AnnualDividendData.Snapshot(LocalDate.of(2026,1,1),List.of(new AnnualDividendData.Position("AAPL","美股",BigDecimal.TEN)))),
                 List.of(),List.of(),List.of(new AnnualDividendData.Market("美股","美國股市"))));
-        var annual=new AnnualDividendService(owner,positions,port);var result=annual.summary("2026","");
+        var annual=new AnnualDividendService(owner,positions,Clock.fixed(NOW,ZoneOffset.UTC));
+        ReflectionTestUtils.setField(annual,"display",port);
+        var result=annual.summary("2026","");
         assertThat(result.rows()).isEmpty();assertThat(result.gaps()).isEmpty();assertThat(result.currencyTotals()).isEmpty();
     }
     @Test void unresolvedLegacyAlternativesAreCollapsedAndCanonicalEnrichmentIsRetained(){

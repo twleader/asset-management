@@ -1,7 +1,7 @@
 package com.steven.assets.service;
 
 import com.steven.assets.dto.CrawlerExportPathDto;
-import com.steven.assets.model.StockDividendHistory;
+import com.steven.assets.model.CanonicalDividend;
 import com.steven.assets.model.marketdata.MarketDataResults.DividendRateResult;
 import com.steven.assets.model.marketdata.ReadOnlyIntradayData.ReadOnlyIntradayTicks;
 import com.steven.assets.repository.StockDividendHistoryRepository;
@@ -11,7 +11,8 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.Year;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 
@@ -70,23 +71,42 @@ class MarketDataPortDelegationTest {
                 .isSameAs(outcome);
     }
 
-    @Test void coldDividendSyncOccursBetweenTheTwoProjectionsAndRepositoryReads() {
+    @Test void coldDividendReadDoesNotTriggerProjectionOrSync() {
         var repo = mock(StockDividendHistoryRepository.class);
         var projection = mock(DividendCurrentStateProjectionService.class);
         var remote = mock(DividendSyncPort.class);
-        var row = new StockDividendHistory();
-        row.setYear(Year.now().getValue());
-        row.setSource("fixture");
         when(repo.findByStockSinceYear(eq("0050"), eq("台股"), anyInt()))
-                .thenReturn(List.of(), List.of(row));
+                .thenReturn(List.of());
         var service = new DividendHistoryService(repo, projection, remote);
-        assertThat(service.findFromDb("0050", "台股", 10).rows()).hasSize(1);
-        var ordered = inOrder(projection, repo, remote);
-        ordered.verify(projection).projectOne(eq("0050"), eq("台股"), any());
-        ordered.verify(repo).findByStockSinceYear(eq("0050"), eq("台股"), anyInt());
-        ordered.verify(remote).sync("0050", "台股");
-        ordered.verify(projection).projectOne(eq("0050"), eq("台股"), any());
-        ordered.verify(repo).findByStockSinceYear(eq("0050"), eq("台股"), anyInt());
+        assertThat(service.findFromDb("0050", "台股", 10).rows()).isEmpty();
+        verify(repo, times(1)).findByStockSinceYear("0050", "台股", 1900);
+        verifyNoInteractions(projection, remote);
+    }
+
+    @Test void dividendReadUsesCanonicalDisplayPort() {
+        var display = mock(CanonicalDividendDisplayReadPort.class);
+        var key = new CanonicalDividend.Key("0050", "台股");
+        var date = LocalDate.now(ZoneId.of("Asia/Taipei")).minusDays(3);
+        var day = new CanonicalDividend.Day(date, new BigDecimal("2.50"), BigDecimal.ZERO,
+                null, null, "fixture", 1L, 2L, Instant.parse("2026-11-05T08:00:00Z"),
+                "RESOLVED", null, "event-1", true, false);
+        when(display.read(eq(List.of(key)), any(Instant.class)))
+                .thenReturn(Map.of(key, new CanonicalDividend.Display("0050", "台股", List.of(day))));
+
+        var result = new DividendHistoryService(display).findFromDb("0050", "台股", 10);
+
+        assertThat(result.rows()).singleElement().satisfies(row -> {
+            assertThat(row.exDividendDate()).isEqualTo(date.toString());
+            assertThat(row.cashDividend()).isEqualByComparingTo("2.50");
+            assertThat(row.source()).isEqualTo("fixture");
+            assertThat(row.quality()).isEqualTo("RESOLVED");
+        });
+        assertThat(result.annualSummaries()).singleElement().satisfies(summary -> {
+            assertThat(summary.year()).isEqualTo(date.getYear());
+            assertThat(summary.cashDividend()).isEqualByComparingTo("2.50");
+            assertThat(summary.quality()).isEqualTo("RESOLVED");
+        });
+        verify(display, times(1)).read(eq(List.of(key)), any(Instant.class));
     }
 
     @Test void crawlerCooldownRestartsOnlyAfterTheOperationReturns() {

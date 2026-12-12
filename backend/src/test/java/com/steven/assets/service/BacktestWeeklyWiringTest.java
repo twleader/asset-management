@@ -360,13 +360,13 @@ class BacktestWeeklyWiringTest {
                 RadarInputAssembler.Assembled.class, boolean.class, BigDecimal.class,
                 RadarBacktestExecution.InstrumentKind.class,
                 TradingRadarRuleEngine.MarketRegime.class, BigDecimal.class, BigDecimal.class,
-                BigDecimal.class, TradingRadarRuleEngine.FundamentalInput.class);
+                BigDecimal.class, TradingRadarRuleEngine.FundamentalInput.class, UsdFxPurchaseContext.class);
         v13Input.setAccessible(true);
         TradingRadarRuleEngine.StockInput v13 = (TradingRadarRuleEngine.StockInput) v13Input.invoke(
                 newBacktestService(v13Engine), assembled, true, price,
                 RadarBacktestExecution.InstrumentKind.STOCK,
                 TradingRadarRuleEngine.MarketRegime.NEUTRAL, null, null, null,
-                TradingRadarRuleEngine.FundamentalInput.NOT_APPLICABLE);
+                TradingRadarRuleEngine.FundamentalInput.NOT_APPLICABLE, null);
 
         assertThat(v13.dailyCandle())
                 .as("V13 回測路徑漏傳 → promotion 稽核比的是「有週K 的線上」對「沒週K 的回測」")
@@ -381,12 +381,12 @@ class BacktestWeeklyWiringTest {
                 RadarInputAssembler.Assembled.class, boolean.class, BigDecimal.class,
                 TradingRadarRuleEngine.InstrumentType.class,
                 TradingRadarRuleEngine.MarketRegime.class, BigDecimal.class, BigDecimal.class,
-                BigDecimal.class, TradingRadarRuleEngine.FundamentalInput.class);
+                BigDecimal.class, TradingRadarRuleEngine.FundamentalInput.class, UsdFxPurchaseContext.class);
         evaluate.setAccessible(true);
         evaluate.invoke(newBacktestService(legacyEngine), assembled, true, price,
                 TradingRadarRuleEngine.InstrumentType.EQUITY,
                 TradingRadarRuleEngine.MarketRegime.NEUTRAL, null, null, null,
-                TradingRadarRuleEngine.FundamentalInput.NOT_APPLICABLE);
+                TradingRadarRuleEngine.FundamentalInput.NOT_APPLICABLE, null);
 
         ArgumentCaptor<TradingRadarRuleEngine.StockInput> captor =
                 ArgumentCaptor.forClass(TradingRadarRuleEngine.StockInput.class);

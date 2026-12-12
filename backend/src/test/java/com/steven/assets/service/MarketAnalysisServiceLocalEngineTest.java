@@ -18,6 +18,8 @@ import com.steven.assets.repository.TwseIndexDailyHistoryRepository;
 import com.steven.assets.repository.TwseInstitutionalDailyRepository;
 import com.steven.assets.repository.UsIndexDailyHistoryRepository;
 import com.steven.assets.util.MarketZones;
+import com.steven.assets.service.port.MarketAnalysisAiPort;
+import com.steven.assets.dto.SrppSettingsDto.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -67,6 +69,7 @@ class MarketAnalysisServiceLocalEngineTest {
     private MarketDataService marketDataService;
     private MarketAnalysisSendTimeService sendTimeService;
     private TwseInstitutionalDailyRepository institutionalRepo;
+    private MarketAnalysisAiPort marketAi;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @BeforeEach
@@ -80,6 +83,7 @@ class MarketAnalysisServiceLocalEngineTest {
         marketDataService = mock(MarketDataService.class);
         sendTimeService = mock(MarketAnalysisSendTimeService.class);
         institutionalRepo = mock(TwseInstitutionalDailyRepository.class);
+        marketAi = mock(MarketAnalysisAiPort.class);
 
         when(analysisRepo.findById(any())).thenReturn(Optional.empty());
         when(analysisRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -100,7 +104,7 @@ class MarketAnalysisServiceLocalEngineTest {
         MarketAnalysisService svc = new MarketAnalysisService(
                 analysisRepo, settingRepo, twseRepo, usRepo, newsRepo, objectMapper,
                 emailDispatcher, marketDataService, sendTimeService,
-                technical, institutionalRepo, engine, overnight);
+                technical, institutionalRepo, engine, overnight, marketAi);
         ReflectionTestUtils.setField(svc, "apiKey", apiKey);
         ReflectionTestUtils.setField(svc, "defaultModel", "claude-opus-5");
         ReflectionTestUtils.setField(svc, "newsMaxAgeDays", 5);
@@ -262,7 +266,8 @@ class MarketAnalysisServiceLocalEngineTest {
         MarketAnalysisSettingsDto dto = svc.getSettings();
 
         assertEquals(MarketAnalysisService.ENGINE_LOCAL, dto.engine());
-        assertEquals(List.of(MarketAnalysisService.ENGINE_LOCAL, MarketAnalysisService.ENGINE_LLM),
+        assertEquals(List.of(MarketAnalysisService.ENGINE_LOCAL, MarketAnalysisService.ENGINE_LLM,
+                        MarketAnalysisService.ENGINE_CODEX, MarketAnalysisService.ENGINE_GEMMA),
                 dto.availableEngines().stream().map(MarketAnalysisSettingsDto.EngineOption::id).toList());
         // 模型下拉的「內容」不回歸（只斷言數量的話，清單一換代就得再改一次數字）
         assertEquals(List.of("claude-fable-5", "claude-opus-5", "claude-sonnet-5"),
@@ -560,6 +565,152 @@ class MarketAnalysisServiceLocalEngineTest {
         assertEquals("boom", row.getErrorMessage());
         assertNull(row.getBias());
         assertFalse(DailyMarketAnalysis.STATUS_OK.equals(row.getStatus()));
+    }
+
+    @Test
+    void marketAndClaudeShareTradingDayChangeAndKeepTheirMissingValueSemantics() {
+        MarketAnalysisService svc = newService(mock(TechnicalIndicatorService.class), new LocalMarketAnalysisEngine(), "");
+        List<double[]> closes = new ArrayList<>();
+        for (int i = 0; i < 6; i++) closes.add(new double[]{DATE.minusDays(6 - i).toEpochDay(), 100 + i});
+        var indices = objectMapper.createObjectNode();
+        ReflectionTestUtils.invokeMethod(svc, "putIndex", indices, "TAIEX", closes, DATE);
+        assertEquals(5.0, indices.path("TAIEX").path("changes").path("d5").doubleValue(), 0.000001);
+        assertEquals("+5.00%", ReflectionTestUtils.invokeMethod(svc, "changePct", closes, 5));
+        List<double[]> shortSeries = closes.subList(0, 5);
+        ReflectionTestUtils.invokeMethod(svc, "putIndex", indices, "TAIEX", shortSeries, DATE);
+        assertTrue(indices.path("TAIEX").path("changes").path("d5").isNull());
+        assertEquals("N/A", ReflectionTestUtils.invokeMethod(svc, "changePct", shortSeries, 5));
+        List<double[]> zeroBase = new ArrayList<>(closes);
+        zeroBase.set(0, new double[]{DATE.minusDays(6).toEpochDay(), 0});
+        assertEquals("N/A", ReflectionTestUtils.invokeMethod(svc, "changePct", zeroBase, 5));
+        ReflectionTestUtils.invokeMethod(svc, "putIndex", indices, "TAIEX", zeroBase, DATE);
+        assertTrue(indices.path("TAIEX").path("changes").path("d5").isNull());
+    }
+
+    @Test
+    void gemmaUsesOnlyExactLocalModelAndMapsNewsFromInput() throws Exception {
+        engineSetting("gemma");
+        AiModel model = new AiModel("gemma4:31b", "Gemma", List.of(), null);
+        AiTool tool = new AiTool("ollama", "Ollama", "ollama", "LOCAL", true, null, "RUNTIME", List.of(model));
+        when(marketAi.capabilities()).thenReturn(new AiCapabilities(1, "a".repeat(64), List.of(tool)));
+        News input = news("真新聞", "twse", "https://www.twse.com.tw/news", "news", DATE.minusDays(1).atStartOfDay(MarketZones.TW_ZONE).toInstant());
+        when(newsRepo.findByPublishedAtGreaterThanEqualOrderByPublishedAtDesc(any())).thenReturn(List.of(input));
+        when(twseRepo.findByTradingDateGreaterThanEqualOrderByTradingDateAsc(any())).thenReturn(taiexRows(61, DATE.minusDays(1)));
+        when(marketAi.analyzeMarket(any(), any())).thenAnswer(inv -> {
+            com.fasterxml.jackson.databind.JsonNode market = inv.getArgument(0);
+            AiSelection selection = inv.getArgument(1);
+            assertEquals("ollama", selection.toolId());
+            assertEquals("gemma4:31b", selection.model());
+            assertNull(selection.effort());
+            assertEquals(60, market.path("indices").path("TAIEX").path("closes").size());
+            assertTrue(market.path("indices").path("TAIEX").path("changes").path("d60").isNumber());
+            assertEquals("n0", market.path("news").get(0).path("id").asText());
+            return aiResult(selection, "{\"bias\":\"BULLISH\",\"confidence\":70,\"summary\":\"摘要\",\"keyFactors\":[\"因素\"],\"newsIds\":[\"n0\"],\"twContext\":\"台股\",\"usContext\":\"美股\"}");
+        });
+        MarketAnalysisService svc = newService(mock(TechnicalIndicatorService.class), new LocalMarketAnalysisEngine(), "");
+        DailyMarketAnalysis row = svc.generate(DATE, "manual");
+        assertEquals("OK", row.getStatus());
+        assertEquals("gemma:gemma4:31b", row.getModel());
+        assertTrue(row.getNewsHighlights().contains("真新聞"));
+        assertNull(ReflectionTestUtils.getField(svc, "anthropicClient"));
+    }
+
+    @Test
+    void codexUsesRuntimeDefaultAndRejectsInventedNewsAndDuplicateJsonKeys() {
+        engineSetting("codex");
+        AiModel model = new AiModel("gpt-6.1-sol", "Codex", List.of("high"), "high");
+        AiTool tool = new AiTool("codex", "Codex", "codex_cli", "SUBSCRIPTION", true, null, "RUNTIME", List.of(model));
+        when(marketAi.capabilities()).thenReturn(new AiCapabilities(1, "b".repeat(64), List.of(tool)));
+        when(marketAi.analyzeMarket(any(), any())).thenAnswer(inv -> {
+            AiSelection selection = inv.getArgument(1);
+            assertEquals("codex", selection.toolId());
+            assertEquals("high", selection.effort());
+            return aiResult(selection, "{\"bias\":\"BULLISH\",\"confidence\":70,\"summary\":\"摘要\",\"keyFactors\":[\"因素\"],\"newsIds\":[\"n0\"],\"twContext\":\"台股\",\"usContext\":\"美股\"}");
+        });
+        MarketAnalysisService svc = newService(mock(TechnicalIndicatorService.class), new LocalMarketAnalysisEngine(), "");
+        DailyMarketAnalysis row = svc.generate(DATE, "manual");
+        assertEquals("FAILED", row.getStatus());
+        assertNull(row.getSummary());
+        verify(emailDispatcher, never()).dispatchDaily(any());
+        assertNull(ReflectionTestUtils.getField(svc, "anthropicClient"));
+        org.mockito.Mockito.doAnswer(inv -> aiResult(inv.getArgument(1),
+                "{\"bias\":\"BULLISH\",\"bias\":\"NEUTRAL\",\"confidence\":70,\"summary\":\"摘要\",\"keyFactors\":[\"因素\"],\"newsIds\":[],\"twContext\":\"台股\",\"usContext\":\"美股\"}"))
+                .when(marketAi).analyzeMarket(any(), any());
+        assertEquals("FAILED", svc.generate(DATE, "manual").getStatus());
+    }
+
+    @Test
+    void unavailableModelFailsWithoutFallbackOrSendingMail() {
+        engineSetting("gemma");
+        when(marketAi.capabilities()).thenReturn(new AiCapabilities(1, "a".repeat(64), List.of()));
+        MarketAnalysisService svc = newService(mock(TechnicalIndicatorService.class), new LocalMarketAnalysisEngine(), "");
+        DailyMarketAnalysis row = svc.generate(DATE, "manual");
+        assertEquals("FAILED", row.getStatus());
+        assertNull(row.getSummary());
+        verify(marketAi, never()).analyzeMarket(any(), any());
+        verify(emailDispatcher, never()).dispatchDaily(any());
+        assertNull(ReflectionTestUtils.getField(svc, "anthropicClient"));
+    }
+
+    @Test
+    void failureAndInterruptionMarkerClearOldSuccessAndPreserveManualMailDeduplication() {
+        engineSetting("gemma");
+        AiModel model = new AiModel("gemma4:31b", "Gemma", List.of(), null);
+        AiTool tool = new AiTool("ollama", "Ollama", "ollama", "LOCAL", true, null, "RUNTIME", List.of(model));
+        when(marketAi.capabilities()).thenReturn(new AiCapabilities(1, "a".repeat(64), List.of(tool)));
+        DailyMarketAnalysis existing = new DailyMarketAnalysis();
+        existing.setAnalysisDate(DATE);existing.setStatus("OK");existing.setSummary("舊結果");
+        Instant alreadySent = Instant.parse("2026-08-14T01:00:00Z");existing.setEmailSentAt(alreadySent);
+        when(analysisRepo.findById(DATE)).thenReturn(Optional.of(existing));
+        List<String> statuses = new ArrayList<>();
+        when(analysisRepo.save(any())).thenAnswer(inv -> {
+            DailyMarketAnalysis saved = inv.getArgument(0);
+            statuses.add(saved.getStatus());
+            assertNull(saved.getSummary());
+            return saved;
+        });
+        when(marketAi.analyzeMarket(any(), any())).thenThrow(new com.steven.assets.service.srpp.settings.SrppSettingsAiFailure("AI_TIMEOUT", null));
+        MarketAnalysisService svc = newService(mock(TechnicalIndicatorService.class), new LocalMarketAnalysisEngine(), "");
+        DailyMarketAnalysis row = svc.generate(DATE, "manual");
+        assertEquals(List.of("FAILED", "FAILED"), statuses);
+        assertEquals("FAILED", row.getStatus());
+        assertTrue(row.getErrorMessage().contains("AI_TIMEOUT"));
+        assertEquals(alreadySent, row.getEmailSentAt());
+        assertNull(row.getBatchId());
+        verify(emailDispatcher, never()).dispatchDaily(any());
+    }
+
+    @Test
+    void concurrentManualAndScheduledTriggersDoNotQueueOrExposeOldSuccess() throws Exception {
+        engineSetting("codex");
+        AiModel model = new AiModel("gpt-6.1-sol", "Codex", List.of("high"), "high");
+        AiTool tool = new AiTool("codex", "Codex", "codex_cli", "SUBSCRIPTION", true, null, "RUNTIME", List.of(model));
+        when(marketAi.capabilities()).thenReturn(new AiCapabilities(1, "b".repeat(64), List.of(tool)));
+        java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        when(marketAi.analyzeMarket(any(), any())).thenAnswer(inv -> {
+            entered.countDown();
+            assertTrue(release.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            return aiResult(inv.getArgument(1), "{\"bias\":\"NEUTRAL\",\"confidence\":50,\"summary\":\"摘要\",\"keyFactors\":[\"因素\"],\"newsIds\":[],\"twContext\":\"台股\",\"usContext\":\"美股\"}");
+        });
+        when(marketDataService.isTwTradingDay(any())).thenReturn(false);
+        MarketAnalysisService svc = newService(mock(TechnicalIndicatorService.class), new LocalMarketAnalysisEngine(), "");
+        svc.scheduleForSend(DATE, "scheduled");
+        assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        assertEquals("PROCESSING", svc.latest().getStatus());
+        assertNull(svc.latest().getSummary());
+        assertEquals("PROCESSING", svc.generate(DATE, "manual").getStatus());
+        svc.scheduleForSend(DATE, "second-scheduled");
+        release.countDown();
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(5)).until(() -> svc.latest() == null);
+        verify(marketAi, org.mockito.Mockito.times(1)).analyzeMarket(any(), any());
+    }
+
+    private static AiResult aiResult(AiSelection selection, String text) {
+        AiExecution execution = new AiExecution(selection.toolId(), selection.model(), selection.effort(),
+                selection.model(), "PROVIDER_REPORTED", selection.toolId().equals("ollama") ? "LOCAL" : "SUBSCRIPTION",
+                "1", Instant.now().toString(), Instant.now().toString(), "SUCCEEDED", null);
+        return new AiResult(text, execution);
     }
 
     // ===== 測試資料工具 =====

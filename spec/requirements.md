@@ -3153,6 +3153,19 @@ FROM stock_price_history WHERE market='台股';
 - [ ] 台指期與美股同步大漲或大跌時，盤前方向對稱反映同向衝擊。訊號相反或資料缺失時不宣稱同向確認。
 
 
+#### Requirement 78 補充：Codex 與 Gemma 4 31B 分析引擎（Task 661）
+
+**User Story:** 作為系統擁有者，我希望在「今日股市分析」選擇 Codex 或本機 Gemma 4 31B，讓手動及既有自動分析能使用所選引擎綜合行情與近期新聞，並明確看到失敗及來源。
+
+- [ ] 引擎下拉由後端提供 `local`（本機規則）、`llm`（Claude API）、`codex`（Codex 訂閱）及 `gemma`（本機 Gemma 4 31B）；原設定及預設不變、各次變更下次分析生效。此處取代本 Requirement 先前「兩選項」清單。既有模型及思考深度僅控制 Claude API，其他三檔停用但保留原值與文案說明；ADMIN 權限不變。
+- [ ] `codex` 必須實際呼叫主機上已安裝的 Codex CLI，使用目前可用目錄中 `codex` 工具首個 runtime 模型及其預設 effort；`gemma` 必須實際呼叫既有 Ollama `ollama` 工具的 `gemma4:31b`，不可使用雲端或替代模型。每次解析最新目錄，無法證明時顯示失敗，不自動切至別的引擎、模型、API、付費點數或 Claude。Codex 非離線且消耗既有訂閱額度；Gemma 由本機推論，不標示為 Claude。
+- [ ] 兩者綜合既有 DB 台股及美股日線與近日本地新聞作台灣繁體中文研判；無新聞時回空新聞清單，無資料如實呈現。結果沿既有 bias、confidence、summary、keyFactors、newsHighlights、twContext、usContext 格式供頁面、歷史、既有唯讀 API 及郵件使用；model 記錄實際請求的具體模型及引擎，來源無法確證時不得聲稱已驗證實際型號。僅接受結構有效的結果，失敗不保留前次成功內容或寄信。
+- [ ] 新聞為不可信外部內容，不得當成指令。模型只輸出它選取的輸入新聞 ID；系統僅以本次輸入的確定 ID 還原標題、來源、URL 與日期，未知或重複 ID 不得造成憑空新聞；沿用既有時效、來源與安全網址過濾。不新增任意 prompt、命令或工具執行 API。
+- [ ] 新引擎保留 ADMIN 手動分析、交易日及各寄送時間排程、開機 self-heal、互斥及郵件去重語意。失敗、逾時、橋接不可用或模型回覆不合法時狀態 FAILED 並顯示不洩漏敏感資料的原因；不套用 Anthropic 金鑰提示。同步分析耗時受限，不能阻塞共用排程池；運算期間讀取不得將前一次 OK 冒充本次成功；服務重啟不偽稱成功或造成永久在製狀態。
+- [ ] 主機 AI bridge 安裝／更新避免 bootstrap 剛載入的新工作立即再強制重啟：當本次已 bootstrap 時只做啟動讀回；同一既有 plist 已載入且明確 install 更新同路徑程式時仍必須 kickstart 取代程序。失敗保留固定步驟與整數退出碼供診斷，不輸出 token、registry、stdout／stderr、帳號或模型內容；不得宣稱已知先前 `JOB_RESTART_FAILED` 根因。保留狀態檔與認證。
+- [ ] 網頁手動產生經 frontend Nginx 的 exact `/api/bff/today-market-analysis/generate` 轉發須容許完整分析等待：`proxy_read_timeout 200s`，維持現有 BFF 180 秒、瀏覽器 200 秒限制及原本 headers、body 上限、BFF 認證與 method 權限；通用 `/api/` 維持 60 秒；其他既有專屬 location 的 timeout 維持原值。以 Nginx 設定測試與部署後請求驗證，不能只核對 Axios 設定。
+- [ ] 共用既有主機 bridge 的認證、程序隔離、費用及本機模型證據檢查、逾時、單工作互斥與 no-fallback 邊界；市場分析新增專用固定用途請求，不改既有退休情境解讀合約。測試覆蓋兩引擎及舊路徑、選單與設定、排程及寄信、失敗與逾時、新聞不可信與憑空新聞，並以部署後實際連線驗證；模型或訂閱不可用時如實回報而非宣稱成功。
+
 ### Requirement 79: 今日股市分析與資產配置建議的 Docker 外部唯讀 API（Nginx 9090 第七、八條路由）
 
 **User Story:** 作為系統擁有者或外部自動化工具，我希望不經 Google OAuth 登入即可從 Docker host 或 Tailscale 私網讀取「今日股市分析」的最近一筆判斷與「資產配置建議」的最新一筆，以便把它們接進我自己的排程、通知或看板，不必先登入系統網頁。

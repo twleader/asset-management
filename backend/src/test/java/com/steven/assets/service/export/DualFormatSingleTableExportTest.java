@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.steven.assets.model.AssetTransaction;
 import com.steven.assets.model.CommodityPriceHistory;
 import com.steven.assets.model.ExchangeRateHistory;
+import com.steven.assets.model.ExchangeRateSourceCapture;
 import com.steven.assets.model.RealizedGain;
 import com.steven.assets.model.TwseIndexDailyHistory;
 import com.steven.assets.model.UsIndexDailyHistory;
@@ -35,6 +36,7 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -206,6 +208,18 @@ class DualFormatSingleTableExportTest {
         return List.of(a, b);
     }
 
+    private static ExchangeRateHistory verifiedRate() {
+        var capture = ExchangeRateSourceCapture.builder().id(987654321L).provider("BANK_OF_TAIWAN")
+                .rateBasis("BANK_SPOT_SELLING").sourceUrl("https://rate.bot.com.tw/xrt/flcsv/0/day")
+                .capturedAt(Instant.parse("2026-07-30T01:00:00Z")).sourceSha256("a".repeat(64)).build();
+        var buy = new BigDecimal("32.0000");
+        var sell = new BigDecimal("32.2000");
+        return ExchangeRateHistory.builder().currency("USD").rateDate(D1).buyRate(buy).sellRate(sell)
+                .sourceCapture(capture).sourceMemberSha256(
+                        ExchangeRateSourceCapture.memberSha(capture.getSourceSha256(), "USD", D1, buy, sell))
+                .build();
+    }
+
     private static List<TwseIndexDailyHistory> twseIndex() {
         TwseIndexDailyHistory a = new TwseIndexDailyHistory();
         a.setTradingDate(D1); a.setOpenPoint(new BigDecimal("23000.00"));
@@ -255,7 +269,33 @@ class DualFormatSingleTableExportTest {
         @Test
         void 台幣兌美元匯率() throws Exception {
             stubAll();
-            assertSameWorkbook(golden("exchange_rate"), read(service.exportExchangeRates("USD", D1, D2)));
+            Workbook expected = golden("exchange_rate");
+            Workbook actual = read(service.exportExchangeRates("USD", D1, D2));
+            Sheet actualSheet = actual.getSheetAt(0);
+            List<String> headers = List.of("日期", "買入匯率", "賣出匯率", "中間價", "價基", "來源",
+                    "原文SHA256", "來源成員SHA256", "取得時間", "即期來源已驗證");
+            assertThat(actualSheet.getRow(0).getLastCellNum()).isEqualTo((short) headers.size());
+            for (int i = 0; i < headers.size(); i++) {
+                assertThat(actualSheet.getRow(0).getCell(i).getStringCellValue()).isEqualTo(headers.get(i));
+            }
+            // Task 583 adds source provenance and deliberately stops labelling unknown legacy data as spot.
+            // Assert the new fields first, then compare all four original columns to the independent golden.
+            for (int ri = 1; ri <= 2; ri++) {
+                Row row = actualSheet.getRow(ri);
+                assertThat(row.getCell(4).getStringCellValue()).isEqualTo("UNKNOWN");
+                for (int ci = 5; ci <= 8; ci++) assertThat(row.getCell(ci)).isNull();
+                assertThat(row.getCell(9).getStringCellValue()).isEqualTo("否");
+            }
+            expected.getSheetAt(0).getRow(0).getCell(1).setCellValue("買入匯率");
+            expected.getSheetAt(0).getRow(0).getCell(2).setCellValue("賣出匯率");
+            for (int ri = 0; ri <= actualSheet.getLastRowNum(); ri++) {
+                Row row = actualSheet.getRow(ri);
+                for (int ci = 4; ci < headers.size(); ci++) {
+                    Cell cell = row.getCell(ci);
+                    if (cell != null) row.removeCell(cell);
+                }
+            }
+            assertSameWorkbook(expected, actual);
         }
 
         @Test
@@ -295,10 +335,13 @@ class DualFormatSingleTableExportTest {
             // 油價金價：BRENT 全缺 → 第 1 列的第 2 欄不存在
             Row commodity = read(service.exportCommodityPrices(D1, D2)).getSheetAt(0).getRow(1);
             assertThat(commodity.getCell(2)).as("BRENT 缺值 → 該格不存在").isNull();
-            // 匯率：D2 無牌告 → 第 2 列只剩日期一格
+            // 匯率：D2 無牌告 → 買入、賣出與中間價均不建格；來源狀態欄仍須存在
             Row rate = read(service.exportExchangeRates("USD", D1, D2)).getSheetAt(0).getRow(2);
             assertThat(rate.getCell(1)).isNull();
-            assertThat(rate.getLastCellNum()).isEqualTo((short) 1);
+            assertThat(rate.getCell(2)).isNull();
+            assertThat(rate.getCell(3)).isNull();
+            assertThat(rate.getCell(4).getStringCellValue()).isEqualTo("UNKNOWN");
+            assertThat(rate.getCell(9).getStringCellValue()).isEqualTo("否");
             // 指數：D2 只有收盤 → open/high/low 三格不存在、收盤仍在
             Row idx = read(service.exportIndexDaily("TWSE", D1, D2)).getSheetAt(0).getRow(2);
             assertThat(idx.getCell(1)).isNull();
@@ -316,13 +359,48 @@ class DualFormatSingleTableExportTest {
         void 數值與缺值() throws Exception {
             stubAll();
             JsonNode rows = json(service.exchangeRatesDoc("USD", D1, D2)).at("/sheets/0/tables/0/rows");
-            assertThat(rows.get(0).get("即期買入").isNumber()).isTrue();
-            assertThat(rows.get(0).get("即期買入").decimalValue()).isEqualByComparingTo("32.0000");
-            assertThat(rows.get(1).get("即期買入").isNull()).as("缺值是 null，不是 0 或空字串").isTrue();
+            assertThat(rows.get(0).get("買入匯率").isNumber()).isTrue();
+            assertThat(rows.get(0).get("買入匯率").decimalValue()).isEqualByComparingTo("32.0000");
+            assertThat(rows.get(1).get("買入匯率").isNull()).as("缺值是 null，不是 0 或空字串").isTrue();
+            assertThat(rows.get(1).get("賣出匯率").isNull()).isTrue();
+            assertThat(rows.get(1).get("中間價").isNull()).isTrue();
+            for (JsonNode row : rows) {
+                assertThat(row.path("價基").asText()).isEqualTo("UNKNOWN");
+                for (String field : List.of("來源", "原文SHA256", "來源成員SHA256", "取得時間"))
+                    assertThat(row.get(field).isNull()).as(field).isTrue();
+                assertThat(row.path("即期來源已驗證").isBoolean()).isTrue();
+                assertThat(row.path("即期來源已驗證").asBoolean()).isFalse();
+            }
 
             JsonNode idx = json(service.indexDailyDoc("TWSE", D1, D2)).at("/sheets/0/tables/0/rows");
             assertThat(idx.get(1).get("開盤").isNull()).isTrue();
             assertThat(idx.get(1).get("收盤").decimalValue()).isEqualByComparingTo("23200.00");
+        }
+
+        @Test
+        @DisplayName("已驗證來源的價基與稽核資訊在 Excel 及 JSON 保持一致，不洩露內部 capture")
+        void 已驗證匯率來源與價基() throws Exception {
+            ExchangeRateHistory rate = verifiedRate();
+            when(rateHistRepo.findByCurrencyAndRateDateBetweenOrderByRateDateAsc(anyString(), any(), any()))
+                    .thenReturn(List.of(rate));
+            Row excel = read(service.exportExchangeRates("USD", D1, D2)).getSheetAt(0).getRow(1);
+            assertThat(excel.getCell(1).getNumericCellValue()).isEqualTo(32.0);
+            assertThat(excel.getCell(2).getNumericCellValue()).isEqualTo(32.2);
+            assertThat(excel.getCell(4).getStringCellValue()).isEqualTo("BANK_SPOT_SELLING");
+            assertThat(excel.getCell(5).getStringCellValue()).isEqualTo("BANK_OF_TAIWAN");
+            assertThat(excel.getCell(6).getStringCellValue()).isEqualTo("a".repeat(64));
+            assertThat(excel.getCell(7).getStringCellValue()).isEqualTo(rate.getSourceMemberSha256());
+            assertThat(excel.getCell(8).getStringCellValue()).isEqualTo("2026-07-30T01:00:00Z");
+            assertThat(excel.getCell(9).getStringCellValue()).isEqualTo("是");
+            JsonNode row = json(service.exchangeRatesDoc("USD", D1, D2)).at("/sheets/0/tables/0/rows/0");
+            assertThat(row.path("價基").asText()).isEqualTo("BANK_SPOT_SELLING");
+            assertThat(row.path("來源").asText()).isEqualTo("BANK_OF_TAIWAN");
+            assertThat(row.path("原文SHA256").asText()).isEqualTo("a".repeat(64));
+            assertThat(row.path("來源成員SHA256").asText()).isEqualTo(rate.getSourceMemberSha256());
+            assertThat(row.path("取得時間").asText()).isEqualTo("2026-07-30T01:00:00Z");
+            assertThat(row.path("即期來源已驗證").isBoolean()).isTrue();
+            assertThat(row.path("即期來源已驗證").asBoolean()).isTrue();
+            assertThat(row.toString()).doesNotContain("sourceCapture", "rawBody", "987654321");
         }
 
         @Test

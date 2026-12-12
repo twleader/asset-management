@@ -4,6 +4,8 @@ import com.steven.assets.dto.AssetTransactionDto;
 import com.steven.assets.model.*;
 import com.steven.assets.repository.*;
 import com.steven.assets.security.*;
+import com.steven.assets.service.tradereport.TradeReportFeeEventStore;
+import com.steven.assets.service.tradereport.TradeReportLedgerGuard;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,6 +42,8 @@ class TransactionAssetClassPostgresTest {
     @MockitoBean CurrentUserContext user;
     @MockitoBean StockMasterService stockMaster;
     @MockitoBean SettingsClassificationResolver settings;
+    @MockitoBean TradeReportLedgerGuard reportGuard;
+    @MockitoBean TradeReportFeeEventStore feeEvents;
     @Autowired AssetTransactionService service;
     @Autowired AssetTransactionRepository ledger;
     @Autowired FundClassOverrideRepository overrides;
@@ -58,6 +62,8 @@ class TransactionAssetClassPostgresTest {
     }
     @Test void sharedAuthorityChangesAtomicallyAndOldClientPreservesClassificationAndProductType() {
         var saved = service.createAssetTransaction(request("收益基金", new AssetTransactionDto.AssetClassChange("BOND")));
+        verify(reportGuard).lock(1L);
+        verify(reportGuard).rejectEmailCollision(1L, LocalDate.of(2026, 11, 7), null, "買", "台股", "銀行", null);
         assertThat(saved.assetType()).isEqualTo("基金");
         assertThat(saved.effectiveAssetClass()).isEqualTo("BOND");
         tx(() -> assertThat(overrides.findById("收益基金").orElseThrow().getAssetClass()).isEqualTo("BOND"));

@@ -35,6 +35,7 @@ class HistoryDtoJsonCompatibilityTest {
             else if (field.getType() == Instant.class) value = Instant.parse("2026-10-20T01:02:03Z").plusSeconds(ordinal);
             else if (field.getType() == Long.class) value = 10000000000L + ordinal;
             else if (field.getType() == Integer.class) value = 2020 + ordinal;
+            else if (field.getType() == ExchangeRateSourceCapture.class) value = capture();
             else throw new AssertionError("Add fixture for " + field);
             field.set(row, value);
             ordinal++;
@@ -51,11 +52,46 @@ class HistoryDtoJsonCompatibilityTest {
         assertThat(mapper.valueToTree(HistoryDto.ExchangeRateHistory.from(row)).has("midRate")).isTrue();
         assertThat(mapper.valueToTree(HistoryDto.ExchangeRateHistory.from(row)).has("fundValuationRate")).isTrue();
     }
+    @Test
+    void verifiedExchangeRateMetadataIsProjectedWithoutInternalCapture() throws Exception {
+        var capture = capture();
+        var date = LocalDate.of(2026, 7, 30);
+        var buy = new BigDecimal("32.0000");
+        var sell = new BigDecimal("32.2000");
+        var member = ExchangeRateSourceCapture.memberSha(capture.getSourceSha256(), "USD", date, buy, sell);
+        var row = ExchangeRateHistory.builder().id(42L).currency("USD").rateDate(date)
+                .buyRate(buy).sellRate(sell).sourceCapture(capture).sourceMemberSha256(member).build();
+        assertSameJson(row);
+        var json = mapper.valueToTree(HistoryDto.ExchangeRateHistory.from(row));
+        assertThat(json.path("id").asLong()).isEqualTo(42L); // history ID, not capture ID
+        assertThat(json.path("rateBasis").asText()).isEqualTo("BANK_SPOT_SELLING");
+        assertThat(json.path("source").asText()).isEqualTo("BANK_OF_TAIWAN");
+        assertThat(json.path("sourceSha256").asText()).isEqualTo("a".repeat(64));
+        assertThat(json.path("sourceMemberSha256").asText()).isEqualTo(member);
+        assertThat(json.path("sourceUrl").asText()).isEqualTo("https://rate.bot.com.tw/xrt/flcsv/0/day");
+        assertThat(json.path("fetchedAt")).isEqualTo(mapper.valueToTree(capture.getCapturedAt()));
+        assertThat(json.path("spotBasisVerified").asBoolean()).isTrue();
+        assertThat(json.has("sourceCapture")).isFalse();
+        assertThat(json.has("rawBody")).isFalse();
+        assertThat(json.toString()).doesNotContain("987654321", "raw_body");
+    }
+
+    private static ExchangeRateSourceCapture capture() {
+        return ExchangeRateSourceCapture.builder().id(987654321L).provider("BANK_OF_TAIWAN")
+                .rateBasis("BANK_SPOT_SELLING").sourceUrl("https://rate.bot.com.tw/xrt/flcsv/0/day")
+                .capturedAt(Instant.parse("2026-07-30T01:00:00Z")).sourceSha256("a".repeat(64)).build();
+    }
     private void assertSameJson(Object row) throws Exception {
         Class<?> dto = Class.forName(HistoryDto.class.getName() + "$" + row.getClass().getSimpleName());
         Object projection = dto.getMethod("from", row.getClass()).invoke(null, row);
         com.fasterxml.jackson.databind.JsonNode projectedJson = mapper.valueToTree(projection);
         com.fasterxml.jackson.databind.JsonNode originalJson = mapper.valueToTree(row);
+        // Task 583: the metadata-only ORM relation is internal, not an HTTP field.
+        // Keep comparing every other field (including nulls and derived metadata).
+        if (row instanceof ExchangeRateHistory) {
+            assertThat(projectedJson.has("sourceCapture")).isFalse();
+            ((com.fasterxml.jackson.databind.node.ObjectNode) originalJson).remove("sourceCapture");
+        }
         assertThat(projectedJson).isEqualTo(originalJson);
     }
 }
