@@ -9,6 +9,7 @@ from pathlib import Path
 
 PATH = "/api/srpp/ai-flow/events"
 LOCAL = "http://127.0.0.1:9090"
+ARCHIVE = "/api/srpp/investment-reports"
 LEGACY = {
     "/api/quotes", "/api/quotes/one", "/api/public/market-index", "/api/assets/latest",
     "/api/public/exchange-rate/usd-twd", "/api/public/crawler-data/rescan",
@@ -41,8 +42,9 @@ def owned(data, dns):
     if set(host) != {"Handlers"} or not isinstance(host["Handlers"], dict):
         raise ValueError("Web host 的欄位不是既有 Handlers")
     handlers = host["Handlers"]
-    if set(handlers) not in (LEGACY, LEGACY | {PATH}):
-        raise ValueError("managed paths 不符；missing=" + repr(sorted(LEGACY - set(handlers))) + " extra=" + repr(sorted(set(handlers) - LEGACY - {PATH})))
+    optional = {PATH, ARCHIVE, "/api/public/srpp/order-plan", "/api/public/srpp/symbol-rule-facts"}
+    if not LEGACY <= set(handlers) or set(handlers) - LEGACY - optional:
+        raise ValueError("managed paths 不符；missing=" + repr(sorted(LEGACY - set(handlers))) + " extra=" + repr(sorted(set(handlers) - LEGACY - optional)))
     for path, handler in handlers.items():
         if handler != {"Proxy": LOCAL + path}:
             raise ValueError("handler proxy 不屬既有 managed gateway: " + path)
@@ -96,7 +98,7 @@ def main():
     if expected != after:
         raise ValueError("更新後存在非本條觀測 route 的 config 差異；不自動 reset")
     probe("https://" + dns + ":9090")
-    print("PASS: AI 觀測 Serve route 已驗證，既有23 handlers保持原值；HTTPS憑證/401/405/404通過")
+    print("PASS: AI 觀測 Serve route 已驗證，既有 handlers 保持原值；HTTPS憑證/401/405/404通過")
 
 if __name__ == "__main__":
     try:

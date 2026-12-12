@@ -36,6 +36,7 @@ readonly -a SERVE_PATHS=(
   # Serve uses this path prefix only for the documented idempotency-key child segment; gateway rejects all other children.
   '/api/srpp/ai-flow/events'
   '/api/srpp/daily-report-mail'
+  '/api/srpp/investment-reports'
 )
 
 die() {
@@ -224,6 +225,7 @@ expected = {
     "/api/public/srpp/daily-decision/evaluate": "http://127.0.0.1:9090/api/public/srpp/daily-decision/evaluate",
     "/api/srpp/ai-flow/events": "http://127.0.0.1:9090/api/srpp/ai-flow/events",
     "/api/srpp/daily-report-mail": "http://127.0.0.1:9090/api/srpp/daily-report-mail",
+    "/api/srpp/investment-reports": "http://127.0.0.1:9090/api/srpp/investment-reports",
 }
 web = data.get("Web")
 expected_host = f"{dns_name}:9090"

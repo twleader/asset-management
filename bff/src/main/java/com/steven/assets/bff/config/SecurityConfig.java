@@ -112,6 +112,7 @@ public class SecurityConfig {
                         // Task 480: permit only lets the dedicated bearer-token filter run; it is never anonymous.
                         .pathMatchers(HttpMethod.POST, "/api/srpp/ai-flow/events").permitAll()
                         .pathMatchers(HttpMethod.POST, "/api/srpp/daily-report-mail").permitAll()
+                        .pathMatchers(HttpMethod.POST, "/api/srpp/investment-reports").permitAll()
                         .pathMatchers(HttpMethod.GET, "/api/srpp/daily-report-mail/*").permitAll()
                         .pathMatchers(HttpMethod.POST, "/api/public/srpp/event-evidence/capture").permitAll()
                         .pathMatchers(HttpMethod.POST, "/api/public/srpp/daily-decision/evaluate").permitAll()
@@ -126,6 +127,8 @@ public class SecurityConfig {
                         .pathMatchers(HttpMethod.POST, "/api/bff/trading-radar/blog-publish")
                             .hasAuthority(AuthConstants.AUTHORITY_CONFIGURED_ADMIN)
                         .pathMatchers("/api/bff/ai-flow/**").hasAuthority(AuthConstants.AUTHORITY_ADMIN)
+                        .pathMatchers("/api/bff/investment-reports", "/api/bff/investment-reports/**")
+                            .hasAuthority(AuthConstants.AUTHORITY_ADMIN)
                         .pathMatchers("/api/bff/backup-restore/**").hasAuthority(AuthConstants.AUTHORITY_ADMIN)
                         .pathMatchers("/api/bff/api-error-logs", "/api/bff/api-error-logs/**")
                             .hasAuthority(AuthConstants.AUTHORITY_ADMIN)

@@ -7,9 +7,9 @@
 | 項目 | 值 |
 | --- | --- |
 | OpenAPI | `3.1.0` |
-| 契約版本 | `1.31.1` |
+| 契約版本 | `1.32.0` |
 | AI 流程觀測契約版本 | `1.4.0` |
-| 對外路徑 | 28 條：23 個 `GET`、5 個 `POST` |
+| 對外路徑 | 29 條：23 個 `GET`、6 個 `POST` |
 | Servers | `http://127.0.0.1:9090`、`https://mac-mini-2.tailccc7be.ts.net:9090` |
 | 應用層 security | `[]`；實際邊界為 loopback 或獲准 Tailscale identity，非公網服務。 |
 
@@ -17,17 +17,16 @@
 
 ### 金融來源說明
 
-以下引用金融 YAML 的 27 個 API 說明；引文中的「本文件」指金融 YAML。此統一 Swagger 的完整集合為 28 個 API，操作層憑證以各路由的授權章節為準。
+以下引用金融 YAML 的 28 個 API 說明；引文中的「本文件」指金融 YAML。此統一 Swagger 的完整集合為 29 個 API，操作層憑證以各路由的授權章節為準。
 
-> 本文件只描述 `api-gateway` 對 Docker host 與 Tailscale 私有網路開放的二十七條精確 method/path pairs：
+> 本文件只描述 `api-gateway` 對 Docker host 與 Tailscale 私有網路開放的二十八條精確 method/path pairs：
 > 二十三條 GET（其中 transactions／trading-radar／部分 SRPP routes 是 configured-admin 或 email 選定 owner 範圍，calendar、commodity-prices、completed-technicals 與 technical-series 是 global no-tenant）
-> ＋ 四條 POST：`/api/public/crawler-data/rescan` 是唯一有外部抓取副作用者；SRPP 日報、事件證據與決策
-> 中日報與事件證據可建立不可變收據或固定收件人郵件；決策端點採純計算 D130/D195，缺正式來源保持 BLOCKED。各端點絕不下單、刷新行情或呼叫券商。rescan
+> ＋ 五條 POST：`/api/public/crawler-data/rescan` 是唯一有外部抓取副作用者；SRPP 日報、事件證據與決策
+> 中日報與事件證據可建立不可變收據或固定收件人郵件；投資報告端點另外使用獨立服務憑證存檔；決策端點採純計算 D130/D195，缺正式來源保持 BLOCKED。各端點絕不下單、刷新行情或呼叫券商。rescan
 > 經 business 端 30 秒全域 Redis 冷卻節流）。
 >
 > 本機入口只綁定 loopback `127.0.0.1:9090`；遠端入口由 Tailscale Serve 的私有網路身分與
-> 現行逐一路徑規則形成網路邊界。HTTP 層本身沒有 OAuth、API key 或其他應用層認證，因此
-> 全域 `security` 為空陣列。不得把任一 server URL 解讀為公開網際網路服務。
+> 現行逐一路徑規則形成網路邊界。全域 `security` 為空陣列；具名服務操作各自宣告所需的憑證。不得把任一 server URL 解讀為公開網際網路服務。
 >
 > Gateway 只接受下列精確路徑：同一路徑的非合法 method 回 `405 Method Not Allowed`，
 > 唯讀 GET 契約路徑帶 `Allow: GET`、`/api/public/crawler-data/rescan` 帶 `Allow: POST`；
@@ -54,6 +53,19 @@
 > OHLCV，以指定已完成日期計算市場技術事實。短歷史逐指標降級；不回買賣建議或交易許可。
 
 ## 服務憑證
+
+### `InvestmentReportArchiveToken`
+
+只供 SRPP 排程或授權匯入器存檔的獨立服務憑證。
+
+```json
+{
+  "type": "apiKey",
+  "in": "header",
+  "name": "X-SRPP-Report-Archive-Token",
+  "description": "只供 SRPP 排程或授權匯入器存檔的獨立服務憑證。"
+}
+```
 
 ### `SrppDailyReportBearer`
 
@@ -103,16 +115,17 @@
 | 16 | `GET` | `/api/public/srpp/calculations` | `getSrppCalculations` | 以固定 context 執行指定計算 | 200 application/json: SrppCalculationsResponse |
 | 17 | `GET` | `/api/public/srpp/market-facts` | `getSrppMarketFacts` | 批次讀取 context 持股市場事實 | 200 application/json: SrppMarketFactsResponse |
 | 18 | `GET` | `/api/public/srpp/completed-technicals` | `getSrppCompletedTechnicals` | 批次計算已完成日 K 的 SRPP 技術事實 | 200 application/json: SrppCompletedTechnicalsResponse |
-| 19 | `POST` | `/api/srpp/daily-report-mail` | `sendSrppDailyReportMail` | 安全寄送一封已驗證的 SRPP 日報 | 200 application/json: SrppDailyReportMailResponse |
-| 20 | `POST` | `/api/public/srpp/event-evidence/capture` | `captureSrppEventEvidence` | 驗證排程 LLM 的六項風險判讀引用並建立不可變事件證據收據 | 200 application/json: SrppEventEvidenceBundleResponse<br>201 application/json: SrppEventEvidenceBundleResponse |
-| 21 | `POST` | `/api/public/srpp/daily-decision/evaluate` | `evaluateSrppDailyDecision` | 擷取不可變D130/D195日報決策 | 200 application/json: SrppDailyDecisionResponse<br>201 application/json: SrppDailyDecisionResponse<br>202 application/json: SrppDailyDecisionCapturing |
-| 22 | `GET` | `/api/srpp/daily-report-mail/{idempotencyKey}` | `getSrppDailyReportMail` | 查詢 SRPP 日報寄送的最終快照 | 200 application/json: SrppDailyReportMailResponse |
-| 23 | `GET` | `/api/public/srpp/technical-series` | `getSrppTechnicalSeries` | 單檔完成日逐日價量、OBV 與技術指標 | 200 application/json: SrppTechnicalSeriesResponse |
-| 24 | `GET` | `/api/public/srpp/order-plan` | `getSrppOrderPlan` | 從不可變報告包投影 fail-closed 決策計畫 | 200 application/json: schema |
-| 25 | `GET` | `/api/public/srpp/symbol-rule-facts` | `getSrppSymbolRuleFacts` | 從不可變包讀取逐檔 frozen 規則事實 | 200 application/json: SrppSymbolRuleFactsResponse |
-| 26 | `GET` | `/api/public/srpp/report-calculations` | `getSrppReportCalculations` | 純讀背景預先計算的12模組不可變日報數值 | 200 application/json: SrppReportCalculations |
-| 27 | `GET` | `/api/public/srpp/us-report-calculations` | `getSrppUsReportCalculations` | 純讀美股核心賣出擇時與個股戰術計算包 | 200 application/json: SrppUsReportCalculations |
-| 28 | `POST` | `/api/srpp/ai-flow/events` | `recordSrppAiFlowEvents` | 記錄雙軌AI公開執行事件 | 200 application/json: AiFlowAck<br>201 application/json: AiFlowAck |
+| 19 | `POST` | `/api/srpp/investment-reports` | `archiveSrppInvestmentReport` | 將一份台股或美股投資報告存入資產管理系統 | 200 application/json: InvestmentReportArchiveReceipt |
+| 20 | `POST` | `/api/srpp/daily-report-mail` | `sendSrppDailyReportMail` | 安全寄送一封已驗證的 SRPP 日報 | 200 application/json: SrppDailyReportMailResponse |
+| 21 | `POST` | `/api/public/srpp/event-evidence/capture` | `captureSrppEventEvidence` | 驗證排程 LLM 的六項風險判讀引用並建立不可變事件證據收據 | 200 application/json: SrppEventEvidenceBundleResponse<br>201 application/json: SrppEventEvidenceBundleResponse |
+| 22 | `POST` | `/api/public/srpp/daily-decision/evaluate` | `evaluateSrppDailyDecision` | 擷取不可變D130/D195日報決策 | 200 application/json: SrppDailyDecisionResponse<br>201 application/json: SrppDailyDecisionResponse<br>202 application/json: SrppDailyDecisionCapturing |
+| 23 | `GET` | `/api/srpp/daily-report-mail/{idempotencyKey}` | `getSrppDailyReportMail` | 查詢 SRPP 日報寄送的最終快照 | 200 application/json: SrppDailyReportMailResponse |
+| 24 | `GET` | `/api/public/srpp/technical-series` | `getSrppTechnicalSeries` | 單檔完成日逐日價量、OBV 與技術指標 | 200 application/json: SrppTechnicalSeriesResponse |
+| 25 | `GET` | `/api/public/srpp/order-plan` | `getSrppOrderPlan` | 從不可變報告包投影 fail-closed 決策計畫 | 200 application/json: schema |
+| 26 | `GET` | `/api/public/srpp/symbol-rule-facts` | `getSrppSymbolRuleFacts` | 從不可變包讀取逐檔 frozen 規則事實 | 200 application/json: SrppSymbolRuleFactsResponse |
+| 27 | `GET` | `/api/public/srpp/report-calculations` | `getSrppReportCalculations` | 純讀背景預先計算的12模組不可變日報數值 | 200 application/json: SrppReportCalculations |
+| 28 | `GET` | `/api/public/srpp/us-report-calculations` | `getSrppUsReportCalculations` | 純讀美股核心賣出擇時與個股戰術計算包 | 200 application/json: SrppUsReportCalculations |
+| 29 | `POST` | `/api/srpp/ai-flow/events` | `recordSrppAiFlowEvents` | 記錄雙軌AI公開執行事件 | 200 application/json: AiFlowAck<br>201 application/json: AiFlowAck |
 
 ## 路由詳情
 
@@ -4874,7 +4887,188 @@ BFF 對 business 2xx 回應逐欄 strict 驗證（未知欄位、非 canonical D
 }
 ```
 
-### 19. `POST /api/srpp/daily-report-mail`
+### 19. `POST /api/srpp/investment-reports`
+
+本機 loopback 或既有 Tailscale 私網的 exact POST。使用獨立的投資報告服務憑證。JSON 本文上限 2 MiB；不接受查詢參數。
+同一來源識別及完整內容重送回相同 ID。來源識別相同但內容或描述欄位不同則回 409，已存報告保持原版。
+本操作只寫入報告庫，不寄信、不刷新行情、不觸發交易。報告只能從登入後的管理介面查閱。
+
+#### 授權
+
+```json
+[
+  {
+    "InvestmentReportArchiveToken": [
+
+    ]
+  }
+]
+```
+
+#### Request body
+
+必填：是。
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/json": {
+      "schema": {
+        "$ref": "#/components/schemas/InvestmentReportArchiveRequest"
+      },
+      "example": {
+        "runKey": "daily:2026-12-11:0905:Codex:1796951100",
+        "reportDate": "2026-12-11",
+        "session": "TW_MORNING",
+        "consumer": "Codex",
+        "kind": "DAILY",
+        "status": "VERIFIED",
+        "title": "2026 年 12 月 11 日台股早報",
+        "html": "<p>台股早報</p>",
+        "text": "台股早報"
+      }
+    }
+  }
+}
+```
+
+#### Responses
+
+| Status | Content／schema | 說明 |
+| --- | --- | --- |
+| `200` | application/json: InvestmentReportArchiveReceipt | 報告已持久化，回傳存檔 ID、來源識別及由已存正文算出的 SHA-256。 |
+| `400` | application/problem+json: ProblemDetail | JSON 或報告描述欄位不符契約。 |
+| `401` | application/problem+json: ProblemDetail | 投資報告服務憑證缺少、不符或尚未配置。 |
+| `405` | text/html: NginxErrorHtml | 只接受 POST，其他方法回 Allow POST。 |
+| `409` | application/problem+json: ProblemDetail | 來源執行識別已對應其他正文或描述欄位。 |
+| `413` | application/problem+json: ProblemDetail; text/html: NginxErrorHtml | JSON 本文超過 2 MiB 上限。 |
+| `415` | application/problem+json: ProblemDetail | 需要 application/json 媒體型別。 |
+| `502` | application/problem+json: ProblemDetail; text/html: NginxErrorHtml | 應用程式上游不可用，無法確認存檔結果。 |
+| `504` | text/html: NginxErrorHtml | 閘道等候存檔服務逾時。 |
+
+完整回應契約（包含 headers、media types 與 examples）：
+
+```json
+{
+  "200": {
+    "description": "報告已持久化，回傳存檔 ID、來源識別及由已存正文算出的 SHA-256。",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/InvestmentReportArchiveReceipt"
+        },
+        "example": {
+          "id": 125,
+          "runKey": "daily:2026-12-11:0905:Codex:1796951100",
+          "contentSha256": "d3aca954b3277174b636f39d0175b290d284fb8663e9e075a6d6356a97ce8598"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "JSON 或報告描述欄位不符契約。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/ProblemDetail"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "投資報告服務憑證缺少、不符或尚未配置。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/ProblemDetail"
+        }
+      }
+    }
+  },
+  "405": {
+    "description": "只接受 POST，其他方法回 Allow POST。",
+    "headers": {
+      "Allow": {
+        "description": "本路徑唯一允許的 HTTP 方法。",
+        "schema": {
+          "type": "string",
+          "const": "POST"
+        }
+      }
+    },
+    "content": {
+      "text/html": {
+        "schema": {
+          "$ref": "#/components/schemas/NginxErrorHtml"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "來源執行識別已對應其他正文或描述欄位。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/ProblemDetail"
+        }
+      }
+    }
+  },
+  "413": {
+    "description": "JSON 本文超過 2 MiB 上限。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/ProblemDetail"
+        }
+      },
+      "text/html": {
+        "schema": {
+          "$ref": "#/components/schemas/NginxErrorHtml"
+        }
+      }
+    }
+  },
+  "415": {
+    "description": "需要 application/json 媒體型別。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/ProblemDetail"
+        }
+      }
+    }
+  },
+  "502": {
+    "description": "應用程式上游不可用，無法確認存檔結果。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/ProblemDetail"
+        }
+      },
+      "text/html": {
+        "schema": {
+          "$ref": "#/components/schemas/NginxErrorHtml"
+        }
+      }
+    }
+  },
+  "504": {
+    "description": "閘道等候存檔服務逾時。",
+    "content": {
+      "text/html": {
+        "schema": {
+          "$ref": "#/components/schemas/NginxErrorHtml"
+        }
+      }
+    }
+  }
+}
+```
+
+### 20. `POST /api/srpp/daily-report-mail`
 
 只接受服務 Bearer token；後端重算固定 HTML 與 plain 後比對 SHA-256，並只寄到設定的唯一收件人。請求大小上限為 1 MiB，成功結果可用 idempotencyKey 查詢。
 
@@ -5035,7 +5229,7 @@ BFF 對 business 2xx 回應逐欄 strict 驗證（未知欄位、非 canonical D
 }
 ```
 
-### 20. `POST /api/public/srpp/event-evidence/capture`
+### 21. `POST /api/public/srpp/event-evidence/capture`
 
 Requirement 181／Task 481（變體 A）：判讀者是 SRPP 排程的 LLM（Claude 或 Codex 兩軌各自獨立），request 帶六項國際政經
 風險的判讀分數與引用；伺服器**不**呼叫任何 LLM、不抓取外部網站、不觸發 crawler、不刷新快取、不呼叫券商，只做確定性的事：
@@ -5550,7 +5744,7 @@ provenance `DB_VERIFIED`，只代表該列存在且在新鮮度視窗內，不�
 }
 ```
 
-### 21. `POST /api/public/srpp/daily-decision/evaluate`
+### 22. `POST /api/public/srpp/daily-decision/evaluate`
 
 嚴格請求、ACTIVE owner與交易日曆先驗證，再replay既有同slot；僅新擷取核對policy/Swagger、凍結單一canonical資產和所有來源並純計算正式D130/D195。盤中K保留receipt但MEDIUM為NOT_APPLICABLE SHORT_ONLY，不減中期張數。真實pending/subaccount尚未發布時逐leg BLOCKED；無broker寫入、重抓crawler、LLM或下單。
 
@@ -8107,7 +8301,7 @@ provenance `DB_VERIFIED`，只代表該列存在且在新鮮度視窗內，不�
 }
 ```
 
-### 22. `GET /api/srpp/daily-report-mail/{idempotencyKey}`
+### 23. `GET /api/srpp/daily-report-mail/{idempotencyKey}`
 
 只接受相同服務 Bearer token。SENT 回保存的 SMTP 結果；處理中或 SMTP 結果不明以 409 回覆，絕不重寄。
 
@@ -8220,7 +8414,7 @@ provenance `DB_VERIFIED`，只代表該列存在且在新鮮度視窗內，不�
 }
 ```
 
-### 23. `GET /api/public/srpp/technical-series`
+### 24. `GET /api/public/srpp/technical-series`
 
 只讀已保存完成日 OHLCV 與 active 權息事件，兩年有界資料一次還原後計算，
 輸出最後 21–250 筆中的實際可用日 K。每列 volume 是計算 OBV 使用的調整後量；
@@ -8367,7 +8561,7 @@ asOf 必須早於市場本地今日且該日 bar 精確存在才會有序列。
 }
 ```
 
-### 24. `GET /api/public/srpp/order-plan`
+### 25. `GET /api/public/srpp/order-plan`
 
 同一路徑兩版。v1（預設，Task497）是不可變報告包的純唯讀投影：僅接受有序 LLM decisions、風險固定 DEFENSIVE、BUY 一律 0、不讀行情。v2（Task626，query projectionVersion=SRPP_ORDER_PLAN_PROJECTION_V2）在 LLM 判斷後，依 consumer 宣告且與規則包門檻一致的風險模式機械套用（DEFENSIVE 只把股票買進歸 0，債券型買進與賣出不受影響；CAUTIOUS 只揭露），對純報價缺口零張腿以呼叫當下的唯讀快取報價重跑原計算器補價（不遞補、不超過原計算器上限），檢核 D-175 最終報價時效，並依 package 順序扣減每幣別 D-152 pooledPostBuyHeadroom 與原計算器日／週上限，產出最終張數、限價、金額與手續費。v2 只讀 Redis 即時價快取、ETF 淨值快取、已持久化五檔快照與已持久化富邦擷取；35 分鐘查詢截止後零讀取；不觸發 vendor／producer、不寫入、不呼叫券商。兩版都只是報告建議，從不授權或下單。
 
@@ -8607,7 +8801,7 @@ asOf 必須早於市場本地今日且該日 bar 精確存在才會有序列。
 }
 ```
 
-### 25. `GET /api/public/srpp/symbol-rule-facts`
+### 26. `GET /api/public/srpp/symbol-rule-facts`
 
 Task497 唯讀投影；僅輸出 package 內台股 universe 的十二筆固定順序事實，無來源時以 NOT_EVALUATED 表示且不查新行情。
 
@@ -8998,7 +9192,7 @@ Task497 唯讀投影；僅輸出 package 內台股 universe 的十二筆固定�
 }
 ```
 
-### 26. `GET /api/public/srpp/report-calculations`
+### 27. `GET /api/public/srpp/report-calculations`
 
 Task629：未指定calculationRunId的latest讀取，先驗已發布immutable包全部scope/hash，再純讀當前同owner的DB完整靜態snapshot全文作比對；snapshot ID相同不代表內容相同，缺失、讀取失敗或全文不符一律503 CONTEXT_NOT_READY，等待背景producer自然發布匹配新包。指定calculationRunId時僅讀該歷史immutable包並驗原owner/consumer/日期/slot/policy/Swagger/hash，不與當前已變動snapshot比較。零計算/producer/worker/vendor/DB或Redis寫入/通知/email/券商交易。所有錯誤亦不觸發API error-log ingest；BFF與Nginx背景錯誤tailer為此exact GET具名排除persist，routecatalog只描述能力身份。背景每60秒cached日曆先行，在09:05–12:00與12:00–14:00發布對應slot；來源晚到重試、revision變動新ID，同輸入共享基底只算一次。Task537：同一已確認台股交易日14:00後，若當前owner／policy／Swagger的12:00 scope缺任一consumer包，背景以canonical DB/cache真實capture時間初始化非可執行診斷包；兩consumer皆存在即跳過，鎖內重查，每程序每scope最多3次失敗嘗試。publication-context來源標記AFTER_CLOSE_INITIALIZATION並受input/content hash保護；此模式拒絕actionable或正數量／限價／金額，不改寫計算輸出，不回補前日或09:05，不觸發vendor／券商／刷新。GET可於同日晚間純讀該真實PARTIAL／UNAVAILABLE診斷包，不代表正式金融採納或交易授權。每個query恰好一次，不接受未知/重複/空值/body/caller rawInput或建議；ACTIVE owner預設configured-admin，lookup5秒且caller Reactor identity清除。BFF驗全schema、exact owner/consumer/hash/clock、source refs、JCS來源原文與input/content hash、coverage、Decimal與positive-leg gates。12模組每項品質獨立，未完成公式scope固定NOT_EVALUATED/CALCULATOR_SCOPE_NOT_VERIFIED，不以null補0或聲稱COMPLETE；正式broker pending/subaccount缺少維持阻擋。consumer事件NOT_BOUND，未自動加入SRPP排程allowlist。成功example為isolated synthetic wire，非真交易日业务正例。
 
@@ -9716,7 +9910,7 @@ Task629：未指定calculationRunId的latest讀取，先驗已發布immutable包
 }
 ```
 
-### 27. `GET /api/public/srpp/us-report-calculations`
+### 28. `GET /api/public/srpp/us-report-calculations`
 
 GET只讀背景已發布不可變包，零DB/Redis/觀察帳寫入、producer觸發、供應商外呼、刷新、寄信或交易，錯誤亦不寫error ingest。每個query只允許單值，未知／重複／空白／body拒絕；不接受caller金融資料。owner lookup沿用5秒與ACTIVE狀態。latest只在當前美東交易日09:35至10:45 regular session；固定id同NY日可診斷，正式採用另需入口±300秒、60分鐘停止、五分鐘capture及全部必要來源新鮮度與直接L0。美股使用USD，D108不讀最佳五檔。部分缺口只回退相應範圍且不能解除已驗證BLOCKED；缺觀察marker不可當空帳，D206研究仍LLM。
 
@@ -10193,7 +10387,7 @@ GET只讀背景已發布不可變包，零DB/Redis/觀察帳寫入、producer觸
 }
 ```
 
-### 28. `POST /api/srpp/ai-flow/events`
+### 29. `POST /api/srpp/ai-flow/events`
 
 唯一exact POST，非POST405，descendant/matrix404。專用三token非空且互異；Codex/Claude schedule token只准自身consumer/SCHEDULE_EVENTS，collector只准Codex/CODEX_ROLLOUT或Claude/CLAUDE_ARTIFACT。choiceSet僅限collector的Codex/CODEX_ROLLOUT，其他grant或來源403且零寫入。授權在owner/DB/error-ingest I/O前；整條ingress所有結果不觸發API error ingestion。caller owner/email/headers不能override configured-admin。schema任何深度duplicate/unknown拒絕；1..100事件、256KiB、stable UUID，全batch atomic；相同內容replay，異內容409，無parent409，cycle400。新run未來日期400，90日外410且零寫入。sender是獨立背景工作，現有LLM流程不逐步call或等待。title／summary仍禁止私人思考鏈、原commands/env/token/帳戶/持股/金額/完整API/MIME並採allowlist；唯使用者2026-10-18授權的公開工具START事件可在toolCall.parameters保存原始參數，collector僅以[REDACTED]最佳努力遮蔽憑證樣式、上限16384 Unicode code point，且不收工具輸出。task_complete/final只表示執行結束，verifiedReportOutcome仍UNCONFIRMED。
 
@@ -10518,6 +10712,149 @@ GET只讀背景已發布不可變包，零DB/Redis/觀察帳寫入、producer觸
 ```
 
 ## Schema 欄位
+
+### `InvestmentReportArchiveRequest`
+
+一次交付的報告文字與可識別的執行資料。
+
+完整 schema（含閉合、required、oneOf／條件與巢狀限制）：
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "description": "一次交付的報告文字與可識別的執行資料。",
+  "required": [
+    "runKey",
+    "reportDate",
+    "session",
+    "consumer",
+    "kind",
+    "status",
+    "title",
+    "html",
+    "text"
+  ],
+  "properties": {
+    "runKey": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$",
+      "description": "執行與重跑的穩定 ASCII 識別。歷史來源固定採 legacy 前綴、共用的 64 位小寫十六進位識別，以及 .daily 或 .appendix 尾碼。"
+    },
+    "reportDate": {
+      "type": "string",
+      "format": "date",
+      "description": "報告歸屬的台北日曆日期。"
+    },
+    "session": {
+      "type": "string",
+      "enum": [
+        "TW_MORNING",
+        "TW_NOON",
+        "US"
+      ],
+      "description": "報告時段。TW_MORNING 為台股早報、TW_NOON 為台股午報、US 為美股。"
+    },
+    "consumer": {
+      "type": "string",
+      "enum": [
+        "Codex",
+        "Claude",
+        "Unknown"
+      ],
+      "description": "報告來源。Codex 為正式軌、Claude 為比較軌、Unknown 表示無法辨識歷史原始來源。"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "DAILY",
+        "LEGACY_APPENDIX"
+      ],
+      "description": "DAILY 是日報正文，LEGACY_APPENDIX 僅允許匯入既有台股附錄。"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "VERIFIED",
+        "INCOMPLETE",
+        "IMPORTED"
+      ],
+      "description": "VERIFIED 已具報告檢核證據、INCOMPLETE 報告具名未完成、IMPORTED 為可辨識的歷史原文但未證明已通過交付檢查。"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "description": "使用者在報告清單看到的完整標題。"
+    },
+    "html": {
+      "type": "string",
+      "description": "UTF-8 的 HTML 正文。只有歷史純文字報告允許空字串。禁止 NUL。"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "description": "UTF-8 的純文字正文。必須含非空白文字。禁止 NUL。"
+    }
+  }
+}
+```
+
+| 欄位 | 必填 | 型別 | Nullable | Enum／限制 | 說明 |
+| --- | --- | --- | --- | --- | --- |
+| `runKey` | 是 | `string` | 否 | pattern: ^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$<br>maxLength: 200 | 執行與重跑的穩定 ASCII 識別。歷史來源固定採 legacy 前綴、共用的 64 位小寫十六進位識別，以及 .daily 或 .appendix 尾碼。 |
+| `reportDate` | 是 | `string (date)` | 否 | format: date | 報告歸屬的台北日曆日期。 |
+| `session` | 是 | `string` | 否 | enum: `TW_MORNING`, `TW_NOON`, `US` | 報告時段。TW_MORNING 為台股早報、TW_NOON 為台股午報、US 為美股。 |
+| `consumer` | 是 | `string` | 否 | enum: `Codex`, `Claude`, `Unknown` | 報告來源。Codex 為正式軌、Claude 為比較軌、Unknown 表示無法辨識歷史原始來源。 |
+| `kind` | 是 | `string` | 否 | enum: `DAILY`, `LEGACY_APPENDIX` | DAILY 是日報正文，LEGACY_APPENDIX 僅允許匯入既有台股附錄。 |
+| `status` | 是 | `string` | 否 | enum: `VERIFIED`, `INCOMPLETE`, `IMPORTED` | VERIFIED 已具報告檢核證據、INCOMPLETE 報告具名未完成、IMPORTED 為可辨識的歷史原文但未證明已通過交付檢查。 |
+| `title` | 是 | `string` | 否 | minLength: 1<br>maxLength: 512 | 使用者在報告清單看到的完整標題。 |
+| `html` | 是 | `string` | 否 |  | UTF-8 的 HTML 正文。只有歷史純文字報告允許空字串。禁止 NUL。 |
+| `text` | 是 | `string` | 否 | minLength: 1 | UTF-8 的純文字正文。必須含非空白文字。禁止 NUL。 |
+
+### `InvestmentReportArchiveReceipt`
+
+依已存報告回傳的不可變存檔收據。
+
+完整 schema（含閉合、required、oneOf／條件與巢狀限制）：
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "description": "依已存報告回傳的不可變存檔收據。",
+  "required": [
+    "id",
+    "runKey",
+    "contentSha256"
+  ],
+  "properties": {
+    "id": {
+      "type": "integer",
+      "format": "int64",
+      "minimum": 1,
+      "description": "系統內可供受保護查閱介面使用的報告識別。"
+    },
+    "runKey": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "保存時判定冪等性的原始來源執行識別。"
+    },
+    "contentSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "description": "已存 HTML 的 UTF-8 bytes、單一 NUL byte 與已存純文字 UTF-8 bytes 依序計算的 SHA-256。"
+    }
+  }
+}
+```
+
+| 欄位 | 必填 | 型別 | Nullable | Enum／限制 | 說明 |
+| --- | --- | --- | --- | --- | --- |
+| `id` | 是 | `integer (int64)` | 否 | format: int64<br>minimum: 1 | 系統內可供受保護查閱介面使用的報告識別。 |
+| `runKey` | 是 | `string` | 否 | maxLength: 200 | 保存時判定冪等性的原始來源執行識別。 |
+| `contentSha256` | 是 | `string` | 否 | pattern: ^[a-f0-9]{64}$ | 已存 HTML 的 UTF-8 bytes、單一 NUL byte 與已存純文字 UTF-8 bytes 依序計算的 SHA-256。 |
 
 ### `SrppReportFact`
 

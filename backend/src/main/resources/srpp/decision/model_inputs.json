@@ -559,13 +559,10 @@
       "bond_pause": "The D-130 adaptive daily bond build pauses when abs(premiumDiscountPct) > 1%; null does not trigger the pause and cannot qualify a D-170 bonus lot.",
       "price_rule": "Premium/discount does not create a limit price. Executable ETF prices rely on a qualified current price, direction-opposite best-five cumulative depth, legal tick rounding and any stricter existing price floor; no separate iNAV is required or derived."
     },
-    "daily_core_appendix_d121": {
+    "daily_single_report": {
       "core_deadline_minutes": 40,
-      "appendix_checkpoint_minutes": 35,
-      "appendix_hard_stop_minutes": 60,
       "daily_report_complete_by_minute": 60,
-      "core_profile": "daily-core",
-      "appendix_profile": "daily-appendix"
+      "core_profile": "daily-core"
     },
     "009826_stability_policy_d122": {
       "observation_only_through": "2026-10-31",
@@ -831,7 +828,7 @@
         "EXISTING_SCHEDULED_DCA",
         "PER_SYMBOL_POLICY_DIRECTION_CORE_SELLS"
       ],
-      "timing": "Within existing deadlines: no new fetch after minute 35; after the core draft exists, disclose in the appendix only (D-200).",
+      "timing": "Within existing deadlines: no new fetch after minute 35; after archive acceptance, record in the run result only (D-200).",
       "disclosure": "Report the original pick, the blocking gate and its evidence, and the substitute with its passing evidence."
     },
     "political_decision_influence_d207": {
@@ -855,7 +852,7 @@
       ],
       "capacity_rule": "Final quantity is capped by saved per-leg ceilings including sellable shares, shared cash/equity/group remaining capacity and all original portfolio/funding limits. Never increase a missing/blocked base. Quantity-unit rounding uses floor of the absolute delta; small orders may remain unchanged with a named reason.",
       "evidence_rule": "Same-round URL, period, read status, published/retrieved timestamps and content hash are required for nonzero influence. Missing, conflicting or stale round reads are neutral. Source JSON pointers, source hashes and exact report identity bind original quantities, limits, ceilings and gate results; source truth still requires existing upstream verifiers.",
-      "report_rule": "Every TW core/appendix and US report includes a recomputed D207 receipt and canonical table of original/delta/final shares, unchanged limit and reasons; US HTML/plaintext must both pass the shared verifier. Include evidence in the actual-facts fingerprint. No candidates is an explicit neutral row.",
+      "report_rule": "Every TW and US report includes a recomputed D207 receipt and canonical table of original/delta/final shares, unchanged limit and reasons; US HTML/plaintext must both pass the shared verifier. Include evidence in the actual-facts fingerprint. No candidates is an explicit neutral row.",
       "changes_market_linkage_scores": false,
       "changes_six_category_risk": false,
       "changes_limit_prices": false,
@@ -1471,7 +1468,7 @@
     "kd_overbought_k_greater_than": 90,
     "kd_overbought_d_greater_than": 80,
     "kd_role": "Current timing parameters: overheat requires K > 90 and D > 80; entry watch requires K < 25 and D < 30. KD only adjusts timing and never initiates a trade or delays a mandatory risk reduction. See docs/SETTINGS_CURRENT_AUTHORITY.md for current typed precedence.",
-    "risk_score_use": "Mandatory disclosed policy input in every daily core and appendix. It may veto a risk-increasing equity buy only under risk_score_override; it is otherwise advisory, never changes policy files automatically, never delays a mandatory risk reduction, and never by itself blocks D-130 bond-ETF buying.",
+    "risk_score_use": "Mandatory disclosed policy input in every daily report. It may veto a risk-increasing equity buy only under risk_score_override; it is otherwise advisory, never changes policy files automatically, never delays a mandatory risk reduction, and never by itself blocks D-130 bond-ETF buying.",
     "authorized_trading_universe": {
       "categories": [
         "positive-unit holdings in the latest GET /api/assets/latest response",
@@ -1759,13 +1756,12 @@
       }
     },
     "schedule_runtime_policy": {
-      "core_draft_and_readback_by_minute": 40,
+      "core_archive_readback_by_minute": 40,
       "core_target_minutes": 22,
       "core_deadline_receipt_d200": {
         "calculator": "scripts/daily_timing.py",
         "required_events": [
-          "draft_created",
-          "mime_readback",
+          "archive_readback",
           "daily_core_validation"
         ],
         "completion_time": "LATEST_SUCCESSFUL_REQUIRED_EVENT",
@@ -1773,23 +1769,20 @@
       },
       "core_freeze_policy_d200": {
         "decision": "D-200",
-        "freeze_event": "CORE_GMAIL_DRAFT_CREATED",
-        "modify_created_core_for_appendix_hard_evidence": false,
+        "freeze_event": "CORE_REPORT_ARCHIVED",
+        "modify_created_core_for_later_hard_evidence": false,
         "correct_uncreated_core_for_verified_hard_evidence_after_minute_40": true,
-        "post_creation_hard_evidence_action": "DISCLOSE_IN_APPENDIX_WITH_SOURCE_AND_TIME",
+        "post_creation_hard_evidence_action": "RECORD_IN_RUN_RESULT_WITH_SOURCE_AND_TIME",
         "new_external_queries_after_minute_35": false,
         "round_hard_stop_minutes": 60,
         "late_core_status": "CORE_DEADLINE_MISSED"
       },
-      "appendix_checkpoint_draft_by_minute": 35,
-      "appendix_target_minutes": 35,
       "stop_broad_research_by_minute": 35,
       "final_quote_refresh_by_minute": 35,
       "hard_stop_minutes": 60,
-      "appendix_draft_and_readback_by_minute": 60,
-      "draft_only": true,
-      "exact_subject_update_and_readback_required": true,
-      "draft_count_per_track_and_slot": 2,
+      "archive_only": true,
+      "exact_archive_identity_and_readback_required": true,
+      "report_count_per_track_and_slot": 1,
       "partial_result_sections": [
         "completed",
         "incomplete",
@@ -1806,7 +1799,7 @@
           "SERIAL"
         ],
         "request_dedup_owner": "MAIN",
-        "final_merge_and_gmail_owner": "MAIN",
+        "final_merge_and_archive_owner": "MAIN",
         "unsupported_parallelism_blocks_report": false,
         "timing_receipt_required": true
       },
@@ -1816,14 +1809,14 @@
         "deterministic_local_jobs": [
           "technical_and_candidate_calculations",
           "accounting_funding_and_deduplication",
-          "core_and_appendix_rendering_and_validation"
+          "report_rendering_and_validation"
         ],
         "max_public_research_agents": 1,
         "public_agent_scope": "public_risk_events_and_tradability_only",
         "decision_audit_agent_enabled": false,
         "recursive_delegation": false,
         "request_dedup_owner": "MAIN",
-        "final_merge_and_gmail_owner": "MAIN"
+        "final_merge_and_archive_owner": "MAIN"
       },
       "final_quote_refresh_d176": {
         "trigger": "CORE_FACTS_READY",
@@ -1875,11 +1868,11 @@
       "structured_report_rendering_d176": {
         "input": "one frozen report_facts.json with shared decision_id and INPUT_SNAPSHOT_SHA256",
         "renderer": "scripts/render_daily_report.py",
-        "core_may_render_before_appendix": true,
+        "profiles": ["core"],
         "core_waits_for_nonblocking_sources": false,
         "manual_html_composition": false,
-        "gmail_write_owner": "MAIN",
-        "mime_readback_and_existing_profile_validation_required": true
+        "archive_write_owner": "MAIN",
+        "archive_readback_and_existing_profile_validation_required": true
       },
       "compiled_decision_contract_d177": {
         "compiler": "scripts/daily_runtime_contract.py",
@@ -1909,14 +1902,13 @@
         "result_path": "data/output/daily_runs/<YYYY-MM-DD>/<consumer>-<slot>-<startHHMMSS>/result.json",
         "statuses": [
           "COMPLETED",
-          "PARTIAL",
           "INCOMPLETE",
           "STOPPED_L0",
           "STOPPED_CONTRACT",
           "SKIPPED_NON_TRADING_DAY"
         ],
-        "completed_requires_two_verified_drafts": true,
-        "l0_allows_downstream_or_gmail": false
+        "completed_requires_verified_archive": true,
+        "l0_allows_downstream_or_archive": false
       }
     },
     "daily_topup_tier_policy": {
@@ -2037,7 +2029,7 @@
     },
     "report_presentation_policy": {
       "decision": "D-081",
-      "scope": "Every Gmail draft and email body produced by any SRPP schedule: Codex daily 09:05 (display name codex-srpp-09-05; internal ID codex-srpp-09-30) and 12:00 (display name codex-srpp-12-00; internal ID codex-srpp), Claude comparison daily 09:05 and 12:00 (internal IDs srpp-0905-claude and srpp-1150-claude, D-164), the weekly trade review, the next-week TW/US outlook, and any schedule added later. Applies to both Codex and Cowork (D-075, D-077).",
+      "scope": "Every report body produced by the listed SRPP schedules: Codex daily 09:05 (display name codex-srpp-09-05; internal ID codex-srpp-09-30) and 12:00 (display name codex-srpp-12-00; internal ID codex-srpp), Claude comparison daily 09:05 and 12:00 (internal IDs srpp-0905-claude and srpp-1150-claude, D-164), the weekly trade review, the next-week TW/US outlook, and any schedule added later. Applies to both Codex and Cowork (D-075, D-077).",
       "spec_file": "docs/EMAIL_HTML_STYLE.md",
       "tables_required": true,
       "background": "#ffffff",
@@ -2056,7 +2048,7 @@
         "every #c00000 span maps to a content item this run judged important, and red is not full-bleed",
         "a plain-text alternative exists and its hard numbers match the HTML"
       ],
-      "runtime_unchanged": "D-200: Every daily core targets completion, MIME readback and validation by minute 40. Freeze core content when its Gmail draft is created; later appendix hard evidence is disclosed in the appendix and never rewrites that core. Before draft creation, verified hard evidence must correct the core even after minute 40, with CORE_DEADLINE_MISSED recorded. No new external queries or price refresh after minute 35. Every track and slot still stops by minute 60, completing appendix MIME readback and validation when possible."
+      "runtime_unchanged": "D-200: Every daily core targets format validation and archive readback by minute 40. Freeze core content when the asset-management archive accepts it; later hard evidence is recorded in the run result and never rewrites that core. Before archive acceptance, verified hard evidence must correct the core even after minute 40, with CORE_DEADLINE_MISSED recorded. No new external queries or price refresh after minute 35. Every track and slot still stops by minute 60."
     },
     "living_runway_policy_d145": {
       "decision": "D-236",
@@ -2476,7 +2468,7 @@
         "automatic_order_authorized": false,
         "unreconciled_sleeve_action": "UNVERIFIED: disclose that Cathay emergency 00865B units, TWD market value and reserve gap cannot be calculated separately from Fubon strategic 00865B; do not issue any executable 00865B buy recommendation until both account ledgers reconcile."
       },
-      "daily_emergency_00865b_build_guidance": "On every verified Taiwan-market trading day, first apply the SRPP calendar hard gate and require tw:true. Report BUY or HOLD for the separately tracked emergency 00865B sleeve held in the user's Cathay Securities Taiwan brokerage account until its elapsed-day-indexed TWD market-value target is full. The user's current strategic 00865B holdings at Fubon Securities are not emergency reserve. A BUY recommendation must pass all current SRPP hard gates, including same-round live price, exact single-symbol radar detail, the D-195 emergency price-selection quota from execution_policy.py --bond-price-select (buy only at a suitable price, 1 lot or 2 lots at the two-lot drawdown, separate from and never competing with the D-130 Taiwan-listed bond purchase cadence strategic quota), best-five depth, price and TWD funding checks, and separately reconciled Cathay emergency and Fubon strategic 00865B sub-ledgers. Emergency units never count toward the strategic 00865B target (2.5% under D-214). If either account cannot be reconciled, report UNVERIFIED and do not issue an executable recommendation; never place an order. Effective 2026-09-27, every daily core and appendix must each include a two-row 00865B sub-ledger table: emergency reserve/Cathay and strategic allocation/Fubon, with units, TWD market value, target/gap, today's recommended lots and amount, and post-buy account assignment. No trade is also shown as 0 lots with a reason. If either account sub-ledger is UNVERIFIED, no executable 00865B buy recommendation is allowed.",
+      "daily_emergency_00865b_build_guidance": "On every verified Taiwan-market trading day, first apply the SRPP calendar hard gate and require tw:true. Report BUY or HOLD for the separately tracked emergency 00865B sleeve held in the user's Cathay Securities Taiwan brokerage account until its elapsed-day-indexed TWD market-value target is full. The user's current strategic 00865B holdings at Fubon Securities are not emergency reserve. A BUY recommendation must pass all current SRPP hard gates, including same-round live price, exact single-symbol radar detail, the D-195 emergency price-selection quota from execution_policy.py --bond-price-select (buy only at a suitable price, 1 lot or 2 lots at the two-lot drawdown, separate from and never competing with the D-130 Taiwan-listed bond purchase cadence strategic quota), best-five depth, price and TWD funding checks, and separately reconciled Cathay emergency and Fubon strategic 00865B sub-ledgers. Emergency units never count toward the strategic 00865B target (2.5% under D-214). If either account cannot be reconciled, report UNVERIFIED and do not issue an executable recommendation; never place an order. Effective 2026-09-27, every daily report must include a two-row 00865B sub-ledger table: emergency reserve/Cathay and strategic allocation/Fubon, with units, TWD market value, target/gap, today's recommended lots and amount, and post-buy account assignment. No trade is also shown as 0 lots with a reason. If either account sub-ledger is UNVERIFIED, no executable 00865B buy recommendation is allowed.",
       "end_of_life_requires_other_funds_exhausted": true,
       "replenishment_applies_to": "Each accident or serious-illness withdrawal; end-of-life exhaustion use is distinct."
     },

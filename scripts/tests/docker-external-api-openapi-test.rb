@@ -49,6 +49,7 @@ MANIFEST = {
   ['GET', '/api/public/srpp/report-calculations'] => %w[200 400 404 405 409 502 503 504],
   ['GET', '/api/public/srpp/order-plan'] => %w[200 400 404 405 409 502 503 504],
   ['GET', '/api/public/srpp/symbol-rule-facts'] => %w[200 400 404 405 409 502 503 504],
+  ['POST', '/api/srpp/investment-reports'] => %w[200 400 401 405 409 413 415 502 504],
   ['POST', '/api/srpp/daily-report-mail'] => %w[200 400 401 409 413 502 503],
   ['GET', '/api/srpp/daily-report-mail/{idempotencyKey}'] => %w[200 400 401 404 409 502],
   ['POST', '/api/public/srpp/event-evidence/capture'] => %w[200 201 400 409 415 422 500 502 503],
@@ -79,6 +80,7 @@ OPERATION_IDS = {
   ['GET', '/api/public/srpp/report-calculations'] => 'getSrppReportCalculations',
   ['GET', '/api/public/srpp/order-plan'] => 'getSrppOrderPlan',
   ['GET', '/api/public/srpp/symbol-rule-facts'] => 'getSrppSymbolRuleFacts',
+  ['POST', '/api/srpp/investment-reports'] => 'archiveSrppInvestmentReport',
   ['POST', '/api/srpp/daily-report-mail'] => 'sendSrppDailyReportMail',
   ['GET', '/api/srpp/daily-report-mail/{idempotencyKey}'] => 'getSrppDailyReportMail',
   ['POST', '/api/public/srpp/event-evidence/capture'] => 'captureSrppEventEvidence',
@@ -242,7 +244,7 @@ end
 document = YAML.safe_load(File.read(OPENAPI), aliases: false)
 compose = YAML.safe_load(File.read(COMPOSE), aliases: false)
 assert!(document.fetch('openapi').to_s.match?(/\A3\./), 'OpenAPI 版本必須是 3.x')
-assert!(document.dig('info', 'version') == '1.31.1', 'Task 645 後 OpenAPI info.version 必須為 1.31.1')
+assert!(document.dig('info', 'version') == '1.32.0', 'Task 660 OpenAPI info.version 必須為 1.32.0')
 assert!(document['security'] == [], 'OpenAPI global security 必須明確為空陣列')
 
 server_urls = document.fetch('servers').map { |server| server.fetch('url') }
@@ -289,7 +291,7 @@ gateway_set = nginx_routes.map { |path, method| [method, path] }.to_set
 openapi_set = openapi_routes.keys.to_set
 observation_pair = ["POST", "/api/srpp/ai-flow/events"]
 assert!(gateway_set == MANIFEST.keys.to_set | Set[observation_pair],
-        "api-gateway allowlist 與金融27+觀測1 union manifest 不同\ngateway=#{gateway_set.to_a.sort}\nmanifest=#{MANIFEST.keys.sort}")
+        "api-gateway allowlist 與金融28+觀測1 union manifest 不同\ngateway=#{gateway_set.to_a.sort}\nmanifest=#{MANIFEST.keys.sort}")
 assert!(openapi_set == MANIFEST.keys.to_set,
         "OpenAPI paths 與二十六路 manifest 不同\nopenapi=#{openapi_set.to_a.sort}\nmanifest=#{MANIFEST.keys.sort}")
 
@@ -1101,8 +1103,8 @@ assert!(facts_example.fetch('contentSha256') == Digest::SHA256.hexdigest(task497
         'Task497 A2 example 的 contentSha256 必須由 sealed body 的 JCS 實際重算')
 
 reachable_schemas = reachable_schema_names(document)
-assert!(reachable_schemas.length == 270,
-        "全量 strict audit 預期 270 個 reachable component schema，實際為 #{reachable_schemas.length}")
+assert!(reachable_schemas.length == 272,
+        "全量 strict audit 預期 272 個 reachable component schema，實際為 #{reachable_schemas.length}")
 reachable_schemas.each do |name|
   assert_schema_descriptions!(schemas.fetch(name), "components.schemas.#{name}")
 end
@@ -1144,6 +1146,13 @@ MANIFEST.each_key do |(_method, path)|
           "frontend 必須 exact deny 9090 route #{path}")
 end
 bff_security = File.read(BFF_SECURITY)
+archive = openapi_routes.fetch(['POST', '/api/srpp/investment-reports'])
+assert!(archive.fetch('security') == [{'InvestmentReportArchiveToken' => []}] &&
+        document.dig('components', 'securitySchemes', 'InvestmentReportArchiveToken', 'name') ==
+          'X-SRPP-Report-Archive-Token', 'archive 必須宣告獨立服務 token')
+assert!(bff_security.include?('.pathMatchers(HttpMethod.POST, "/api/srpp/investment-reports").permitAll()') &&
+        bff_security.include?('.pathMatchers("/api/bff/investment-reports", "/api/bff/investment-reports/**")'),
+        'archive POST 和管理介面讀取必須分開設定權限')
 %w[/api/public/trading-radar/stock /api/public/transactions /api/public/trading-calendar /api/public/commodity-prices
    /api/public/srpp/daily-context /api/public/srpp/calculation-context
    /api/public/srpp/calculations /api/public/srpp/market-facts
@@ -1206,7 +1215,7 @@ assert!(swagger_copies.map { |copy| Digest::SHA256.file(copy).hexdigest }.uniq.l
         "9090 Swagger Markdown 各份必須位元組一致：#{swagger_copies.join(', ')}")
 
 assert!(frontend_nginx_app.include?('daily-report-mail/[A-Za-z0-9]'), 'frontend 必須 deny SRPP mail key regex path')
-puts 'PASS: 9090 gateway/OpenAPI 二十七條 parity、response manifest、parameters、examples、strict schemas 與 generated docs 完整'
+puts 'PASS: 9090 gateway/OpenAPI 二十八條 parity、response manifest、parameters、examples、strict schemas 與 generated docs 完整'
 
 # Task487/488: closed intraday metadata and immutable SRPP receipt schemas.
 %w[StockDecision TradingRadarListStock].each do |name|
@@ -1232,7 +1241,7 @@ assert!(observation.fetch('paths').keys == ['/api/srpp/ai-flow/events'], '觀測
 observer_op = observation.dig('paths', '/api/srpp/ai-flow/events', 'post')
 assert!(observer_op && observation.dig('paths', '/api/srpp/ai-flow/events').keys == ['post'], '觀測只宣告POST')
 assert!(!operation_ids.include?(observer_op.fetch('operationId')), '跨文件operationId不可重複')
-assert!(gateway_set.size == 28 && gateway_set.count { |method, _| method == 'GET' } == 23 && gateway_set.count { |method, _| method == 'POST' } == 5, 'union必須28 pairs /23GET/5POST')
+assert!(gateway_set.size == 29 && gateway_set.count { |method, _| method == 'GET' } == 23 && gateway_set.count { |method, _| method == 'POST' } == 6, 'union必須29 pairs /23GET/6POST')
 walk(observation) { |node| resolve_ref(observation, node['$ref']) if node.is_a?(Hash) && node.key?('$ref') }
 observation.dig('components', 'schemas').each do |name, schema|
   assert!(schema.fetch('additionalProperties') == false, "#{name}: 觀測DTO必須閉合")
@@ -1319,12 +1328,12 @@ assert!(observer_op.dig('security') == [{'AiFlowToken' => []}], '專用觀測tok
 assert!(observation.dig('components','securitySchemes','AiFlowToken','name') == 'X-AI-Flow-Token', 'exact觀測header')
 assert!(frontend_nginx_app.include?('location = /api/srpp/ai-flow/events { return 404; }'), 'frontend exact deny AI ingress')
 assert!(bff_security.include?('"/api/srpp/ai-flow/events"') && bff_security.include?('"/api/bff/ai-flow/**"'), 'BFF producer及ADMIN頁路徑授權')
-assert!(document.dig('info', 'version') == '1.31.1', 'Task645 D238 契約版本必須為1.31.1')
+assert!(document.dig('info', 'version') == '1.32.0', 'Task660 契約版本必須為1.32.0')
 unified_markdown = File.read(swagger_copies.first)
-assert!(unified_markdown.include?('| 對外路徑 | 28 條：23 個 `GET`、5 個 `POST` |'), '統一 Swagger 完整28pairs')
+assert!(unified_markdown.include?('| 對外路徑 | 29 條：23 個 `GET`、6 個 `POST` |'), '統一 Swagger 完整29pairs')
 assert!(unified_markdown.include?('`GET /api/public/srpp/order-plan`') && unified_markdown.include?('`GET /api/public/srpp/symbol-rule-facts`'), '統一 Swagger 包含 Task497 兩支唯讀路徑')
 assert!(system('ruby', File.join(ROOT, 'scripts/render-ai-flow-openapi-docs.rb'), '--check'), '獨立觀測renderer parity')
-puts 'PASS: 金融27+觀測1獨立契約/union28/strict schemas/US雙向identity條件/統一文件發布身份'
+puts 'PASS: 金融28+觀測1獨立契約/union29/strict schemas/US雙向identity條件/統一文件發布身份'
 
 # Task542: independently exported US contract mirrors must preserve exact bytes.
 us_schema_json, us_schema_status = IO.popen(['ruby', File.join(ROOT, 'scripts/export-srpp-us-consumer-schema.rb')], &:read).then { |out| [out, $?.success?] }

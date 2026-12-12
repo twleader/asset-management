@@ -85,6 +85,12 @@ export const bffApi = {
     operations: (source = 'ALL') => api.get('/bff/api-error-logs/operations', { params: { source } }),
     detail: (id) => api.get(`/bff/api-error-logs/${id}`)
   },
+  investmentReports: {
+    list: (date, { signal } = {}) =>
+      api.get('/bff/investment-reports', { params: { date }, signal, skipErrorToast: true }),
+    detail: (id, { signal } = {}) =>
+      api.get('/bff/investment-reports/' + encodeURIComponent(id), { signal, skipErrorToast: true })
+  },
   // Dashboard
   dashboard: {
     summary: () => api.get('/bff/dashboard/summary'),
