@@ -12,6 +12,13 @@ import com.anthropic.models.messages.batches.MessageBatch;
 import com.anthropic.models.messages.batches.MessageBatchIndividualResponse;
 import com.anthropic.models.messages.batches.MessageBatchResult;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.steven.assets.dto.SrppSettingsDto.AiCapabilities;
+import com.steven.assets.dto.SrppSettingsDto.AiModel;
+import com.steven.assets.dto.SrppSettingsDto.AiResult;
+import com.steven.assets.dto.SrppSettingsDto.AiSelection;
+import com.steven.assets.dto.SrppSettingsDto.AiTool;
 import com.steven.assets.dto.MarketAnalysisDto;
 import com.steven.assets.dto.MarketAnalysisResult;
 import com.steven.assets.dto.MarketAnalysisSettingsDto;
@@ -28,6 +35,8 @@ import com.steven.assets.repository.NewsHeadlineRepository;
 import com.steven.assets.repository.TwseIndexDailyHistoryRepository;
 import com.steven.assets.repository.TwseInstitutionalDailyRepository;
 import com.steven.assets.repository.UsIndexDailyHistoryRepository;
+import com.steven.assets.service.port.MarketAnalysisAiPort;
+import com.steven.assets.service.srpp.settings.SrppSettingsAiFailure;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -51,7 +60,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.HashSet;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -67,10 +77,8 @@ import java.util.regex.Pattern;
  * <p>優雅降級：{@code ANTHROPIC_API_KEY} 未設定 → {@code NOT_CONFIGURED}；呼叫／解析失敗 →
  * {@code FAILED} + 錯誤摘要 + 原始回覆，皆不拋出中斷排程。
  *
- * <p><b>Task 337（Requirement 78）起有兩條路徑</b>，由 {@code market_analysis_setting.engine} 決定：
- * {@code local}（預設）走 {@link LocalMarketAnalysisEngine} 同步產出、零 LLM 成本、不經
- * {@code PROCESSING}、不檢查金鑰；{@code llm} 走上述既有 Batch API 路徑。兩者的
- * {@code PROCESSING}／{@code skipIfAlreadyOk} 守門、{@code generateLock} 與寄信條件完全一致。
+ * <p>由 {@code market_analysis_setting.engine} 選擇本機規則、Claude Batch、Codex 或 Gemma。
+ * 共用原子互斥與既有寄信條件；主機模型經受限橋接，失敗不切換至其他引擎。
  */
 @Slf4j
 @Service
@@ -112,6 +120,8 @@ public class MarketAnalysisService {
     public static final String ENGINE_LOCAL = "local";
     /** 既有 Claude Batch API 路徑。 */
     public static final String ENGINE_LLM = "llm";
+    public static final String ENGINE_CODEX = "codex";
+    public static final String ENGINE_GEMMA = "gemma";
 
     /**
      * 可選分析引擎白名單——技術白名單（非使用者可自訂之業務分類），比照 {@link #AVAILABLE_MODELS}，
@@ -119,7 +129,9 @@ public class MarketAnalysisService {
      */
     private static final List<MarketAnalysisSettingsDto.EngineOption> AVAILABLE_ENGINES = List.of(
             new MarketAnalysisSettingsDto.EngineOption(ENGINE_LOCAL, "本機規則引擎（免費）"),
-            new MarketAnalysisSettingsDto.EngineOption(ENGINE_LLM, "Claude（付費）")
+            new MarketAnalysisSettingsDto.EngineOption(ENGINE_LLM, "Claude（付費）"),
+            new MarketAnalysisSettingsDto.EngineOption(ENGINE_CODEX, "Codex（訂閱）"),
+            new MarketAnalysisSettingsDto.EngineOption(ENGINE_GEMMA, "Gemma 4 31B（本機）")
     );
 
     /** 設定表未設或後備時使用的分析引擎。local＝零 LLM 成本（Task 337 起的預設）。 */
@@ -206,6 +218,7 @@ public class MarketAnalysisService {
     private final TwseInstitutionalDailyRepository institutionalRepo;
     private final LocalMarketAnalysisEngine localEngine;
     private final MarketAnalysisOvernightEvidence overnightEvidence;
+    private final MarketAnalysisAiPort marketAi;
 
     @Value("${anthropic.api-key:}")
     private String apiKey;
@@ -226,8 +239,8 @@ public class MarketAnalysisService {
     @Value("${market-analysis.news-region-block-enabled:true}")
     private boolean newsRegionBlockEnabled;
 
-    /** 序列化 generate()：避免 cron 排程 / 開機 self-heal / 管理者手動 同時對同一交易日重複昂貴呼叫＋覆蓋。 */
-    private final ReentrantLock generateLock = new ReentrantLock();
+    /** 原子佔用，避免 cron／self-heal／手動重複排隊及互相覆蓋。 */
+    private final AtomicReference<LocalDate> generatingDate = new AtomicReference<>();
 
     /** 長生命週期共用 client（OkHttp 設計為可共享、執行緒安全）；lazy 建立，容器關閉時 close。 */
     private volatile AnthropicClient anthropicClient;
@@ -238,11 +251,27 @@ public class MarketAnalysisService {
     // ===== 對外查詢 =====
 
     public DailyMarketAnalysis latest() {
+        LocalDate current = generatingDate.get();
+        if (current != null) return inProgress(current);
         return analysisRepo.findTopByOrderByAnalysisDateDesc().orElse(null);
     }
 
     public List<DailyMarketAnalysis> history(int limit) {
-        return analysisRepo.findRecent(Math.max(1, Math.min(limit, 365)));
+        List<DailyMarketAnalysis> rows = analysisRepo.findRecent(Math.max(1, Math.min(limit, 365)));
+        LocalDate current = generatingDate.get();
+        if (current == null) return rows;
+        List<DailyMarketAnalysis> visible = new ArrayList<>();
+        visible.add(inProgress(current));
+        rows.stream().filter(r -> !current.equals(r.getAnalysisDate())).forEach(visible::add);
+        return visible;
+    }
+
+    private static DailyMarketAnalysis inProgress(LocalDate date) {
+        DailyMarketAnalysis row = new DailyMarketAnalysis();
+        row.setAnalysisDate(date);
+        row.setStatus(DailyMarketAnalysis.STATUS_PROCESSING);
+        row.setGeneratedAt(Instant.now());
+        return row;
     }
 
     public boolean hasOkFor(LocalDate date) {
@@ -383,7 +412,7 @@ public class MarketAnalysisService {
     }
 
     /**
-     * 排程 / self-heal 用：以 {@link #generateLock} 序列化，若當日已有成功分析則略過，
+     * 排程 / self-heal 用：以 {@link #generatingDate} 互斥，若當日已有成功分析則略過，
      * 避免 cron 與 self-heal 同時對同一交易日重複昂貴呼叫＋覆蓋。
      */
     public DailyMarketAnalysis generateIfAbsent(LocalDate date, String trigger) {
@@ -401,8 +430,32 @@ public class MarketAnalysisService {
 
     private DailyMarketAnalysis generateInternal(LocalDate date, String trigger, boolean skipIfAlreadyOk,
                                                  boolean resetEmailSent) {
-        generateLock.lock();
+        if (!generatingDate.compareAndSet(null, date)) return inProgress(date);
+        try { return generateClaimed(date, trigger, skipIfAlreadyOk, resetEmailSent, null); }
+        finally { generatingDate.set(null); }
+    }
+
+    /** Claim before creating a background thread: no queued duplicate or shared scheduler blockage. */
+    public void scheduleForSend(LocalDate date, String trigger) {
+        String engine = resolveEngine();
+        if (!ENGINE_CODEX.equals(engine) && !ENGINE_GEMMA.equals(engine)) {
+            generateForSend(date, trigger);
+            return;
+        }
+        if (!generatingDate.compareAndSet(null, date)) return;
         try {
+            Thread.ofVirtual().name("market-analysis-worker").start(() -> {
+                try { generateClaimed(date, trigger, false, true, engine); }
+                finally { generatingDate.set(null); }
+            });
+        } catch (RuntimeException failure) {
+            generatingDate.set(null);
+            throw failure;
+        }
+    }
+
+    private DailyMarketAnalysis generateClaimed(LocalDate date, String trigger, boolean skipIfAlreadyOk,
+                                                 boolean resetEmailSent, String engineSnapshot) {
             DailyMarketAnalysis existing = analysisRepo.findById(date).orElse(null);
             // 已在批次處理中：不論排程或手動皆不重複送出（避免重複花費＋覆蓋在製批次）
             if (existing != null && DailyMarketAnalysis.STATUS_PROCESSING.equals(existing.getStatus())) {
@@ -415,15 +468,173 @@ public class MarketAnalysisService {
                 log.info("今日股市分析：{} 已有成功分析，略過（trigger={}）", date, trigger);
                 return existing;
             }
-            // Task 337：兩道守門與 generateLock 對兩條路徑一致適用，守門之後才依設定分岔。
-            String engine = resolveEngine();
+            // 共用守門後才依設定分岔。
+            String engine = engineSnapshot != null ? engineSnapshot : resolveEngine();
             if (ENGINE_LOCAL.equals(engine)) {
                 return generateLocal(date, trigger, existing, resetEmailSent);
             }
+            if (ENGINE_CODEX.equals(engine) || ENGINE_GEMMA.equals(engine)) {
+                return generateMarketAi(date, existing, resetEmailSent, engine);
+            }
             return submitBatch(date, trigger, existing, resetEmailSent);
-        } finally {
-            generateLock.unlock();
+    }
+
+    private DailyMarketAnalysis generateMarketAi(LocalDate date, DailyMarketAnalysis existing,
+                                                boolean resetEmailSent, String engine) {
+        DailyMarketAnalysis row = existing != null ? existing : new DailyMarketAnalysis();
+        row.setAnalysisDate(date);
+        row.setGeneratedAt(Instant.now());
+        row.setBatchId(null);
+        row.setModel(engine);
+        clearContent(row);
+        if (resetEmailSent) row.setEmailSentAt(null);
+        // Crash recovery must not leave a previous OK result looking like this attempt's result.
+        // This is terminal FAILED, not a Claude batch; startup self-heal can safely retry it.
+        row.setStatus(DailyMarketAnalysis.STATUS_FAILED);
+        row.setErrorMessage("AI 分析未完成（服務中斷或工作尚未完成）");
+        try {
+            row = analysisRepo.save(row);
+        } catch (Exception unavailable) {
+            row.setErrorMessage("AI 分析無法儲存，未執行模型");
+            return row;
         }
+        try {
+            AiCapabilities caps = marketAi.capabilities();
+            if (caps == null || caps.catalogRevision() == null) throw new SrppSettingsAiFailure("AI_TOOL_UNAVAILABLE", null);
+            String toolId = ENGINE_CODEX.equals(engine) ? "codex" : "ollama";
+            String adapter = ENGINE_CODEX.equals(engine) ? "codex_cli" : "ollama";
+            AiTool tool = caps.tools().stream().filter(t -> toolId.equals(t.id()) && adapter.equals(t.adapter()))
+                    .findFirst().orElseThrow(() -> new SrppSettingsAiFailure("AI_TOOL_UNAVAILABLE", null));
+            if (!tool.available()) throw new SrppSettingsAiFailure(tool.code() == null ? "AI_TOOL_UNAVAILABLE" : tool.code(), null);
+            if (ENGINE_CODEX.equals(engine) && !"RUNTIME".equals(tool.modelSource()))
+                throw new SrppSettingsAiFailure("AI_TOOL_UNAVAILABLE", null);
+            AiModel model = ENGINE_CODEX.equals(engine) ? tool.models().stream().findFirst()
+                    .orElseThrow(() -> new SrppSettingsAiFailure("AI_MODEL_UNAVAILABLE", null))
+                    : tool.models().stream().filter(m -> "gemma4:31b".equals(m.id())).findFirst()
+                    .orElseThrow(() -> new SrppSettingsAiFailure("AI_MODEL_UNAVAILABLE", null));
+            String effort = ENGINE_CODEX.equals(engine) ? model.defaultEffort() : null;
+            AiSelection selection = new AiSelection(toolId, model.id(), effort, caps.catalogRevision());
+            String modelLabel = engine + ":" + model.id();
+            if (modelLabel.length() > 64) throw new IllegalStateException();
+            row.setModel(modelLabel);
+            Map<String, News> supplied = new LinkedHashMap<>();
+            JsonNode market = marketInput(date, supplied);
+            AiResult response = marketAi.analyzeMarket(market, selection);
+            if (response == null || response.execution() == null) throw new IllegalStateException();
+            if (ENGINE_GEMMA.equals(engine) && response.execution().actualModel() != null
+                    && !"gemma4:31b".equals(response.execution().actualModel())) throw new IllegalStateException();
+            applyMarketAiResult(row, response.text(), supplied);
+            row.setStatus(DailyMarketAnalysis.STATUS_OK);
+            row.setErrorMessage(null);
+        } catch (Exception failure) {
+            clearContent(row);
+            row.setStatus(DailyMarketAnalysis.STATUS_FAILED);
+            String code = failure instanceof SrppSettingsAiFailure f ? f.code() : "AI_EXECUTION_FAILED";
+            row.setErrorMessage("AI 分析未完成（" + code + "）");
+            log.warn("今日股市分析：{} 引擎失敗（原因碼 {}）", engine, code);
+        }
+        if (DailyMarketAnalysis.STATUS_OK.equals(row.getStatus()) && row.getEmailSentAt() == null
+                && marketDataService.isTwTradingDay(date)) {
+            try {
+                if (emailDispatcher.dispatchDaily(MarketAnalysisDto.from(row, objectMapper))) row.setEmailSentAt(Instant.now());
+            } catch (Exception error) {
+                log.warn("今日股市分析：寄送每日 email 失敗（date={}）", date);
+            }
+        }
+        return save(row, date);
+    }
+
+    private JsonNode marketInput(LocalDate date, Map<String, News> supplied) {
+        ObjectNode market = objectMapper.createObjectNode();
+        market.put("analysisDate", date.toString());
+        ObjectNode indices = market.putObject("indices");
+        LocalDate since = date.minusYears(1);
+        putIndex(indices, "TAIEX", twseCloses(since), date);
+        for (String code : US_INDEX_CODES) putIndex(indices, code, usCloses(code, since), date);
+        var news = market.putArray("news");
+        for (News item : fetchRecentLocalNews(date)) {
+            if (supplied.size() >= 40) break;
+            if (item.getPublishedAt() == null) continue;
+            if (item.getPublishedAt().atZone(TW_ZONE).toLocalDate().isAfter(date.plusDays(1))) continue;
+            // The displayed source fields must be exactly those supplied to the model.
+            if (item.getTitle() == null || item.getSource() == null || item.getUrl() == null
+                    || item.getTitle().length() > 500 || item.getSource().length() > 200 || item.getUrl().length() > 2048) continue;
+            String id = "n" + supplied.size();
+            supplied.put(id, item);
+            ObjectNode entry = news.addObject();
+            entry.put("id", id);
+            entry.put("title", item.getTitle());
+            entry.put("source", item.getSource());
+            entry.put("url", item.getUrl());
+            entry.put("publishedAt", item.getPublishedAt().atZone(TW_ZONE).toLocalDate().toString());
+            if (market.toString().getBytes(StandardCharsets.UTF_8).length > 190_000) {
+                news.remove(news.size() - 1);
+                supplied.remove(id);
+                break;
+            }
+        }
+        return market;
+    }
+
+    private void putIndex(ObjectNode indices, String code, List<double[]> source, LocalDate date) {
+        List<double[]> valid = source.stream().filter(v -> v[0] < date.toEpochDay()
+                && Double.isFinite(v[1]) && v[1] > 0 && v[1] <= 1_000_000_000_000d).toList();
+        ObjectNode index = indices.putObject(code);
+        var closes = index.putArray("closes");
+        for (int i = Math.max(0, valid.size() - 60); i < valid.size(); i++) {
+            double[] v = valid.get(i);
+            ObjectNode entry = closes.addObject();
+            entry.put("date", LocalDate.ofEpochDay((long) v[0]).toString());
+            entry.put("close", v[1]);
+        }
+        ObjectNode changes = index.putObject("changes");
+        for (int days : new int[]{5, 20, 60, 120, 240}) {
+            Double value = numericChangePct(valid, days);
+            if (value == null || !Double.isFinite(value) || Math.abs(value) > 100_000_000) changes.putNull("d" + days);
+            else changes.put("d" + days, value);
+        }
+    }
+
+    private void applyMarketAiResult(DailyMarketAnalysis row, String text, Map<String, News> supplied) throws Exception {
+        if (text == null || text.isBlank() || text.length() > 20_000) throw new IllegalArgumentException();
+        ObjectMapper strict = objectMapper.copy().enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+        JsonNode result = strict.readTree(text);
+        Set<String> fields = Set.of("bias", "confidence", "summary", "keyFactors", "newsIds", "twContext", "usContext");
+        if (result == null || !result.isObject() || result.size() != fields.size()) throw new IllegalArgumentException();
+        for (String field : fields) if (!result.has(field)) throw new IllegalArgumentException();
+        String bias = requiredText(result.get("bias"), 16);
+        if (!Set.of("BULLISH", "BEARISH", "NEUTRAL").contains(bias)) throw new IllegalArgumentException();
+        JsonNode confidence = result.get("confidence");
+        if (!confidence.isIntegralNumber() || !confidence.canConvertToInt()
+                || confidence.intValue() < 0 || confidence.intValue() > 100) throw new IllegalArgumentException();
+        String summary = requiredText(result.get("summary"), 4000);
+        String tw = requiredText(result.get("twContext"), 4000);
+        String us = requiredText(result.get("usContext"), 4000);
+        JsonNode factors = result.get("keyFactors");
+        if (!factors.isArray() || factors.isEmpty() || factors.size() > 20) throw new IllegalArgumentException();
+        List<String> factorList = new ArrayList<>();
+        for (JsonNode factor : factors) factorList.add(requiredText(factor, 1000));
+        JsonNode ids = result.get("newsIds");
+        if (!ids.isArray() || ids.size() > 40) throw new IllegalArgumentException();
+        Set<String> seen = new HashSet<>();
+        List<MarketAnalysisResult.NewsHighlight> selected = new ArrayList<>();
+        for (JsonNode id : ids) {
+            String key = requiredText(id, 3);
+            if (!seen.add(key) || !supplied.containsKey(key)) throw new IllegalArgumentException();
+            News n = supplied.get(key);
+            selected.add(new MarketAnalysisResult.NewsHighlight(n.getTitle(), n.getSource(), n.getUrl(),
+                    n.getPublishedAt().atZone(TW_ZONE).toLocalDate().toString()));
+        }
+        MarketAnalysisResult mapped = new MarketAnalysisResult(bias, confidence.intValue(), summary, factorList,
+                selected, tw, us, null);
+        applyResult(row, mapped);
+    }
+
+    private static String requiredText(JsonNode node, int max) {
+        if (node == null || !node.isTextual() || node.textValue().isBlank() || node.textValue().length() > max)
+            throw new IllegalArgumentException();
+        return node.textValue();
     }
 
     // ===== 本機規則引擎路徑（Task 337）=====
@@ -1095,14 +1306,19 @@ public class MarketAnalysisService {
     }
 
     private String changePct(List<double[]> series, int backTradingDays) {
+        Double pct = numericChangePct(series, backTradingDays);
+        return pct == null ? "N/A" : String.format("%+.2f%%", pct);
+    }
+
+    /** Trading-day change shared by the Claude text and the fixed market bridge payload. */
+    private static Double numericChangePct(List<double[]> series, int backTradingDays) {
         int n = series.size();
         int idx = n - 1 - backTradingDays;
-        if (idx < 0) return "N/A";
+        if (idx < 0) return null;
         double base = series.get(idx)[1];
         double latest = series.get(n - 1)[1];
-        if (base == 0) return "N/A";
-        double pct = (latest - base) / base * 100.0;
-        return String.format("%+.2f%%", pct);
+        if (base == 0) return null;
+        return (latest - base) / base * 100.0;
     }
 
     /** 最近 count 筆「YYYY-MM-DD:close」由舊到新，逗號分隔。 */

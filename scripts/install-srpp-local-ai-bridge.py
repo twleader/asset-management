@@ -15,6 +15,32 @@ import sys
 sys.dont_write_bytecode = True
 LABEL = "com.steven.srpp-local-ai-bridge"
 DEFAULT_ROOT = pathlib.Path("/Users/steven/Project/asset-management-main")
+LAUNCHCTL_TIMEOUT = 30
+
+
+class LaunchctlFailure(Exception):
+    """Only a fixed operation and a numeric status can cross the CLI boundary."""
+    def __init__(self, code, operation, exit_code):
+        super().__init__(code)
+        self.code = code
+        self.operation = operation
+        self.exit_code = exit_code
+
+
+def launchctl(operation, code, *arguments):
+    try:
+        result = subprocess.run(["launchctl", *arguments], capture_output=True, timeout=LAUNCHCTL_TIMEOUT)
+        return result.returncode
+    except subprocess.TimeoutExpired:
+        # 124 and 127 are local classifications, not launchctl exit statuses.
+        raise LaunchctlFailure(code, operation, 124) from None
+    except OSError:
+        raise LaunchctlFailure(code, operation, 127) from None
+
+
+def require_success(exit_code, code, operation):
+    if exit_code != 0:
+        raise LaunchctlFailure(code, operation, exit_code)
 
 
 def load_bridge(root):
@@ -104,42 +130,56 @@ def cli(argv=None):
         job_id = f"gui/{os.getuid()}/{LABEL}"
         if args.stop:
             if current is not None:
-                result = subprocess.run(["launchctl", "bootout", job_id], capture_output=True)
-                if result.returncode not in (0, 3, 113):
-                    raise ValueError("JOB_STOP_FAILED")
+                status = launchctl("bootout", "JOB_STOP_FAILED", "bootout", job_id)
+                if status not in (0, 3, 113):
+                    raise LaunchctlFailure("JOB_STOP_FAILED", "bootout", status)
             print(json.dumps({"label": LABEL, "mode": "STOPPED", "statePreserved": True}))
             return 0
         if args.install:
             prepare_state(bridge, state)
             desired = job_configuration(root, state, pathlib.Path(sys.executable).resolve())
             target.parent.mkdir(parents=True, exist_ok=True)
-            if current != desired:
+            changed = current != desired
+            if changed:
                 if current is not None:
-                    result = subprocess.run(["launchctl", "bootout", job_id], capture_output=True)
-                    if result.returncode not in (0, 3, 113):
-                        raise ValueError("JOB_STOP_FAILED")
+                    status = launchctl("bootout", "JOB_STOP_FAILED", "bootout", job_id)
+                    if status not in (0, 3, 113):
+                        raise LaunchctlFailure("JOB_STOP_FAILED", "bootout", status)
                 atomic_file(target, plistlib.dumps(desired, sort_keys=True), 0o600)
-            status = subprocess.run(["launchctl", "print", job_id], capture_output=True)
-            if status.returncode:
-                result = subprocess.run(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(target)], capture_output=True)
-                if result.returncode:
-                    raise ValueError("JOB_START_FAILED")
-            # A code update at the same source path does not change the plist.
-            # Explicit install must replace the running process as well.
-            result = subprocess.run(["launchctl", "kickstart", "-k", job_id], capture_output=True)
-            if result.returncode:
-                raise ValueError("JOB_RESTART_FAILED")
-            status = subprocess.run(["launchctl", "print", job_id], capture_output=True)
-            if status.returncode:
-                raise ValueError("JOB_READBACK_FAILED")
+                # The new plist must be bootstrapped even if an unexpected job
+                # with the same label appeared: bootstrap fails closed on it.
+                needs_bootstrap = True
+            else:
+                status = launchctl("status", "JOB_READBACK_FAILED", "print", job_id)
+                if status not in (0, 3, 113):
+                    raise LaunchctlFailure("JOB_READBACK_FAILED", "status", status)
+                needs_bootstrap = status != 0
+            if needs_bootstrap:
+                status = launchctl("bootstrap", "JOB_START_FAILED", "bootstrap", f"gui/{os.getuid()}", str(target))
+                require_success(status, "JOB_START_FAILED", "bootstrap")
+                # RunAtLoad launches the newly bootstrapped job. Do not kill it
+                # immediately and incur launchd's 15 second throttle.
+            else:
+                # Same plist, already loaded: replace an older process after a
+                # same-path code update.
+                status = launchctl("kickstart", "JOB_RESTART_FAILED", "kickstart", "-k", job_id)
+                require_success(status, "JOB_RESTART_FAILED", "kickstart")
+            status = launchctl("readback", "JOB_READBACK_FAILED", "print", job_id)
+            require_success(status, "JOB_READBACK_FAILED", "readback")
         else:
             bridge.private_file(state/"bridge.token")
             bridge.load_registry(state/"registry.json")
-            status = subprocess.run(["launchctl", "print", job_id], capture_output=True)
+            status = launchctl("status", "JOB_READBACK_FAILED", "print", job_id)
+            if status not in (0, 3, 113):
+                raise LaunchctlFailure("JOB_READBACK_FAILED", "status", status)
         print(json.dumps({"label": LABEL, "mode": "INSTALLED" if args.install else "CHECKED",
-                          "jobLoaded": status.returncode == 0, "sourceRoot": str(root),
+                          "jobLoaded": status == 0, "sourceRoot": str(root),
                           "bind": "127.0.0.1:8766", "tokenPreserved": True, "registryPreserved": True}))
         return 0
+    except LaunchctlFailure as error:
+        print(json.dumps({"mode": "UNAVAILABLE", "code": error.code,
+                          "operation": error.operation, "exitCode": error.exit_code}))
+        return 1
     except Exception as error:
         code = str(error) if isinstance(error, ValueError) and str(error).isupper() else "INSTALL_UNAVAILABLE"
         print(json.dumps({"mode": "UNAVAILABLE", "code": code}))

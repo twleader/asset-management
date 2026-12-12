@@ -62,7 +62,17 @@ class SrppFormulaCatalogTest {
         var scope = SrppFormulaCatalog.manifest(version).path("calculations").path("dividendStabilization");
         assertThat(scope.path("calculationId").asText())
                 .isEqualTo("DIVIDEND_TOPUP_D218_COMPLETED_TWO_SESSIONS_FIXED_WAVE_CUMULATIVE_BUDGET");
-        assertThat(scope.path("sourceSha256").size()).isEqualTo(4);
+        var sourceNames = new java.util.TreeSet<String>();
+        scope.path("sourceSha256").fieldNames().forEachRemaining(sourceNames::add);
+        assertThat(sourceNames).containsExactlyInAnyOrder(
+                "SRPP/scripts/dividend_stabilization.py",
+                "asset-management/backend/src/main/java/com/steven/assets/service/srpp/decision/D238Subaccounts.java",
+                "asset-management/backend/src/main/java/com/steven/assets/service/srpp/decision/DailyDecisionCalculator.java",
+                "asset-management/backend/src/main/java/com/steven/assets/service/srpp/decision/DecisionInputCaptureAdapter.java",
+                "asset-management/backend/src/main/java/com/steven/assets/service/srpp/report/SrppDividendStabilization.java",
+                "asset-management/backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportFubonOverlay.java",
+                "asset-management/backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportModuleCalculator.java",
+                "asset-management/backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportTopupSizing.java");
         scope.path("sourceSha256").forEach(hash -> assertThat(hash.asText()).matches("[0-9a-f]{64}"));
         assertThat(SrppFormulaCatalog.formulaSetSha256(version)).isEqualTo(SrppJcs.sha256Hex(fixture));
         assertThat(SrppFormulaCatalog.formulaSetSha256(SrppFormulaCatalog.FORMULA_VERSION_V2))

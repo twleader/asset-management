@@ -17,7 +17,7 @@ class SrppSettingsLocalAiTest {
     HttpServer server;SrppSettingsLocalAi ai;Path token;
     final String revision="f".repeat(64);
     final AtomicInteger requests=new AtomicInteger(),capabilityReads=new AtomicInteger(),interpretations=new AtomicInteger();
-    final AtomicReference<String> reply=new AtomicReference<>(),received=new AtomicReference<>();
+    final AtomicReference<String> reply=new AtomicReference<>(),received=new AtomicReference<>(),receivedPath=new AtomicReference<>();
     int status=200;ObjectNode caps;
     final AiSelection choice=new AiSelection("ollama","gemma4:31b",null,"f".repeat(64));
     @BeforeEach void setup()throws Exception {
@@ -32,7 +32,7 @@ class SrppSettingsLocalAiTest {
             requests.incrementAndGet();String response;
             if(!("Bearer "+"a".repeat(48)).equals(exchange.getRequestHeaders().getFirst("Authorization")))throw new AssertionError("token missing");
             if(exchange.getRequestURI().getPath().equals("/capabilities")){capabilityReads.incrementAndGet();response=caps.toString();}
-            else {interpretations.incrementAndGet();received.set(new String(exchange.getRequestBody().readAllBytes(),StandardCharsets.UTF_8));response=reply.get();}
+            else {interpretations.incrementAndGet();receivedPath.set(exchange.getRequestURI().getPath());received.set(new String(exchange.getRequestBody().readAllBytes(),StandardCharsets.UTF_8));response=reply.get();}
             byte[] bytes=response.getBytes(StandardCharsets.UTF_8);exchange.getResponseHeaders().set("Content-Type","application/json");
             exchange.sendResponseHeaders(exchange.getRequestURI().getPath().equals("/capabilities")?200:status,bytes.length);
             exchange.getResponseBody().write(bytes);exchange.close();
@@ -55,6 +55,20 @@ class SrppSettingsLocalAiTest {
         assertThat(frozen.toString()).isEqualTo(before);assertThat(interpretations.get()).isEqualTo(1);
         var body=SettingsCanonicalJson.parse(received.get());assertThat(body.size()).isEqualTo(2);
         assertThat(body.path("selection")).isEqualTo(SettingsCanonicalJson.tree(choice));assertThat(body.path("result")).isEqualTo(frozen);
+    }
+    @Test void marketAnalysisUsesDedicatedEndpointAndValidatesReceipt() {
+        ai.capabilities();
+        ObjectNode market=JsonNodeFactory.instance.objectNode().put("analysisDate","2026-08-14");
+        AiResult response=ai.analyzeMarket(market,choice);
+        assertThat(response.execution().actualModel()).isEqualTo("gemma4:31b");
+        assertThat(receivedPath.get()).isEqualTo("/market-analysis");
+        var body=SettingsCanonicalJson.parse(received.get());
+        assertThat(body.size()).isEqualTo(2);
+        assertThat(body.path("market")).isEqualTo(market);
+        assertThat(body.path("selection")).isEqualTo(SettingsCanonicalJson.tree(choice));
+        ObjectNode bad=(ObjectNode) SettingsCanonicalJson.tree(new AiResult("文字",receipt("SUCCEEDED",null)));
+        ((ObjectNode)bad.path("execution")).put("requestedModel","wrong");reply.set(bad.toString());
+        assertThatThrownBy(()->ai.analyzeMarket(market,choice)).isInstanceOf(SrppSettingsAiFailure.class);
     }
     @Test void selectionAndInterpretationNeverRefreshCatalogUnlessExplicitlyRequested() {
         assertThat(requests.get()).isZero();

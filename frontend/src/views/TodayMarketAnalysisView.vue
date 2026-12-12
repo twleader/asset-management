@@ -4,7 +4,7 @@
     <div class="header-row">
       <div>
         <span class="page-heading">今日股市分析</span>
-        <span class="page-sub">每個台股交易日於設定的寄送時間由 AI 綜合台股/美股走勢與近期財經新聞判斷當日走向</span>
+        <span class="page-sub">每個台股交易日於設定的寄送時間分析台股／美股走勢與近期財經新聞</span>
       </div>
       <div v-if="auth.isAdmin" class="header-actions">
         <span class="model-label">每日自動分析</span>
@@ -23,7 +23,7 @@
           size="default"
           style="width: 190px"
           :disabled="busy"
-          title="切換分析引擎（下次分析生效）；本機引擎免費、Claude 需 API 金鑰"
+          title="切換分析引擎，下次分析生效；Codex 使用訂閱額度，Gemma 於本機執行，Claude 使用 API 金鑰"
           @change="onEngineChange"
         >
           <el-option
@@ -38,8 +38,8 @@
           v-model="selectedModel"
           size="default"
           style="width: 210px"
-          :disabled="busy || selectedEngine === 'local'"
-          title="切換分析模型（下次分析生效）；選用本機引擎時停用（仍為 Claude 模式的有效設定）"
+          :disabled="busy || selectedEngine !== 'llm'"
+          title="僅供 Claude API 使用；切換其他引擎時停用並保留設定"
           @change="onModelChange"
         >
           <el-option
@@ -54,8 +54,8 @@
           v-model="selectedEffort"
           size="default"
           style="width: 170px"
-          :disabled="busy || selectedEngine === 'local'"
-          title="切換思考深度 effort（越低越省，下次分析生效）；選用本機引擎時停用（仍為 Claude 模式的有效設定）"
+          :disabled="busy || selectedEngine !== 'llm'"
+          title="僅供 Claude API 使用；切換其他引擎時停用並保留設定"
           @change="onEffortChange"
         >
           <el-option
@@ -78,7 +78,7 @@
     <el-alert
       type="info" show-icon :closable="false" style="margin-bottom:16px"
       title="關於「本機規則引擎」的信心指數"
-      description="本機規則引擎（免費）的 confidence 是技術訊號之間的一致性程度，並非經回測驗證的歷史勝率，僅供參考；如需 AI 綜合新聞與市場脈絡的完整判斷，請切換為 Claude（付費）。"
+      description="本機規則引擎的 confidence 是技術訊號之間的一致性程度，並非經回測驗證的歷史勝率，僅供參考。Codex 使用訂閱額度並將資料送至模型服務，Gemma 4 31B 在本機執行；Claude 使用付費 API。"
     />
 
     <!-- 未設定金鑰 -->
@@ -95,12 +95,12 @@
       title="今日分析產生失敗"
       :description="today.errorMessage || '請稍後重試，或由管理者按「重新分析」。'"
     />
-    <!-- 批次處理中（Batch API 非同步；poller 完成後自動更新） -->
+    <!-- 分析中，完成後自動更新 -->
     <el-alert
       v-else-if="today && today.status === 'PROCESSING'"
       type="info" show-icon :closable="false" style="margin-bottom:16px"
-      title="分析中（批次處理中）"
-      description="已透過 Batch API 送出分析（省 50% 成本），完成後畫面會自動更新——通常數分鐘，最長不超過數十分鐘。"
+      title="分析中"
+      description="分析完成後畫面會自動更新。所需時間依所選引擎而異。"
     />
     <!-- 尚無資料 -->
     <el-empty
@@ -191,8 +191,8 @@
       </template>
 
       <div class="foot-meta">
-        由 {{ today.model || 'Claude' }} 產生於 {{ formatTime(today.generatedAt) }}
-        <span class="disclaimer">　·　本分析由 AI 產生，僅供參考，不構成投資建議</span>
+        由 {{ today.model || '分析引擎' }} 產生於 {{ formatTime(today.generatedAt) }}
+        <span class="disclaimer">　·　本分析僅供參考，不構成投資建議</span>
       </div>
     </el-card>
 
@@ -258,7 +258,7 @@
             style="width: 140px"
           />
           <el-button type="primary" :icon="Plus" :loading="savingSendTime" @click="addSendTime">新增時間</el-button>
-          <span class="recipients-hint">提醒：時段越多，每交易日 AI 費用越高（每個時段各跑一次分析）。</span>
+          <span class="recipients-hint">每個時段各跑一次分析；使用 Codex 或 Claude 時會消耗訂閱額度或 API 費用。</span>
         </div>
       </template>
 
@@ -485,7 +485,7 @@ async function toggleSendTime(row) {
   }
 }
 
-// 管理者切換分析引擎（本機規則引擎／Claude）→ 持久化；成功後下次分析生效。失敗則還原選項。
+// 管理者切換分析引擎 → 持久化；成功後下次分析生效。失敗則還原選項。
 async function onEngineChange(engine) {
   savingEngine.value = true
   try {
@@ -563,9 +563,9 @@ async function regenerate() {
   try {
     const res = await bffApi.todayMarketAnalysis.generate()
     if (res && res.status === 'OK') {
-      ElMessage.success('已完成本機分析')
+      ElMessage.success('分析已完成')
     } else if (res && res.status === 'PROCESSING') {
-      ElMessage.success('已送出分析（批次處理中，完成後自動更新）')
+      ElMessage.success('分析進行中，完成後自動更新')
     } else if (res && res.status === 'NOT_CONFIGURED') {
       ElMessage.warning('尚未設定 Anthropic API 金鑰')
     } else if (res && res.status === 'FAILED') {
@@ -580,7 +580,7 @@ async function regenerate() {
   }
 }
 
-// PROCESSING（批次在製）時每 30 秒自動 reload，直到狀態改變；離開頁面時清除。
+// PROCESSING 時每 30 秒自動 reload，直到狀態改變；離開頁面時清除。
 let pollTimer = null
 function stopPoll() {
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null }

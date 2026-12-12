@@ -25,6 +25,7 @@ class MarketDataPortSpringWiringTest {
                     JapanGdpPerCapitaHistoryRepository.class, KoreaGdpPerCapitaHistoryRepository.class,
                     UsIndexDailyHistoryRepository.class, StockDividendHistoryRepository.class,
                     DividendCurrentStateProjectionService.class, DividendCashEnrichmentService.class,
+                    CanonicalDividendDisplayReadPort.class,
                     GdriveOutputSupport.class, CurrentUserContext.class }) {
                 registerMock(context, dependency);
             }

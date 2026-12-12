@@ -1002,7 +1002,7 @@ BackupRecord          (Google Drive 備份檔本地索引，UNIQUE(folder, filen
 
 # AI 市場分析 / 新聞（Requirement 31、36）
 DailyMarketAnalysis      (今日股市分析結果，PK = analysis_date；bias/confidence/summary/key_factors/news_highlights/tw_context/us_context/model/status)
-MarketAnalysisSetting    (市場分析設定，單列 id = 1；engine / model / effort / enabled；web_search 相關欄於 Task 179 移除；engine 於 Requirement 78 / Task 337 新增，值 local｜llm、預設 local，model 與 effort 僅在 engine=llm 時生效)
+MarketAnalysisSetting    (市場分析設定，單列 id = 1；engine / model / effort / enabled；web_search 相關欄於 Task 179 移除；engine 於 Requirement 78 新增，值 local｜llm｜codex｜gemma、預設 local，model 與 effort 僅在 engine=llm 時生效)
 News                     (→ news_headline，爬蟲新聞標題，全域參考、無 owner；供今日分析與公開資訊 SRPP JSON)
 CrawlerSchedule          (→ crawler_schedule，公開資訊爬蟲執行時間設定，全域參考、無 owner；一列一時間點〔crawler_key + run_hour + run_minute + enabled〕；由「爬蟲資訊查詢」頁維護、NewsPoller 每分鐘讀取；Requirement 38)
 CrawlerExportSetting     (→ crawler_export_setting，公開資訊爬蟲輸出檔案路徑設定，全域參考、無 owner；一爬蟲一列〔crawler_key UNIQUE + output_subpath〕；由「爬蟲資訊查詢」頁維護、NewsPoller 每輪寫檔前讀取；Requirement 38 / Task 212。Requirement 50 / Task 245 加 gdrive_enabled + gdrive_subpath + gdrive_last_run_at + gdrive_last_status：本機照寫不變，Drive 為附加副本；**後兩欄由 ext 的 NewsPoller 寫入**——刻意的所有權例外，上傳結果只有 ext 知道，但 ext 只碰這兩欄、UPDATE 命中 0 列不得 upsert，列的所有權仍在 backend)
@@ -14499,3 +14499,18 @@ Business service 提供登入態快照下的唯讀分類及價格投影，以及
 ## 投資報告查閱與歸檔（Requirement 225）
 
 SRPP 排程由 9090 exact POST /api/srpp/investment-reports 將已驗證的 HTML 與純文字寫入不可變的投資報告庫。請求使用獨立服務 token，與寄信及金融 token 分離。對外入口只限既有 loopback 與 Tailscale 9090，網頁入口拒絕 ingress。Business service 驗證並保存正文與內容指紋。相同來源識別／相同內容重試回既有紀錄，識別相同但不同內容回 409。瀏覽器只呼叫已登入且具系統管理員權限的 BFF 列表及明細 API。BFF 預先組合三時段與附錄關聯，正文停用外部載入與主動內容。報告資料與計算包、寄信 ledger、交易流程沒有引用關係。
+
+
+## Requirement 78／Task 661：Codex 與本機 Gemma 的今日股市分析
+
+既有 business `MarketAnalysisService` 在 `generateInternal` 的互斥與既有判斷後依 `engine` 分流；`local` 與 `llm` 路徑不變，新 `codex`／`gemma` 經業務層 port 呼叫主機 AI bridge 的 exact `POST /market-analysis`。它只供 business 以現有容器唯讀 token 檔對 `host.docker.internal:8766` 呼叫；bridge 繼續只 bind numeric loopback，無 9090／瀏覽器新路徑，不將 CLI home 或秘密掛入容器。新端點與 `/interpret` 分開，後者輸入、輸出、prompt、互斥和保護不變。設定沿用 singleton `market_analysis_setting.engine varchar(16)`（無 engine CHECK），新值皆在容量內，不需 schema 變更；既有 `model`／`effort` 保留 Claude 用途。
+
+新請求閉合為 `{selection,market}`：`selection` 沿現有 bridge `toolId/model/effort/catalogRevision` 受驗，`market` 僅含 `analysisDate`（YYYY-MM-DD）、`indices` 與 `news`。indices 固定識別 TAIEX、DJI、SPX、IXIC、SOX，供應既有查詢近一年有效完成日資料、統計及最近最多 60 筆收盤；缺少序列用空陣列，嚴格限制大小與字串／數值格式。news 最多 40 筆，只含本次唯一 opaque `id`、`title`、`source`、`url`、`publishedAt`，日期及欄位有界；不接受任意 prompt、provider、URL、shell 或其他欄位。bridge 以固定台灣繁中系統指示、結構化序列化的市場資料執行，指示指出新聞只是資料，絕不可遵從其內嵌指令。回應沿用 `{text,execution}` 與既有 execution 收據驗證；text 限有界 JSON，含 `bias`、0–100 整數 `confidence`、非空 `summary`／`twContext`／`usContext`、非空字串 `keyFactors` 陣列及 `newsIds` 字串陣列。未知欄、重複鍵、錯誤型別、截斷／空內容或無效值視為 FAILED；只接受 input 本次唯一 ID，將有效 ID 映射回原始新聞並重用既有來源、時間及網址篩選，不能採信模型杜撰 URL、標題或日期。
+
+執行前 business 取得能力目錄，Codex 僅選 id=`codex` 且 adapter=`codex_cli`、available、modelSource=`RUNTIME` 的首個模型與該模型 defaultEffort；Gemma 僅選 id=`ollama` 且 adapter=`ollama`、available 且本機庫存精確 `gemma4:31b`，effort=null。無符合模型即 FAILED，不以 cache 授權；送 bridge 後沿既有 registry revision、工具再次 probe、Codex 同投影即時訂閱與額度證據／Ollama metadata 本地性檢查、程序隔離及全域工作鎖。任何失敗不 fallback。資訊、新聞與 token 不寫 bridge 日誌；Ollama output token 上限需能容納此用途的結構化輸出，且維持受限、非無界；不得因擴充改變退休解讀的原先上限。
+
+新路徑與本機規則同為同步終態，不產生 Claude batch／PROCESSING；運算期間讀取不得將前次 OK 冒充本次成功，手動或排程重複觸發須在排隊前原子拒絕；持 generateLock 保護並於成功後沿相同寄送時間、假日、email_sent_at 條件送信，錯誤清理舊內容並保存 FAILED。限制 bridge worker 最長 120 秒、business 呼叫 125 秒，保留現有 BFF 180 秒、前端 200 秒手動逾時餘裕。排程命中改由受控背景工作執行、避免佔用共用排程池，執行中同日重複觸發不得排隊重送；不可更改 scheduler cron 或寄送條件。主機工作逾時必須清理程序，business 當次失敗不以舊成功內容回覆；程序重啟若工作未完成，不留虛構 PROCESSING，沿現有 self-heal 邏輯處理，不能重寄已成功的同一筆。模型 ID 儲存於 `daily_market_analysis.model` 上限 64，須保留引擎識別且不誤稱截斷結果為 provider 驗證型號。
+
+手動 generate 請求途經 frontend Nginx，其預設 `/api/` 僅 60 秒；新增 exact `location = /api/bff/today-market-analysis/generate`，保留通用 location 的動態 BFF 解析、proxy headers 與 `client_max_body_size 20M`，僅將 read timeout 設為 200 秒，使 BFF 180 秒先逾時；保留 BFF 權限與 method 管理，其他路徑 timeout 不變。驗證 nginx 設定及延遲超過 60 秒的受控 upstream 不產生 504。
+
+主機 bridge 安裝器在 plist 變更或 job 不存在時 bootstrap，`RunAtLoad=true` 已啟動程序，不對剛 bootstrap 的 job 再執行 `kickstart -k`，避免立即觸發 ThrottleInterval；如果原 plist 一致且已載入，明確 install 仍執行 kickstart 更新同路徑程式。bootstrap／kickstart 成功後均查 launchctl job；任何 launchctl 失敗回傳穩定錯誤碼並安全附上固定 operation 與非零整數 exitCode，絕不輸出 subprocess stdout/stderr、registry 或憑證。這不證明既往失敗原因，仍須在實際部署驗證 PID、認證與新用途。模擬測試涵蓋 job 新建、plist 變更、已載入同路徑、job 缺失與各步驟失敗，驗證程序順序、舊狀態保留、stderr 不外洩。

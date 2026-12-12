@@ -61,7 +61,7 @@ public class MarketAnalysisScheduler {
             return;
         }
         log.info("今日股市分析排程：命中寄送時點 {}，觸發重跑並寄送（date={}）", nowHm, today);
-        analysisService.generateForSend(today, "scheduled@" + nowHm);
+        analysisService.scheduleForSend(today, "scheduled@" + nowHm);
     }
 
     /**
