@@ -10,6 +10,39 @@ description: 在 asset-management 的 feature worktree 上一次完成「commit 
 
 > 觸發詞：commit & push、commit + merge + push、merge 到 main、上 main、推上去、把這個 push。
 
+## 執行模型：一律 Codex `gpt-6.1-terra`／`high`（使用者指定）
+
+commit、merge、push（Step 1～5）一律由本機 Codex CLI 以 `gpt-6.1-terra`、reasoning effort `high`
+執行，不論主 agent 是哪個模型。Claude 只負責派工前的判斷與完成後的查核，
+**不自己執行 Step 1～5，也不改派 Claude subagent**。
+
+> 如果你就是被派工的執行者：略過本節，直接從「鐵則」與 Step 1 開始做，不要再派工，
+> 也不要再呼叫 `codex` 或 `terra.sh`。
+
+1. 主 agent 自己跑 Step 0，有任何一項要停就直接回報，不派工。
+2. 看過 diff，決定要提交的檔案、拆成幾個 commit、要不要 `[skip-spec]`，以及每個 commit 與 merge 的訊息。
+   Codex 看不到這段對話，這些判斷必須先做好。
+3. 在 session scratchpad（不要放進 repo）寫一份 prompt，內容包含：
+   - 先完整讀本 skill，以「執行者」身分做 Step 1～5，並遵守 `CLAUDE.md`。
+   - feature worktree 路徑、分支名稱、Step 0 查到的 main worktree。
+   - 要提交的檔案清單、確定的 commit 訊息（含是否加 `[skip-spec]`）與 merge 訊息。清單以外的變更不要提交。
+   - 只做 git 收尾，不修改檔案內容。任何一步失敗就停在原狀並回報，不 reset、不 force、不自行解衝突。
+   - 最後回報：每步結果、commit SHA、merge SHA、`git log --oneline --graph -6`；失敗時附原始錯誤與衝突檔。
+4. 用背景執行，完成通知後再讀結果檔。啟動腳本與全域版 skill 共用，模型、強度與沙盒都釘在裡面：
+
+```bash
+~/.claude/skills/commit-merge-push/terra.sh "$WT" "$SCRATCH/cmp-prompt.md" "$SCRATCH/cmp-result.md"
+```
+
+5. 不要只相信 Codex 的回報。自己 `git fetch` 後核對「完成判準」，再向使用者回報 merge commit SHA。
+
+### 失敗時
+
+- **Codex 或 terra 跑不起來**（找不到執行檔、登入失效、模型不可用、額度用完、非零退出）：原樣回報錯誤並停止。
+  不改用其他模型，主 agent 也不默默代做；要不要換方式由使用者決定。
+- **merge 失敗**（`--ff-only` 追平失敗、`--no-ff` 衝突、`git push origin main` 被拒）：不要叫 terra 重試。
+  由主 agent 接手判斷，先向使用者回報狀態；衝突取捨交使用者決定。
+
 ---
 
 ## 鐵則（違反就是錯）

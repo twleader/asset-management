@@ -10,6 +10,41 @@ description: 在 asset-management 的 feature worktree 上一次完成「commit 
 
 > 觸發詞：commit & push、commit + merge + push、merge 到 main、上 main、推上去、把這個 push。
 
+## 執行模型：一律 `gpt-6.1-terra`／`high`（使用者指定）
+
+commit、merge、push（Step 1～5）一律以 `gpt-6.1-terra`、reasoning effort `high` 執行，
+不論主 agent 是哪個模型，**不繼承主 agent，也不改用其他模型**。
+
+> 如果你就是被派工的執行者：略過本節，直接從「鐵則」與 Step 1 開始做，不要再派工，
+> 也不要再呼叫 `codex` 或 `terra.sh`。
+
+1. 主 agent 自己跑 Step 0，有任何一項要停就直接回報，不派工。
+2. 看過 diff，決定要提交的檔案、拆成幾個 commit、要不要 `[skip-spec]`，以及每個 commit 與 merge 的訊息。
+3. 派工內容包含：
+   - 先完整讀本 skill，以「執行者」身分做 Step 1～5，並遵守 `CLAUDE.md`。
+   - feature worktree 路徑、分支名稱、Step 0 查到的 main worktree。
+   - 要提交的檔案清單、確定的 commit 訊息（含是否加 `[skip-spec]`）與 merge 訊息。清單以外的變更不要提交。
+   - 只做 git 收尾，不修改檔案內容。任何一步失敗就停在原狀並回報，不 reset、不 force、不自行解衝突。
+   - 最後回報：每步結果、commit SHA、merge SHA、`git log --oneline --graph -6`；失敗時附原始錯誤與衝突檔。
+4. 用 `spawn_agent` 派工，帶 `model: "gpt-6.1-terra"`、reasoning effort `high`。
+   派工工具選不到 terra 時，把派工內容存到 repo 外的暫存檔，改用同一支腳本，仍是同一個模型：
+
+```bash
+~/.claude/skills/commit-merge-push/terra.sh "$WT" <prompt 檔> <結果檔>
+```
+
+5. 自己 `git fetch` 後核對「完成判準」，再向使用者回報 merge commit SHA。
+
+> Codex 的 skill loader 沒有 `model` frontmatter 欄位，模型只能寫在內文。
+> Claude Code 版在 `.claude/skills/commit-merge-push/SKILL.md`，兩份要一起改。
+
+### 失敗時
+
+- **Codex 或 terra 跑不起來**（找不到執行檔、登入失效、模型不可用、額度用完、非零退出）：原樣回報錯誤並停止。
+  不改用其他模型，主 agent 也不默默代做；要不要換方式由使用者決定。
+- **merge 失敗**（`--ff-only` 追平失敗、`--no-ff` 衝突、`git push origin main` 被拒）：不要叫 terra 重試。
+  由主 agent 接手判斷，先向使用者回報狀態；衝突取捨交使用者決定。
+
 ---
 
 ## 鐵則（違反就是錯）

@@ -56,7 +56,7 @@
 > 的實作會躺在某個 worktree 的 `git status` 裡；下次在 main 或別的 worktree 找不到該功能，
 > 極容易被誤判成「還沒做」而整套重寫。自動收尾就是讓「寫完」與「進 main」不脫鉤。
 
-**執行方式沿用既有規範**：派 subagent 跑 `/commit-merge-push`（Subagent 預設用 GPT-6 Luna max / Claude Opus 5.5 low 模型，該 skill 沒宣告模型時繼承主 agent），主 agent 只負責彙整並向
+**執行方式沿用既有規範**：`/commit-merge-push` 一律由 Codex `gpt-6.1-terra`／`high` 執行（使用者指定，派工方式見該 skill），主 agent 只負責派工前的判斷、完成後的查核，並向
 使用者回報 merge commit SHA。
 
 **先驗收、再收尾。** 順序固定為：實作 → 驗收（涉及可執行的變更就先跑 `/run-stack`，確認
@@ -209,9 +209,13 @@ Codex `/run-stack` 的 Terra 不可用時，依下述明定例外繼承主 agent
 例外只涵蓋「skill 定義檔裡的宣告」：skill **執行過程中**再派出去的 subagent，
 仍須沿用該 skill 當下的模型，不得再往下降；未宣告模型的 skill 一律繼承主 agent。
 
-目前只有 `/run-stack` 用到這個例外，宣告位置：
+目前有 `/run-stack` 與 `/commit-merge-push` 用到這個例外。`/run-stack` 的宣告位置：
 - Claude Code：`.claude/skills/run-stack/SKILL.md` frontmatter `model:` ／ `effort:`
 - Codex：`.agents/skills/run-stack/SKILL.md` 內文（frontmatter 不支援）
+
+`/commit-merge-push` 在兩邊都固定用 Codex `gpt-6.1-terra`／`high`（使用者指定），宣告在各自
+SKILL.md 的內文。Claude Code 以 `~/.claude/skills/commit-merge-push/terra.sh` 呼叫 Codex CLI，
+不派 Claude subagent。terra 不可用時停下回報，**沒有**下述 `/run-stack` 的繼承備援。
 
 **Codex `/run-stack` 的模型備援（使用者指定）：** 派工工具可選 `gpt terra` 時使用
 Terra／high，不限定版本；不可用或工具無法選取時，不指定模型及 effort，只繼承主 agent
@@ -240,11 +244,11 @@ subagent 驗收不過，仍應改進 prompt 後重新派工，不得由主 agent
 宣稱的變更（注意：subagent 回報的絕對路徑常指向主 repo 而非 worktree，
 落地前先用 `git -C <worktree路徑> status/diff` 確認變更真的落在 worktree）。
 
-**`/run-stack` 與 `/commit-merge-push` 也一律派 subagent 執行。** 主 agent 在 prompt 裡
-帶入該 skill 的完整流程與本次變更脈絡（改了哪個 service、預期驗證點），subagent 執行完
+**`/run-stack` 與 `/commit-merge-push` 也一律派工執行，主 agent 不直接動手。** 主 agent 在 prompt 裡
+帶入該 skill 的完整流程與本次變更脈絡（改了哪個 service、預期驗證點），執行者做完
 回報結果（stack 是否 serve、merge commit SHA），由主 agent 向使用者彙整。模型則看該
-skill 有沒有自己宣告：`/commit-merge-push` 沒宣告 → 繼承主 agent；`/run-stack` 有宣告
-→ 用它宣告的那組；Codex 的 Terra 不可用時依上方備援規則繼承主 agent。
+skill 有沒有自己宣告：`/commit-merge-push` 固定用 Codex `gpt-6.1-terra`／`high`；`/run-stack` 有宣告
+→ 用它宣告的那組，Codex 端 Terra 不可用時依上方備援規則繼承主 agent。
 
 > **派工工具設不了 effort 時，直接叫 skill、不要硬派。** 部分執行環境的 Agent 工具只有
 > `model` 參數、沒有 effort，這時派出去的 subagent 拿不到 skill 宣告的 effort。與其派一個
