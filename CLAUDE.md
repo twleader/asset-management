@@ -213,8 +213,8 @@ Codex `/run-stack` 的 Terra 不可用時，依下述明定例外繼承主 agent
 - Claude Code：`.claude/skills/run-stack/SKILL.md` frontmatter `model:` ／ `effort:`
 - Codex：`.agents/skills/run-stack/SKILL.md` 內文（frontmatter 不支援）
 
-**Codex `/run-stack` 的模型備援（使用者指定）：** 派工工具可選 `gpt-5.6-terra`
-時使用 Terra／high；不可用或工具無法選取時，不指定模型及 effort，只繼承主 agent
+**Codex `/run-stack` 的模型備援（使用者指定）：** 派工工具可選 `gpt terra` 時使用
+Terra／high，不限定版本；不可用或工具無法選取時，不指定模型及 effort，只繼承主 agent
 的模型及 effort。不得改選其他模型，也不得僅因此停止或再次要求確認。應回報實際採用的
 選擇；介面模型清單與派工工具可選清單須分開判讀。
 

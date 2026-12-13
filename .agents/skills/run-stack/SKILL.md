@@ -7,11 +7,11 @@ description: Launch and drive the asset-management Docker Compose stack — star
 
 This project is **never** "done" until the change is built into the image and the container is recreated. There is no `npm run dev` / `mvn spring-boot:run` workflow — everything runs via Docker Compose.
 
-## Model — prefer `gpt-5.6-terra` / effort `high`; otherwise inherit the main agent
+## Model — prefer `gpt terra` / effort `high`; otherwise inherit the main agent
 
-Per AGENTS.md → CLAUDE.md, prefer `gpt-5.6-terra` with reasoning effort `high` when the
-current delegation tool accepts that model. Dispatch with `spawn_agent`, passing
-`model: "gpt-5.6-terra"` and reasoning effort `high`, then report the result back up.
+Per AGENTS.md → CLAUDE.md, prefer a `gpt terra` model with reasoning effort `high` when the
+current delegation tool accepts it. Do not pin a specific version. Dispatch with `spawn_agent`,
+passing the accepted `gpt terra` model and reasoning effort `high`, then report the result back up.
 
 If Terra is unavailable or cannot be selected through the current delegation tool,
 dispatch without model or reasoning-effort overrides so the subagent inherits the main
