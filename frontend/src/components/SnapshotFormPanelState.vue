@@ -19,6 +19,7 @@ defineEmits(['retry'])
 const status = computed(() => !props.enabled ? 'ready' : props.state.error ? 'error'
   : props.state.loading || !props.state.data ? 'loading' : props.state.empty ? 'empty' : 'ready')
 const warningLabels = {
+  LENT_HOLDINGS_UNAVAILABLE: '出借資料暫時無法取得，台股現值與總資產未計入出借部位',
   PRICES_UNAVAILABLE: '即時股價暫時無法取得，目前顯示已保存的價格',
   MARKET_STATUS_UNAVAILABLE: '目前無法確認市場開盤狀態',
   CLOSE_PRICES_UNAVAILABLE: '部分收盤價暫時無法取得，目前保留快照現值',

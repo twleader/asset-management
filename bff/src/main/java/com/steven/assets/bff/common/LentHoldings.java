@@ -1,19 +1,18 @@
-package com.steven.assets.bff.dashboard;
-
-import com.steven.assets.bff.common.LatestSnapshotLiveEligibility;
+package com.steven.assets.bff.common;
 
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
 /** 組合已核對的出借部位與同一基準的估值，保留既有現股成本與損益欄位。 */
-final class DashboardLentHoldings {
+public final class LentHoldings {
     private static final String TW = "台股";
     private static final long MAX_SHARES = 9_999_999_999L;
     private static final List<String> UNCHANGED_CLASS_KEYS = List.of(
@@ -21,72 +20,100 @@ final class DashboardLentHoldings {
     private static final List<String> CLASS_KEYS = List.of("bondValue", "stockValue",
             "bondShortValue", "bondMidValue", "bondLongValue", "growthValue", "incomeValue");
 
-    private DashboardLentHoldings() {}
+    private LentHoldings() {}
 
-    static Map<String, Object> project(Map<String, Object> loanRead, Map<String, Object> detail,
-                                       Map<String, Object> live, Clock clock) {
-        if (loanRead.isEmpty()) return Map.of();
+    /** 確認清單只屬於所選快照。沒有富邦券商設定時，空清單仍為有效回應。 */
+    private static boolean matchesSnapshot(Map<String, Object> loans, Map<String, Object> snapshot) {
+        Long id = integer(snapshot.get("id"));
+        return id != null && id > 0 && id.equals(integer(loans.get("snapshotId")))
+                && snapshot.get("snapshotDate") instanceof String date && !date.isBlank()
+                && date.equals(loans.get("snapshotDate")) && loans.get("positions") instanceof List<?>;
+    }
 
-        Long brokerId = integer(loanRead.get("brokerId"));
-        Long snapshotId = integer(detail.get("id"));
-        boolean matchingSnapshot = brokerId != null && brokerId > 0 && snapshotId != null && snapshotId > 0
-                && snapshotId.equals(integer(loanRead.get("snapshotId")))
-                && detail.get("snapshotDate") instanceof String date && !date.isBlank()
-                && date.equals(loanRead.get("snapshotDate"));
+    public static boolean hasPositions(Map<String, Object> loans, Map<String, Object> snapshot) {
+        if (!matchesSnapshot(loans, snapshot)) throw new IllegalArgumentException("出借快照不符");
+        boolean found = false;
+        for (Object item : (List<?>) loans.get("positions")) {
+            if (!(item instanceof Map<?, ?> row) || !(row.get("stockCode") instanceof String code)
+                    || code.isBlank()) throw new IllegalArgumentException("出借部位缺少代號");
+            Long shares = integer(row.get("lentShares"));
+            if (shares == null || shares < 0 || shares > MAX_SHARES) throw new IllegalArgumentException("出借股數無效");
+            if (shares > 0) found = true;
+        }
+        return found;
+    }
 
-        List<?> snapshotRows = detail.get("stocks") instanceof List<?> rows ? rows : null;
-        boolean liveEligible = LatestSnapshotLiveEligibility.isEligible(detail, live, TW, clock);
-        List<Map<?, ?>> positions = new ArrayList<>();
+    private record Checked(Map<?, ?> source, String code, long lent, Long combined, Long total,
+                           Map<Long, Long> shares, BigDecimal value) {}
+
+    private static List<Checked> reconcile(Map<String, Object> loans, Map<String, Object> detail) {
+        Long broker = integer(loans.get("brokerId"));
+        boolean matchingSnapshot = broker != null && broker > 0 && matchesSnapshot(loans, detail);
+        List<?> stocks = detail.get("stocks") instanceof List<?> rows ? rows : null;
+        var seen = new HashSet<String>();
+        var duplicates = new HashSet<String>();
+        Map<String, Map<?, ?>> recorded = new TreeMap<>();
+        for (Map<?, ?> source : rows(loans.get("positions"))) {
+            if (!(source.get("stockCode") instanceof String code) || code.isBlank()) continue;
+            if (!seen.add(code)) duplicates.add(code);
+            Long lent = integer(source.get("lentShares"));
+            if (lent != null && lent > 0) recorded.put(code, source);
+        }
+        List<Checked> checked = new ArrayList<>();
+        recorded.forEach((code, source) -> {
+            Long cash = integer(source.get("currentCashShares"));
+            Long lent = integer(source.get("lentShares"));
+            boolean verified = matchingSnapshot && !duplicates.contains(code)
+                    && cash != null && cash >= 0 && cash <= MAX_SHARES
+                    && cash.equals(integer(source.get("referenceCashShares")))
+                    && lent <= MAX_SHARES && lent.equals(integer(source.get("effectiveLentShares")))
+                    && Boolean.FALSE.equals(source.get("requiresReconfirmation"))
+                    && cashMatches(stocks, code, broker, cash);
+            Map<Long, Long> shares = verified ? sharesById(stocks, "id", code) : null;
+            Long total = shares == null ? null : ownedShares(shares, lent);
+            BigDecimal value = decimal(source.get("estimatedValue"));
+            checked.add(new Checked(source, code, lent, total == null ? null : cash + lent, total, shares,
+                    total != null && value != null && value.signum() > 0 ? value : null));
+        });
+        return checked;
+    }
+
+    /** 表單只輸出唯讀欄位，不把出借登錄混入可編輯的持股。 */
+    public static List<Map<String, Object>> formPositions(Map<String, Object> loans, Map<String, Object> detail) {
+        if (!hasPositions(loans, detail)) return List.of();
+        return reconcile(loans, detail).stream().map(position -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("stockCode", position.code());
+            row.put("stockName", position.source().get("stockName"));
+            row.put("lentShares", position.lent());
+            row.put("totalHeldShares", position.total());
+            row.put("estimatedValue", position.value());
+            row.put("canCombine", position.total() != null);
+            return row;
+        }).toList();
+    }
+
+    private record Valuation(Map<String, BigDecimal> adjustment, Map<String, BigDecimal> selectedClass,
+                             List<Map<String, Object>> classified, boolean warning) {}
+
+    private static Valuation valuation(Map<String, Object> loans, List<Checked> positions) {
         Map<String, BigDecimal> adjustment = new LinkedHashMap<>();
-        List<Map<String, Object>> loanClassified = new ArrayList<>();
+        List<Map<String, Object>> classified = new ArrayList<>();
         for (String key : CLASS_KEYS) adjustment.put(key, BigDecimal.ZERO);
         adjustment.put("totalValue", BigDecimal.ZERO);
-
-        if (loanRead.get("positions") instanceof List<?> rawPositions) {
-            for (Object item : rawPositions) {
-                if (!(item instanceof Map<?, ?> source) || !(source.get("stockCode") instanceof String stockCode)) {
-                    continue; // A malformed position cannot contribute to either quantity or valuation.
-                }
-                Map<String, Object> displayed = new LinkedHashMap<>();
-                source.forEach((key, value) -> {
-                    if (key instanceof String name) displayed.put(name, value);
-                });
-
-                Long cash = integer(source.get("currentCashShares"));
-                Long ref = integer(source.get("referenceCashShares"));
-                Long lent = integer(source.get("effectiveLentShares"));
-                Long recorded = integer(source.get("lentShares"));
-                boolean verified = matchingSnapshot && cash != null && cash >= 0 && cash <= MAX_SHARES && cash.equals(ref)
-                        && lent != null && lent > 0 && lent <= MAX_SHARES && lent.equals(recorded)
-                        && Boolean.FALSE.equals(source.get("requiresReconfirmation"))
-                        && cashMatches(snapshotRows, stockCode, brokerId, cash);
-                Map<Long, Long> snapshotShares = verified ? sharesById(snapshotRows, "id", stockCode) : null;
-                boolean canCombine = snapshotShares != null
-                        && (!liveEligible || liveMatches(snapshotShares, live, stockCode));
-                displayed.put("canCombine", canCombine);
-                displayed.put("combinedShares", canCombine ? cash + lent : null);
-                displayed.put("totalHeldShares", canCombine ? ownedShares(snapshotShares, lent) : null);
-                positions.add(displayed);
-
-                // The absolute valuation below is produced with the book values in the loan read,
-                // not with the independently refreshed live quote totals.
-                BigDecimal value = decimal(source.get("estimatedValue"));
-                if (verified && value != null && value.signum() > 0) {
-                    String bucket = classificationBucket(source);
-                    if (bucket != null) {
-                        String type = "BOND".equals(source.get("assetClass")) ? "bondValue" : "stockValue";
-                        adjustment.merge("totalValue", value, BigDecimal::add);
-                        adjustment.merge(type, value, BigDecimal::add);
-                        adjustment.merge(bucket, value, BigDecimal::add);
-                        loanClassified.add(classifiedRow(source, stockCode, value));
-                    }
-                }
-            }
+        for (Checked position : positions) {
+            BigDecimal value = position.value();
+            String bucket = classificationBucket(position.source());
+            if (value == null || bucket == null) continue;
+            String type = "BOND".equals(position.source().get("assetClass")) ? "bondValue" : "stockValue";
+            adjustment.merge("totalValue", value, BigDecimal::add);
+            adjustment.merge(type, value, BigDecimal::add);
+            adjustment.merge(bucket, value, BigDecimal::add);
+            classified.add(classifiedRow(position.source(), position.code(), value));
         }
 
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("lentHoldings", present(loanRead, positions));
-        if (adjustment.get("totalValue").signum() > 0 && loanRead.get("assetClassBasis") instanceof Map<?, ?> basis) {
+        BigDecimal supplement = adjustment.get("totalValue");
+        if (supplement.signum() > 0 && loans.get("assetClassBasis") instanceof Map<?, ?> basis) {
             Map<String, BigDecimal> selectedClass = correctedClass(basis, adjustment);
             BigDecimal totalAssets = decimal(basis.get("totalAssets"));
             BigDecimal twStockValue = decimal(basis.get("totalTwStockValue"));
@@ -94,29 +121,87 @@ final class DashboardLentHoldings {
             BigDecimal ukStockValue = decimal(basis.get("totalUkStockValue"));
             if (selectedClass != null && totalAssets != null && twStockValue != null
                     && usStockValue != null && ukStockValue != null) {
-                BigDecimal supplement = adjustment.get("totalValue");
                 adjustment.put("totalAssets", totalAssets.add(supplement));
                 adjustment.put("twStockValue", twStockValue.add(supplement));
                 adjustment.put("usStockValue", usStockValue);
                 adjustment.put("ukStockValue", ukStockValue);
                 selectedClass.put("totalAssets", adjustment.get("totalAssets"));
-                result.put("selectedAssetClass", selectedClass);
-                if (loanRead.get("classifiedHoldingsBasis") instanceof List<?> classified
-                        && classified.stream().allMatch(row -> row instanceof Map<?, ?>)) {
-                    List<Map<?, ?>> augmented = new ArrayList<>();
-                    classified.forEach(row -> augmented.add((Map<?, ?>) row));
-                    augmented.addAll(loanClassified);
-                    result.put("classifiedHoldings", augmented);
-                    result.put("selectedClassBuckets", classBuckets(augmented));
-                }
+                return new Valuation(adjustment, selectedClass, classified, classified.size() != positions.size());
             }
         }
-        if (!result.containsKey("selectedAssetClass")) adjustment.replaceAll((key, value) -> BigDecimal.ZERO);
-        result.put("lentAdjustment", adjustment);
+        adjustment.replaceAll((key, value) -> BigDecimal.ZERO);
+        return new Valuation(adjustment, Map.of(), List.of(), !positions.isEmpty());
+    }
+
+    /** 僅在最新列、detail、出借三者同批時替換歷史列，避免拿即時總額加快照估值。 */
+    public static Map<String, Object> historyValues(Map<String, Object> latest, Map<String, Object> loans,
+                                                     Map<String, Object> detail) {
+        if (!matchesSnapshot(loans, latest) || !matchesSnapshot(loans, detail)) return Map.of("lentWarning", true);
+        Valuation valuation = valuation(loans, reconcile(loans, detail));
+        if (valuation.selectedClass().isEmpty() || !(loans.get("assetClassBasis") instanceof Map<?, ?> basis)
+                || !sameAmounts(basis, detail, List.of("totalDeposit", "totalFundValue", "totalStockValue", "totalAssets"))
+                || !sameAmounts(basis, latest, UNCHANGED_CLASS_KEYS) || !sameAmounts(basis, latest, CLASS_KEYS)
+                || !sameAmounts(basis, latest, List.of("totalDeposit", "totalStockValue", "totalAssets",
+                        "totalTwStockValue", "totalUsStockValue", "totalUkStockValue"))) {
+            return Map.of("lentWarning", true);
+        }
+        Map<String, Object> values = new LinkedHashMap<>(valuation.selectedClass());
+        BigDecimal supplement = valuation.adjustment().get("totalValue");
+        values.put("totalTwStockValue", valuation.adjustment().get("twStockValue"));
+        values.put("totalStockValue", decimal(basis.get("totalStockValue")).add(supplement));
+        values.put("lentValue", supplement);
+        if (valuation.warning()) values.put("lentWarning", true);
+        return values;
+    }
+
+    private static boolean sameAmounts(Map<?, ?> basis, Map<?, ?> snapshot, List<String> keys) {
+        for (String key : keys) {
+            BigDecimal expected = decimal(basis.get(key));
+            BigDecimal actual = decimal(snapshot.get(key));
+            if (expected == null || actual == null || expected.compareTo(actual) != 0) return false;
+        }
+        return true;
+    }
+
+    public static Map<String, Object> project(Map<String, Object> loanRead, Map<String, Object> detail,
+                                               Map<String, Object> live, Clock clock) {
+        if (loanRead.isEmpty()) return Map.of();
+        List<Checked> checked = reconcile(loanRead, detail);
+        boolean liveEligible = LatestSnapshotLiveEligibility.isEligible(detail, live, TW, clock);
+        List<Map<?, ?>> positions = new ArrayList<>();
+        for (Checked position : checked) {
+            Map<String, Object> displayed = new LinkedHashMap<>();
+            position.source().forEach((key, value) -> {
+                if (key instanceof String name) displayed.put(name, value);
+            });
+            boolean canCombine = position.total() != null
+                    && (!liveEligible || liveMatches(position.shares(), live, position.code()));
+            displayed.put("canCombine", canCombine);
+            displayed.put("combinedShares", canCombine ? position.combined() : null);
+            displayed.put("totalHeldShares", canCombine ? position.total() : null);
+            displayed.put("estimatedValue", position.value());
+            positions.add(displayed);
+        }
+        // 即時現股核對僅控制顯示股數，估值使用同一批凍結快照。
+        Valuation valuation = valuation(loanRead, checked);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("lentHoldings", present(loanRead, positions));
+        result.put("lentAdjustment", valuation.adjustment());
+        if (!valuation.selectedClass().isEmpty()) {
+            result.put("selectedAssetClass", valuation.selectedClass());
+            if (loanRead.get("classifiedHoldingsBasis") instanceof List<?> classified
+                    && classified.stream().allMatch(row -> row instanceof Map<?, ?>)) {
+                List<Map<?, ?>> augmented = new ArrayList<>();
+                classified.forEach(row -> augmented.add((Map<?, ?>) row));
+                augmented.addAll(valuation.classified());
+                result.put("classifiedHoldings", augmented);
+                result.put("selectedClassBuckets", classBuckets(augmented));
+            }
+        }
         return result;
     }
 
-    static Map<String, Object> present(Map<String, Object> loanRead) {
+    public static Map<String, Object> present(Map<String, Object> loanRead) {
         return present(loanRead, rows(loanRead.get("positions")));
     }
 
@@ -125,8 +210,9 @@ final class DashboardLentHoldings {
         Map<String, Map<?, ?>> displayed = new TreeMap<>();
         Map<String, Long> totalHeldSharesByCode = new TreeMap<>();
         rows(loanRead.get("cashPositions")).forEach(row -> putChoice(choices, row));
+        rows(loanRead.get("positions")).forEach(row -> putChoice(choices, row)); // 保留已清零的確認版本
         for (Map<?, ?> row : positions) {
-            String code = putChoice(choices, row);
+            String code = row.get("stockCode") instanceof String text && !text.isBlank() ? text : null;
             Long recordedShares = integer(row.get("lentShares"));
             if (code == null || recordedShares == null || recordedShares <= 0) continue;
 
@@ -208,7 +294,7 @@ final class DashboardLentHoldings {
         return null;
     }
 
-    record ClassItem(String name, BigDecimal value) {}
+    public record ClassItem(String name, BigDecimal value) {}
 
     private static boolean cashMatches(List<?> rows, String stockCode, Long brokerId, long expected) {
         if (rows == null) return false;
@@ -250,7 +336,7 @@ final class DashboardLentHoldings {
 
             Long id = integer(row.get(idKey));
             Long quantity = integer(row.get("shares"));
-            if (id == null || id <= 0 || quantity == null || quantity < 0
+            if (id == null || id <= 0 || quantity == null || quantity < 0 || quantity > MAX_SHARES
                     || quantities.putIfAbsent(id, quantity) != null) return null;
         }
         return quantities;

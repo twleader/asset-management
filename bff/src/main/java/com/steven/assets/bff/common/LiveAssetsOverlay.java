@@ -59,6 +59,20 @@ public final class LiveAssetsOverlay {
         latest.put("totalStockValue", stockValue);
         latest.put("totalAssets", totalAssets);
 
+        updateRates(history, stockValue, totalAssets);
+    }
+
+    /** 出借快照換掉整列估值，不沿用無前列或分母為零時原本的變動率。 */
+    public static void updateLentRates(List<Map<String, Object>> history) {
+        Map<String, Object> latest = history.getLast();
+        latest.put("increase", null);
+        latest.put("increaseRate", null);
+        latest.put("investmentRate", null);
+        updateRates(history, toBd(latest.get("totalStockValue")), toBd(latest.get("totalAssets")));
+    }
+
+    private static void updateRates(List<Map<String, Object>> history, BigDecimal stockValue, BigDecimal totalAssets) {
+        Map<String, Object> latest = history.getLast();
         // 投資比例（基金 + 股票）/ 總資產
         BigDecimal fund = toBdOr(latest.get("totalFundValue"), BigDecimal.ZERO);
         if (totalAssets.compareTo(BigDecimal.ZERO) > 0) {
@@ -82,7 +96,6 @@ public final class LiveAssetsOverlay {
     static BigDecimal toBd(Object v) {
         if (v == null) return null;
         if (v instanceof BigDecimal bd) return bd;
-        if (v instanceof Number n) return BigDecimal.valueOf(n.doubleValue());
         try { return new BigDecimal(v.toString()); } catch (Exception e) { return null; }
     }
 

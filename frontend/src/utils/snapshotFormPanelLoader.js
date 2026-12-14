@@ -105,6 +105,7 @@ function validateEnvelope(panel, id, envelope) {
 
 function isPanelEmpty(panel, envelope) {
   const snapshot = envelope?.data?.snapshot
+  if (panel === 'stocks' && envelope.data.lentPositions?.length) return false
   const key = panel === 'basic' ? null : panel
   return key ? Array.isArray(snapshot?.[key]) && snapshot[key].length === 0 : false
 }

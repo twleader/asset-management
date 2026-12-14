@@ -17,7 +17,13 @@
         <el-table-column label="台幣存款" align="right" :formatter="(r) => fmt(r.totalTwdDeposit)" />
         <el-table-column label="美元存款" align="right" :formatter="(r) => fmt(r.totalUsdDeposit)" />
         <el-table-column label="信託基金" align="right" :formatter="(r) => fmt(r.totalFundValue)" />
-        <el-table-column label="台股" align="right" min-width="100" :formatter="(r) => fmt(r.totalTwStockValue)" />
+        <el-table-column label="台股" align="right" min-width="100">
+          <template #default="{ row }">
+            {{ fmt(row.totalTwStockValue) }}
+            <div v-if="row.lentValue > 0" class="lent-note">快照含出借<br>{{ fmt(row.lentValue) }}</div>
+            <div v-if="row.lentWarning" class="lent-warning" title="未確認股數或市值的出借部位未計入資產總計">出借待核對</div>
+          </template>
+        </el-table-column>
         <el-table-column label="美股" align="right" :formatter="(r) => fmt(r.totalUsStockValue)" />
         <el-table-column label="英股" align="right" :formatter="(r) => fmt(r.totalUkStockValue)" />
         <el-table-column label="資產總計" align="right" min-width="120">
@@ -661,6 +667,8 @@ const increaseOption = computed(() => {
 
 <style scoped>
 .section-title { font-size: 15px; font-weight: 600; }
+.lent-note { color: #0369a1; line-height: 1.4; }
+.lent-warning { color: #92400e; }
 .card-sub { font-size: 12px; color: #94a3b8; margin-left: 8px; font-weight: 400; }
 .profit { color: #16a34a; font-weight: 600; }
 .loss { color: #dc2626; font-weight: 600; }
