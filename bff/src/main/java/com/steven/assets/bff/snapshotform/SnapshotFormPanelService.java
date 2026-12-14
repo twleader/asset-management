@@ -2,7 +2,10 @@ package com.steven.assets.bff.snapshotform;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.bff.common.LentHoldings;
 import com.steven.assets.bff.common.SnapshotEnricher;
+import com.steven.assets.bff.common.SnapshotReads;
+import com.steven.assets.bff.snapshotform.dto.LentPreview;
 import com.steven.assets.bff.snapshotform.dto.SnapshotFormPanelResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -89,8 +92,11 @@ public class SnapshotFormPanelService {
             enricher.enrichInvestmentCostOriginal(snapshot.detail());
             return Mono.zip(enricher.fetchSnapshotCloseData(snapshot.detail(), true)
                             .switchIfEmpty(Mono.just(new SnapshotEnricher.SnapshotCloseData(Map.of(), Map.of(), Map.of()))),
-                            transactionRates(snapshot))
-                    .map(t -> new StockData(snapshot, t.getT1(), t.getT2()));
+                            transactionRates(snapshot),
+                            optional(SnapshotReads.lentHoldings(businessServicesClient, id)
+                                    .map(loans -> LentHoldings.formPositions(loans, snapshot.detail())),
+                                    List.<Map<String, Object>>of(), "LENT_HOLDINGS_UNAVAILABLE"))
+                    .map(t -> new StockData(snapshot, t.getT1(), t.getT2(), t.getT3()));
         });
         return complete(Mono.zip(data, activeList("/api/settings/brokers"), prices(), marketStatus())
                 .map(t -> {
@@ -98,9 +104,11 @@ public class SnapshotFormPanelService {
                     List<String> warnings = new ArrayList<>(t.getT3().warnings());
                     warnings.addAll(t.getT4().warnings());
                     warnings.addAll(stock.transactionRates().warnings());
+                    warnings.addAll(stock.lentPositions().warnings());
                     List<Map<String, Object>> resolvedPrices = resolvePrices(stock, t.getT3().data(), warnings);
                     return response("stocks", id, stock.snapshot(), "stocks", Map.of(
                             "brokers", t.getT2(),
+                            "lentPositions", stock.lentPositions().data(),
                             "mergedStocks", enricher.buildMergedStocks(stock.snapshot().detail(), stock.close().closeMap(), true, false),
                             "stockPrices", resolvedPrices,
                             "marketStatus", t.getT4().data(),
@@ -108,15 +116,50 @@ public class SnapshotFormPanelService {
                 }));
     }
 
-    private Mono<Snapshot> snapshot(Long id) {
+    public Mono<LentPreview> lentPreview(Long id, LentPreview.Request draft) {
+        if (draft.twCashValue() == null || draft.twStockCount() == null || draft.twStockCount().signum() < 0
+                || draft.twStockCount().stripTrailingZeros().scale() > 0
+                || draft.twStockCount().compareTo(BigDecimal.valueOf(Integer.MAX_VALUE)) > 0 || draft.groups() == null) {
+            return Mono.error(new ResponseStatusException(HttpStatus.BAD_REQUEST, "台股預覽資料不完整"));
+        }
+        return Mono.zip(rawDetail(id), SnapshotReads.lentHoldings(businessServicesClient, id))
+                .timeout(optionalBudget)
+                .map(pair -> {
+                    var detail = pair.getT1();
+                    if (!fingerprint(detail).equals(draft.snapshotVersion())
+                            || !LocalDate.parse((String) detail.get("snapshotDate")).equals(draft.snapshotDate())) {
+                        return noLending(draft, "快照版本或日期已變更，暫不計入出借部位，請重新載入。");
+                    }
+                    return LentPreviewCalculator.calculate(draft, childRows(detail, "stocks"),
+                            LentHoldings.formPositions(pair.getT2(), detail));
+                })
+                .onErrorResume(error -> preservesStatus(error) ? Mono.error(error)
+                        : Mono.just(noLending(draft, "出借資料暫時無法取得，台股現值與總資產未計入出借部位。")));
+    }
+
+    private static LentPreview noLending(LentPreview.Request draft, String warning) {
+        return new LentPreview(List.of(), List.of(), BigDecimal.ZERO, draft.twCashValue(),
+                draft.twStockCount().intValueExact(), List.of(warning));
+    }
+
+    /** 預覽與四區塊使用相同的原始快照解碼與版本指紋，預覽不需要補讀匯率或行情。 */
+    private Mono<Map<String, Object>> rawDetail(Long id) {
         return businessServicesClient.get().uri("/api/snapshots/{id}", id)
                 .retrieve().bodyToMono(MAP)
                 .switchIfEmpty(Mono.error(invalidResponse()))
-                .flatMap(detail -> {
+                .map(detail -> {
                     BigDecimal actualId = number(detail.get("id"));
-                    if (id == null || actualId == null || actualId.compareTo(BigDecimal.valueOf(id)) != 0) {
-                        return Mono.error(invalidResponse());
+                    if (id == null || actualId == null || actualId.compareTo(BigDecimal.valueOf(id)) != 0
+                            || !(detail.get("snapshotDate") instanceof String date) || date.isBlank()) {
+                        throw invalidResponse();
                     }
+                    return detail;
+                });
+    }
+
+    private Mono<Snapshot> snapshot(Long id) {
+        return rawDetail(id)
+                .flatMap(detail -> {
                     LocalDate date;
                     try {
                         date = LocalDate.parse((String) detail.get("snapshotDate"));
@@ -358,7 +401,8 @@ public class SnapshotFormPanelService {
     private record Snapshot(Map<String, Object> detail, LocalDate date, String version, BigDecimal effectiveRate) {}
     private record FundData(Snapshot snapshot, List<Map<String, Object>> fundMasters) {}
     private record StockData(Snapshot snapshot, SnapshotEnricher.SnapshotCloseData close,
-                             OptionalData<Map<String, BigDecimal>> transactionRates) {}
+                             OptionalData<Map<String, BigDecimal>> transactionRates,
+                             OptionalData<List<Map<String, Object>>> lentPositions) {}
     private record OptionalData<T>(T data, List<String> warnings) {}
     private record TransactionRate(String date, BigDecimal rate) {}
 }

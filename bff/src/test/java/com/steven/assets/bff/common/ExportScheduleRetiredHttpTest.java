@@ -1,6 +1,7 @@
 package com.steven.assets.bff.common;
 
 import com.steven.assets.bff.assethistory.AssetHistoryBffController;
+import com.steven.assets.bff.assethistory.AssetHistoryService;
 import com.steven.assets.bff.realizedgain.RealizedGainBffController;
 import com.steven.assets.bff.commodityprice.CommodityPriceBffController;
 import com.steven.assets.bff.exchangerate.ExchangeRateBffController;
@@ -22,7 +23,7 @@ class ExportScheduleRetiredHttpTest {
             return Mono.error(new AssertionError("Unexpected retired upstream request"));
         }).build();
         Object controller = switch (page) {
-            case ASSETS -> new AssetHistoryBffController(upstream);
+            case ASSETS -> new AssetHistoryBffController(upstream, new AssetHistoryService(upstream));
             case GAIN -> new RealizedGainBffController(upstream);
             case COMMODITY -> new CommodityPriceBffController(upstream);
             case RATE -> new ExchangeRateBffController(upstream);

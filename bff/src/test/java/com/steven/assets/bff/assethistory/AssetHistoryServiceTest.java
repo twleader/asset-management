@@ -1,0 +1,190 @@
+package com.steven.assets.bff.assethistory;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.reactive.function.client.ClientResponse;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+import reactor.core.publisher.Mono;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class AssetHistoryServiceTest {
+    private static final String HISTORY = "/api/snapshots/history";
+    private static final String DETAIL = "/api/snapshots/15";
+    private static final String LENT = DETAIL + "/fubon-lent-holdings";
+    private static final String LIVE = "/api/market-data/live-assets";
+    private static final String TODAY = LocalDate.now(ZoneId.of("Asia/Taipei")).toString();
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private final List<String> calls = new CopyOnWriteArrayList<>();
+    private final Map<String, Object> basis = new LinkedHashMap<>(Map.ofEntries(
+            Map.entry("totalAssets", 12100), Map.entry("totalStockValue", 11100),
+            Map.entry("totalTwStockValue", 10800), Map.entry("totalUsStockValue", 200), Map.entry("totalUkStockValue", 100),
+            Map.entry("cashValue", 900), Map.entry("totalTwdDeposit", 800), Map.entry("totalUsdDeposit", 100),
+            Map.entry("totalDeposit", 900), Map.entry("totalFundValue", 100), Map.entry("bondValue", 10800),
+            Map.entry("bondShortValue", 0), Map.entry("bondMidValue", 0), Map.entry("bondLongValue", 10800),
+            Map.entry("stockValue", 400), Map.entry("growthValue", 300), Map.entry("incomeValue", 100)));
+    private final Map<String, Object> latest = new LinkedHashMap<>(basis);
+    private final Map<String, Object> detail = new LinkedHashMap<>(basis);
+    private final Map<String, Object> bond = new LinkedHashMap<>(Map.of(
+            "stockCode", "00AAB", "assetClass", "BOND", "bondTerm", "LONG",
+            "referenceCashShares", 200, "currentCashShares", 200, "lentShares", 300,
+            "effectiveLentShares", 300, "requiresReconfirmation", false, "estimatedValue", 12000));
+    private final Map<String, Object> equity = Map.of("stockCode", "ZZZ", "assetClass", "STOCK", "stockStyle", "INCOME",
+            "referenceCashShares", 0, "currentCashShares", 0, "lentShares", 1, "effectiveLentShares", 1,
+            "requiresReconfirmation", false, "estimatedValue", new BigDecimal("1700.11"));
+    private final Map<String, Object> loans = new LinkedHashMap<>(Map.of(
+            "snapshotId", 15, "snapshotDate", TODAY, "brokerId", 41, "editable", true,
+            "positions", List.of(bond, equity), "assetClassBasis", basis));
+    private final List<Map<String, Object>> history = new ArrayList<>();
+    private final Map<String, Object> live = Map.of("snapshotId", 15, "snapshotDate", TODAY,
+            "stocks", List.of(Map.of("market", "台股", "liveValue", 99999)));
+    private String failurePath;
+    private int status;
+
+    AssetHistoryServiceTest() {
+        latest.putAll(Map.of("id", 15, "snapshotDate", TODAY, "increase", 400, "increaseRate", 0.03, "investmentRate", 0.91));
+        detail.putAll(Map.of("id", 15, "snapshotDate", TODAY, "stocks", List.of(
+                Map.of("id", 31, "stockCode", "00AAB", "market", "台股", "brokerId", 41, "shares", 200),
+                Map.of("id", 32, "stockCode", "00AAB", "market", "台股", "brokerId", 42, "shares", 70))));
+        history.add(Map.of("id", 13, "snapshotDate", "2020-01-01", "totalAssets", 11000));
+        history.add(Map.of("id", 14, "snapshotDate", "2020-02-01", "totalAssets", 11700));
+        history.add(latest);
+    }
+
+    private List<Map<String, Object>> read() {
+        WebClient client = WebClient.builder().exchangeFunction(request -> {
+            assertThat(request.method()).isEqualTo(HttpMethod.GET);
+            String path = request.url().getPath();
+            calls.add(path);
+            if (path.equals(failurePath)) {
+                return status == 0 ? Mono.never() : Mono.just(ClientResponse.create(HttpStatus.valueOf(status)).build());
+            }
+            Object body = switch (path) {
+                case HISTORY -> history;
+                case DETAIL -> detail;
+                case LENT -> loans;
+                case LIVE -> live;
+                default -> throw new AssertionError("unexpected path " + path);
+            };
+            return Mono.fromCallable(() -> ClientResponse.create(HttpStatus.OK)
+                    .header("Content-Type", "application/json").body(JSON.writeValueAsString(body)).build());
+        }).build();
+        return new AssetHistoryBffController(client, new AssetHistoryService(client, Duration.ofMillis(300)))
+                .getHistory().block(Duration.ofSeconds(3)).getBody();
+    }
+
+    @Test
+    void onlyLatestUsesCoherentFrozenTotalsClassesAndRates() {
+        var result = read();
+        assertThat(calls).containsExactly(HISTORY, LENT, DETAIL);
+        assertThat(result.getFirst()).containsEntry("isLastOfYear", false).doesNotContainKey("lentValue");
+        assertThat(result.get(1)).containsEntry("isLastOfYear", true).containsEntry("totalAssets", 11700)
+                .doesNotContainKey("lentValue");
+        assertThat(result.getLast()).containsEntry("isLastOfYear", true).doesNotContainKey("lentWarning")
+                .containsEntry("lentValue", new BigDecimal("13700.11"))
+                .containsEntry("totalTwStockValue", new BigDecimal("24500.11"))
+                .containsEntry("totalUsStockValue", 200).containsEntry("totalUkStockValue", 100)
+                .containsEntry("totalStockValue", new BigDecimal("24800.11"))
+                .containsEntry("totalAssets", new BigDecimal("25800.11"))
+                .containsEntry("investmentRate", new BigDecimal("0.965116"))
+                .containsEntry("increase", new BigDecimal("14100.11"))
+                .containsEntry("increaseRate", new BigDecimal("1.205138"))
+                .containsEntry("bondValue", new BigDecimal("22800")).containsEntry("bondLongValue", new BigDecimal("22800"))
+                .containsEntry("stockValue", new BigDecimal("2100.11")).containsEntry("incomeValue", new BigDecimal("1800.11"));
+    }
+
+    @Test
+    void zeroOrMissingPreviousAmountCannotRetainOldRates() {
+        history.clear();
+        history.add(latest);
+        assertThat(read().getLast()).containsEntry("increase", null).containsEntry("increaseRate", null);
+        history.addFirst(Map.of("id", 14, "snapshotDate", "2020-01-01", "totalAssets", 0));
+        assertThat(read().getLast()).containsEntry("increase", new BigDecimal("25800.11")).containsEntry("increaseRate", null);
+    }
+
+    @Test
+    void emptyHistoryOrNoActiveLoansSkipsUnneededReads() {
+        loans.put("positions", List.of());
+        assertLive(false);
+        assertThat(calls).containsExactly(HISTORY, LENT, LIVE);
+        calls.clear();
+        loans.put("positions", List.of(Map.of("stockCode", "00AAB", "lentShares", 0)));
+        assertLive(false);
+        assertThat(calls).containsExactly(HISTORY, LENT, LIVE);
+        calls.clear();
+        history.clear();
+        assertThat(read()).isEmpty();
+        assertThat(calls).containsExactly(HISTORY);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"identity", "date", "old", "detail", "missing", "amount", "class", "precision"})
+    void otherSnapshotOrDifferentFrozenBasisCannotContribute(String issue) {
+        switch (issue) {
+            case "identity" -> loans.put("snapshotId", 12);
+            case "date" -> loans.put("snapshotDate", "2020-02-01");
+            case "old" -> loans.put("editable", false);
+            case "detail" -> detail.put("id", 14);
+            case "missing" -> basis.remove("totalStockValue");
+            case "amount" -> detail.put("totalAssets", 12101);
+            case "class" -> basis.put("incomeValue", 105);
+            case "precision" -> basis.put("totalTwStockValue", new BigDecimal("10800.00000000000001"));
+        }
+        assertLive(true);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"duplicate", "stale", "cash", "price", "negative", "fractional", "effective", "broker"})
+    void invalidPositionWarnsAndDoesNotEraseAnotherVerifiedLoan(String issue) {
+        switch (issue) {
+            case "duplicate" -> loans.put("positions", List.of(bond, bond, equity));
+            case "stale" -> bond.put("requiresReconfirmation", true);
+            case "cash" -> bond.putAll(Map.of("currentCashShares", 100, "referenceCashShares", 100));
+            case "price" -> bond.remove("estimatedValue");
+            case "negative" -> bond.put("estimatedValue", -1);
+            case "fractional" -> bond.put("effectiveLentShares", 300.1);
+            case "effective" -> bond.put("effectiveLentShares", 299);
+            case "broker" -> loans.put("brokerId", 45);
+        }
+        assertThat(read().getLast()).containsEntry("lentWarning", true).containsEntry("lentValue", new BigDecimal("1700.11"))
+                .containsEntry("totalAssets", new BigDecimal("13800.11"));
+        loans.put("positions", issue.equals("duplicate") ? List.of(bond, bond) : List.of(bond));
+        assertLive(true);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 503, 401, 403, 404})
+    void boundedOptionalReadsKeepAccessErrorsAndDegradeOtherFailures(int code) {
+        status = code;
+        for (String path : List.of(DETAIL, LENT)) {
+            failurePath = path;
+            if (code == 0 || code == 503) assertLive(true);
+            else assertThatThrownBy(this::read).isInstanceOfSatisfying(WebClientResponseException.class,
+                    error -> assertThat(error.getStatusCode().value()).isEqualTo(code));
+        }
+    }
+
+    private void assertLive(boolean warning) {
+        var row = read().getLast();
+        assertThat(row).containsEntry("totalTwStockValue", new BigDecimal("99999"))
+                .containsEntry("totalAssets", new BigDecimal("100999")).doesNotContainKey("lentValue");
+        if (warning) assertThat(row).containsEntry("lentWarning", true);
+        else assertThat(row).doesNotContainKey("lentWarning");
+    }
+}

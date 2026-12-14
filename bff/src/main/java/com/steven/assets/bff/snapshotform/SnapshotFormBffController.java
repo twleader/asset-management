@@ -1,6 +1,7 @@
 package com.steven.assets.bff.snapshotform;
 
 import com.steven.assets.bff.common.SnapshotEnricher;
+import com.steven.assets.bff.snapshotform.dto.LentPreview;
 import com.steven.assets.bff.snapshotform.dto.SnapshotFormPanelResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -65,6 +66,12 @@ public class SnapshotFormBffController {
     @GetMapping("/panels/stocks/{id}")
     public Mono<SnapshotFormPanelResponse> stocksPanel(@org.springframework.web.bind.annotation.PathVariable Long id) {
         return panelService.stocks(id);
+    }
+
+    @PostMapping("/lent-preview/{id}")
+    public Mono<LentPreview> lentPreview(@org.springframework.web.bind.annotation.PathVariable Long id,
+                                          @RequestBody LentPreview.Request draft) {
+        return panelService.lentPreview(id, draft);
     }
 
     @GetMapping("/panels/funds/{id}")

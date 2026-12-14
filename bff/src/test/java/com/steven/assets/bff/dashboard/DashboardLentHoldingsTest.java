@@ -1,5 +1,6 @@
 package com.steven.assets.bff.dashboard;
 
+import com.steven.assets.bff.common.LentHoldings;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -22,7 +23,7 @@ class DashboardLentHoldingsTest {
     void supplementsOnlyVerifiedCashBasisAndLeavesRawInputsUnchanged() {
         var snapshot = detail(cash(7, FUBON, 2000), cash(8, 44, 700));
         var live = live(liveRow(7, 2000), liveRow(8, 700));
-        var result = DashboardLentHoldings.project(loan(2000, 3000, 123_450), snapshot, live, CLOCK);
+        var result = LentHoldings.project(loan(2000, 3000, 123_450), snapshot, live, CLOCK);
 
         assertThat(position(result)).containsEntry("canCombine", true).containsEntry("combinedShares", 5000L)
                 .containsEntry("totalHeldShares", 5700L);
@@ -45,7 +46,7 @@ class DashboardLentHoldingsTest {
                 .containsEntry("currentValue", new BigDecimal("123450"));
         assertThat(result.get("selectedClassBuckets")).isEqualTo(Map.of(
                 "成長型", List.of(), "收益型", List.of(), "短期", List.of(
-                        new DashboardLentHoldings.ClassItem("測試債券", new BigDecimal("303450"))),
+                        new LentHoldings.ClassItem("測試債券", new BigDecimal("303450"))),
                 "中期", List.of(), "長期", List.of()));
         assertThat(lentHoldings(result).get("totalHeldSharesByCode")).isEqualTo(Map.of(CODE, 5700L));
         assertThat(snapshot).doesNotContainKeys("selectedAssetClass", "lentAdjustment");
@@ -54,7 +55,7 @@ class DashboardLentHoldingsTest {
     @Test
     void oldLoanAndCashAfterReturnCannotDoubleCount() {
         var snapshot = detail(cash(7, FUBON, 5000));
-        var result = DashboardLentHoldings.project(loan(2000, 3000, 123_450), snapshot,
+        var result = LentHoldings.project(loan(2000, 3000, 123_450), snapshot,
                 live(liveRow(7, 5000)), CLOCK);
 
         assertThat(position(result)).containsEntry("canCombine", false).containsEntry("combinedShares", null);
@@ -65,7 +66,7 @@ class DashboardLentHoldingsTest {
     @Test
     void freshLiveQuantityDoesNotRebaseTheFrozenAddition() {
         var snapshot = detail(cash(7, FUBON, 2000));
-        var result = DashboardLentHoldings.project(loan(2000, 3000, 123_450), snapshot,
+        var result = LentHoldings.project(loan(2000, 3000, 123_450), snapshot,
                 live(liveRow(7, 5000)), CLOCK);
 
         assertThat(position(result)).containsEntry("canCombine", false);
@@ -76,20 +77,20 @@ class DashboardLentHoldingsTest {
     @Test
     void allLentCanCountWithNoCashRowButUnknownBrokerCannotProveAbsence() {
         var loan = loan(0, 3000, 123_450);
-        var full = DashboardLentHoldings.project(loan, detail(cash(8, 44, 700)),
+        var full = LentHoldings.project(loan, detail(cash(8, 44, 700)),
                 live(liveRow(8, 700)), CLOCK);
         assertThat(position(full)).containsEntry("combinedShares", 3000L);
 
         Map<String, Object> unknown = new LinkedHashMap<>(cash(9, FUBON, 700));
         unknown.put("brokerId", null);
-        var unprovable = DashboardLentHoldings.project(loan, detail(unknown), Map.of(), CLOCK);
+        var unprovable = LentHoldings.project(loan, detail(unknown), Map.of(), CLOCK);
         assertThat(position(unprovable)).containsEntry("canCombine", false);
         assertThat(unprovable).doesNotContainKey("selectedAssetClass");
     }
 
     @Test
     void missingPriceStillShowsVerifiedSharesButCannotAddAValue() {
-        var result = DashboardLentHoldings.project(loan(2000, 3000, null), detail(cash(7, FUBON, 2000)),
+        var result = LentHoldings.project(loan(2000, 3000, null), detail(cash(7, FUBON, 2000)),
                 Map.of(), CLOCK);
         assertThat(position(result)).containsEntry("combinedShares", 5000L)
                 .containsEntry("estimatedValue", null);
@@ -107,7 +108,7 @@ class DashboardLentHoldingsTest {
                 Map.of("stockCode", "CCCC", "stockName", "現股", "currentCashShares", 1400),
                 Map.of("stockCode", "BBBB", "stockName", "現股名稱", "currentCashShares", 300),
                 Map.of("stockCode", "AAAA", "stockName", "現股", "currentCashShares", 1)));
-        Map<String, Object> view = DashboardLentHoldings.present(read);
+        Map<String, Object> view = LentHoldings.present(read);
         assertThat(displayRows(view, "displayPositions")).extracting(row -> row.get("stockCode"))
                 .containsExactly("DDDD");
         List<Map<String, Object>> choices = displayRows(view, "confirmationChoices");

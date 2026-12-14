@@ -7,6 +7,8 @@ import { createSnapshotFormPanelLoader, panelContext } from './snapshotFormPanel
 import { createSnapshotFormReadScope } from './snapshotFormReadScope.js'
 import * as quotes from './displayQuote.js'
 import * as dates from './localDate.js'
+import * as livePrices from './livePrices.js'
+import { useSnapshotFormLentPreview } from './snapshotFormLentPreview.js'
 
 // Execute the real SFC setup and compiled render with Vue's actual reactivity.
 // Only browser/UI adapters and network boundaries are replaced; no application logic is copied.
@@ -49,15 +51,16 @@ function harness(t, { id = '7', handlers = {}, panelData = {} } = {}) {
   const defaults = { ...Object.fromEntries(panels.map(panel => [`${panel}Panel`, target => envelope(panel, target, panelData[panel])])),
     getLookups: () => ({ banks: [], brokers: [], depositTypes: [], transitFundTypes: [] }), getFunds: () => [],
     exchangeRate: () => ({ midRate: 31.2 }), prices: () => [], realtime: () => ({ marketStatus: {} }),
-    update: () => ({}), create: () => ({ id: 8 }), listSnapshots: () => [], get: () => ({}) }
+    lentPreview: () => { throw Error('unexpected preview') }, update: () => ({}), create: () => ({ id: 8 }), listSnapshots: () => [], get: () => ({}) }
   for (const [name, fallback] of Object.entries(defaults)) api[name] = (...args) => {
     calls.push({ name, args })
     return Promise.resolve().then(() => (handlers[name] ?? fallback)(...args))
   }
   const store = vue.reactive({ currentSnapshot: null, fetchSnapshots: async () => handlers.fetchSnapshots?.() })
-  const deps = { ...vue, ...quotes, ...dates, createSnapshotFormPanelLoader, calculatePanelContext: panelContext,
-    createSnapshotFormReadScope, useRoute: () => route, useRouter: () => ({ replace: path => navigations.push(path) }),
+  const deps = { ...vue, ...quotes, ...dates, ...livePrices, createSnapshotFormPanelLoader, calculatePanelContext: panelContext,
+    createSnapshotFormReadScope, useSnapshotFormLentPreview, useRoute: () => route, useRouter: () => ({ replace: path => navigations.push(path) }),
     useAssetStore: () => store, bffApi: { snapshotForm: api },
+    livePriceStream: { quotes: () => [], visible: () => false, overlay: quote => quote },
     ElMessage: Object.fromEntries(['error', 'warning', 'success'].map(kind => [kind, message => messages.push({ kind, message })])),
     ElMessageBox: { confirm: async () => {} }, Sortable: { create: () => ({ destroy() {}, option() {} }) },
     ArrowLeft: {}, Plus: {}, Delete: {}, Operation: {}, InfoFilled: {}, TaiwanMap: {}, UsFlag: {}, StockAnalysisDialog: {},
@@ -376,4 +379,195 @@ test('old save failure after A to B to A cannot unlock the current save', async 
   assert.equal(h.messages.some(m => String(m.message).includes('late old save')), false)
   current.resolve({}); await second
   assert.equal(h.view.saving.value, false)
+})
+
+const bond = { stockCode: '00001B', stockName: '測試債券 ETF', lentShares: 300,
+  totalHeldShares: 570, estimatedValue: 12000, canCombine: true }
+const equity = { stockCode: '9991', stockName: '測試股票', lentShares: 20,
+  totalHeldShares: 20, estimatedValue: 800, canCombine: true }
+const cashRows = [200, 70].map((shares, index) => ({
+  market: '台股', stockCode: bond.stockCode, stockName: bond.stockName, brokerId: index + 1, shares,
+  currentValue: shares * 40, investmentCost: shares * 30, dividendRate: 0.01
+}))
+const stocksData = (lentPositions, stocks = cashRows) => ({ snapshot: { stocks }, lentPositions })
+
+// 以固定回應驗證畫面採用 BFF 結果，測試端不重做核對或估值。
+const preview = {
+  positions: [{ ...bond, heldValue: 22800 }], standalone: [{ ...equity, heldValue: 800 }],
+  stockCount: 2, totalValue: 12800, twValue: 23600, warnings: []
+}
+const previewCalls = h => h.calls.filter(c => c.name === 'lentPreview')
+function previewHarness(t, options = {}) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  const h = harness(t, { panelData: { stocks: stocksData([bond, equity]) }, ...options,
+    handlers: { lentPreview: () => preview, ...options.handlers } })
+  h.tick = async () => { await flush(); t.mock.timers.tick(600); await flush() }
+  return h
+}
+
+test('只送出借標的現股草稿，顯示 BFF 台股小計、全出借及持有，損益與 PUT 只含現股', async t => {
+  const h = previewHarness(t, { panelData: { stocks: stocksData([bond, equity]),
+    deposits: { snapshot: { deposits: [{ currency: 'TWD', amount: 500 }] } } } })
+  const v = h.view
+  await v.loadFormData()
+  assert.equal(h.calls.length, 4)
+  assert.equal(v.lendingPending.value, true)
+  await h.tick()
+  const [id, draft] = previewCalls(h)[0].args
+  assert.equal(id, 7)
+  assert.deepEqual(draft, { snapshotVersion: 'v1', snapshotDate: '2026-09-23', twCashValue: 10800, twStockCount: 1,
+    groups: [{ stockCode: bond.stockCode, cashValue: 10800, brokerRows: [{ brokerId: 1, shares: 200 }, { brokerId: 2, shares: 70 }] }] })
+  const [row] = v.twStocks.value
+  assert.equal(v.stockShares(row), 270)
+  assert.equal(v.lendingFor(row).totalHeldShares, 570)
+  assert.equal(v.lendingFor(row).heldValue, 22800)
+  assert.equal(v.twStockCount.value, 2)
+  assert.deepEqual(v.twLending.value.standalone, preview.standalone)
+  assert.deepEqual(v.twSummary.value, { value: 23600, cost: 8100, profit: 2700, profitRate: 1 / 3, dividend: 108 })
+  assert.equal(v.summaryTotalAssets.value, 24100)
+  assert.doesNotThrow(() => h.render())
+  await v.submit()
+  const payload = h.calls.find(c => c.name === 'update').args[1]
+  assert.deepEqual(payload.stocks.map(r => [r.brokerId, r.shares, r.currentValue, r.estimatedDividend]),
+    [[1, 200, 8000, 80], [2, 70, 2800, 28]])
+  assert.doesNotMatch(JSON.stringify(payload), /lent|totalHeldShares|heldValue|estimatedValue|9991/)
+  assert.equal(v.hasLending.value, false)
+  await h.tick()
+  assert.equal(v.summaryTotalAssets.value, 24100)
+})
+
+test('全出借且無現股列送空群組，缺價只顯示已確認股數及提示', async t => {
+  const missing = { ...equity, estimatedValue: null, heldValue: 0 }
+  const h = previewHarness(t, { panelData: { stocks: stocksData([missing], []) }, handlers: {
+    lentPreview: () => ({ positions: [], standalone: [missing], stockCount: 1, twValue: 0, totalValue: 0, warnings: ['出借市值待確認'] })
+  } })
+  const v = h.view
+  await v.loadFormData()
+  await h.tick()
+  assert.deepEqual(previewCalls(h)[0].args[1].groups, [])
+  assert.equal(v.panelStates.stocks.empty, false)
+  assert.equal(v.twStockCount.value, 1)
+  assert.equal(v.twLending.value.standalone[0].totalHeldShares, 20)
+  assert.equal(v.summaryTotalAssets.value, 0)
+  assert.deepEqual(v.flattenStocks(), [])
+  assert.match(v.twLending.value.warnings[0], /待確認/)
+})
+
+test('券商或股數變更立即撤下舊預覽，未完成的股數傳 null，重複群組交由 BFF 核對', async t => {
+  const h = previewHarness(t)
+  const v = h.view
+  await v.loadFormData()
+  await h.tick()
+  const [row] = v.twStocks.value
+  const [a] = row.brokerRows
+  v.form.notes = '測試'
+  a.investmentCost += 1
+  await h.tick()
+  assert.equal(previewCalls(h).length, 1)
+  assert.equal(v.twLending.value.totalValue, 12800)
+  h.handlers.lentPreview = () => ({ ...preview, positions: [], twValue: 11600, totalValue: 800, warnings: ['現股明細已變更'] })
+  a.sharesStr = ''
+  assert.equal(v.hasLending.value, false)
+  await h.tick()
+  assert.equal(previewCalls(h).at(-1).args[1].groups[0].brokerRows[0].shares, null)
+  assert.equal(v.summaryTotalAssets.value, 11600)
+  a.brokerId = null
+  assert.equal(v.hasLending.value, false)
+  v.addStock('台股')
+  v.twStocks.value[1].stockCode = bond.stockCode
+  v.addStock('台股')
+  v.twStocks.value[2].stockCode = '9992'
+  await h.tick()
+  const { groups, twStockCount } = previewCalls(h).at(-1).args[1]
+  assert.equal(twStockCount, 3)
+  assert.deepEqual(groups.map(g => g.stockCode), [bond.stockCode, bond.stockCode])
+  assert.equal(groups[0].brokerRows[0].brokerId, null)
+  assert.equal(v.lendingFor(row), undefined)
+  assert.match(v.twLending.value.warnings[0], /明細已變更/)
+})
+
+test('四區塊完成前與無出借紀錄時不預覽，失敗時不帶入舊值', async t => {
+  const pending = deferred()
+  const h = previewHarness(t, { handlers: { fundsPanel: () => pending.promise } })
+  const load = h.view.loadFormData()
+  await h.tick()
+  assert.equal(previewCalls(h).length, 0)
+  pending.resolve(envelope('funds'))
+  await load
+  await h.tick()
+  assert.equal(h.view.summaryTotalAssets.value, 23600)
+  h.handlers.lentPreview = () => { throw Error('timeout') }
+  h.view.twStocks.value[0].latestPrice = 41
+  await h.tick()
+  assert.equal(h.view.summaryTotalAssets.value, 11070)
+  assert.match(h.view.twLending.value.warnings[0], /未計入出借/)
+  assert.equal(h.view.canSubmit.value, true)
+  h.handlers.stocksPanel = id => envelope('stocks', id, stocksData([]))
+  await h.view.loadFormData()
+  await h.tick()
+  assert.equal(previewCalls(h).length, 2)
+  assert.deepEqual(h.view.twLending.value.warnings, [])
+})
+
+test('SSE 合併價格更新，在途只留最新一筆待送，持續更新仍會顯示已完成的預覽', async t => {
+  const snapshotDate = quotes.marketToday('台股')
+  const panelData = Object.fromEntries(panels.map(panel => [panel, { snapshot: { snapshotDate } }]))
+  panelData.stocks.snapshot.stocks = cashRows
+  panelData.stocks.lentPositions = [bond, equity]
+  const h = previewHarness(t, { panelData })
+  const v = h.view
+  await v.loadFormData()
+  await h.tick()
+  const next = deferred()
+  h.handlers.lentPreview = () => next.promise
+  const quote = price => v.applyLivePrice({ market: '台股', stockCode: bond.stockCode, price, quoteStatus: 'LIVE',
+    tradingDate: snapshotDate, updatedAt: `${snapshotDate}T10:00:${price}+08:00`, priceChange: 1, changePercent: 1 })
+  quote(41)
+  quote(42)
+  await h.tick()
+  assert.equal(previewCalls(h).length, 2)
+  assert.equal(previewCalls(h)[1].args[1].twCashValue, 11340)
+  assert.equal(v.summaryTotalAssets.value, 23600)
+  assert.equal(v.lendingPending.value, true)
+  quote(43)
+  await h.tick()
+  assert.equal(previewCalls(h).length, 2)
+  h.handlers.lentPreview = () => ({ ...preview, twValue: 24410 })
+  next.resolve({ ...preview, twValue: 24140 })
+  await flush()
+  assert.equal(v.summaryTotalAssets.value, 24140)
+  assert.equal(v.lendingPending.value, true)
+  await h.tick()
+  assert.equal(previewCalls(h)[2].args[1].groups[0].cashValue, 11610)
+  assert.equal(v.summaryTotalAssets.value, 24410)
+  assert.equal(v.lendingPending.value, false)
+  assert.equal(v.userEdited.value, false)
+})
+
+test('日期、複製、重載和切頁取消在途預覽，忽略晚到回應，不傳舊版出借或污染新增頁', async t => {
+  const h = previewHarness(t, { handlers: {
+    listSnapshots: () => [{ id: 6, snapshotDate: '2000-01-01' }],
+    get: () => ({ stocks: [cashRows[0]], lentPositions: [equity] })
+  } })
+  const v = h.view
+  await v.loadFormData()
+  const old = []
+  h.handlers.lentPreview = () => { const pending = deferred(); old.push(pending); return pending.promise }
+  await h.tick()
+  for (const change of [() => { v.form.snapshotDate = '2026-09-01' }, () => v.copyPrevStocks(), () => v.loadFormData(),
+    () => { h.route.params.id = '8' }, () => { h.route.params.id = 'new' }]) {
+    const call = previewCalls(h).at(-1)
+    await change()
+    assert.equal(call.args[2].signal.aborted, true)
+    await h.tick()
+  }
+  assert.equal(previewCalls(h)[1].args[1].snapshotDate, '2026-09-01')
+  assert.deepEqual(previewCalls(h)[2].args[1].groups[0].brokerRows, [{ brokerId: 1, shares: 200 }])
+  assert.equal(previewCalls(h).length, 5)
+  old.forEach(d => d.resolve(preview))
+  await flush()
+  assert.equal(v.loadedFormKey.value, 'new')
+  assert.equal(v.twStocks.value.length, 0)
+  assert.equal(v.summaryTotalAssets.value, 0)
+  assert.equal(v.hasLending.value, false)
 })

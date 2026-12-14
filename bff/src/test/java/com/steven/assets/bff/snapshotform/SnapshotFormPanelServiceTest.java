@@ -3,6 +3,7 @@ package com.steven.assets.bff.snapshotform;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.steven.assets.bff.common.BusinessErrorAdvice;
 import com.steven.assets.bff.common.SnapshotEnricher;
+import com.steven.assets.bff.snapshotform.dto.LentPreview;
 import com.steven.assets.bff.snapshotform.dto.SnapshotFormPanelResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -44,6 +45,7 @@ class SnapshotFormPanelServiceTest {
     private static final String DATE = "2020-01-04";
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String DETAIL = "/api/snapshots/15";
+    private static final String LENT = DETAIL + "/fubon-lent-holdings";
     private static final String CLOSE = "/api/market-data/history/prices-on-date";
     private static final String PRICES = "/api/market-data/prices";
     private static final String STATUS = "/api/market-data/market-status";
@@ -86,11 +88,12 @@ class SnapshotFormPanelServiceTest {
             }
             case "stocks" -> {
                 assertThat(response.data()).containsOnlyKeys("snapshot", "snapshotVersion", "effectiveUsdExchangeRate",
-                        "brokers", "mergedStocks", "stockPrices", "marketStatus", "transactionRates");
+                        "brokers", "mergedStocks", "stockPrices", "marketStatus", "transactionRates", "lentPositions");
+                assertThat(rows(response, "lentPositions")).isEmpty();
                 assertThat(rows(response, "mergedStocks")).hasSize(2).allSatisfy(row -> assertThat(row).containsKey("brokerRows"));
                 assertThat(response.data().get("transactionRates")).isEqualTo(Map.of());
                 assertThat((BigDecimal) childRows(response, "stocks").getLast().get("investmentCostOriginal")).isEqualByComparingTo("100");
-                assertThat(h.paths()).containsExactlyInAnyOrder(DETAIL, BROKERS, CLOSE, PRICES, STATUS);
+                assertThat(h.paths()).containsExactlyInAnyOrder(DETAIL, BROKERS, CLOSE, PRICES, STATUS, LENT);
             }
             case "funds" -> {
                 assertThat(response.data()).containsOnlyKeys("snapshot", "snapshotVersion", "effectiveUsdExchangeRate", "banks", "fundMasters");
@@ -102,6 +105,207 @@ class SnapshotFormPanelServiceTest {
             }
         }
         assertPureReads(h.requests);
+    }
+
+    @Test
+    void historicalLendingIsSeparateFromEditableCashRowsAndVersion() {
+        Map<String, Object> detail = detail();
+        detail.put("stocks", List.of(
+                Map.of("id", 301, "market", "台股", "stockCode", "00AAB", "brokerId", 41, "shares", 200,
+                        "investmentCost", 6000, "currentValue", 8000, "estimatedDividend", 30),
+                Map.of("id", 302, "market", "台股", "stockCode", "00AAB", "brokerId", 42, "shares", 70,
+                        "investmentCost", 2100, "currentValue", 2800, "estimatedDividend", 12)));
+        var full = position("XYZ", 0, 100, new BigDecimal("9007199254740992.11"));
+        var duplicate = position("DUP", 0, 100, 10);
+        var stale = position("OLD", 0, 100, 10);
+        stale.put("requiresReconfirmation", true);
+        var loans = Map.of("snapshotId", ID, "snapshotDate", DATE, "brokerId", 41, "editable", false,
+                "positions", List.of(position("00AAB", 200, 300, 12000), full, stale, duplicate, duplicate,
+                        position("CLEAR", 0, 0, null), position("MISS", 0, 10, null)));
+        Harness h = new Harness(request -> switch (request.url().getPath()) {
+            case DETAIL -> json(detail);
+            case LENT -> json(loans);
+            case CLOSE -> json(List.of(Map.of("market", "台股", "stockCode", "00AAB", "price", 40)));
+            default -> null;
+        });
+        SnapshotFormPanelResponse result = h.service.stocks(ID).block();
+        assertThat(result.warnings()).isEmpty();
+        assertThat(result.data()).containsEntry("snapshotVersion", SnapshotFormPanelService.fingerprint(detail));
+        var positions = rows(result, "lentPositions");
+        assertThat(positions).extracting(p -> p.get("stockCode")).containsExactly("00AAB", "DUP", "MISS", "OLD", "XYZ");
+        assertThat(positions.getFirst()).containsOnlyKeys("stockCode", "stockName", "lentShares",
+                        "totalHeldShares", "estimatedValue", "canCombine")
+                .containsEntry("lentShares", 300L).containsEntry("totalHeldShares", 570L)
+                .containsEntry("estimatedValue", new BigDecimal("12000")).containsEntry("canCombine", true);
+        assertThat(positions.getLast()).containsEntry("totalHeldShares", 100L)
+                .containsEntry("estimatedValue", new BigDecimal("9007199254740992.11"));
+        assertThat(positions.get(2)).containsEntry("totalHeldShares", 10L).containsEntry("estimatedValue", null)
+                .containsEntry("canCombine", true);
+        for (int index : List.of(1, 3)) {
+            assertThat(positions.get(index)).containsEntry("canCombine", false)
+                    .containsEntry("totalHeldShares", null).containsEntry("estimatedValue", null);
+        }
+        assertThat(childRows(result, "stocks")).hasSize(2).allSatisfy(row -> assertThat(row)
+                .doesNotContainKeys("lentShares", "totalHeldShares", "lentPositions"));
+        assertThat(rows(result, "mergedStocks")).singleElement().satisfies(row -> {
+            assertThat((BigDecimal) row.get("shares")).isEqualByComparingTo("270");
+            assertThat((BigDecimal) row.get("currentValue")).isEqualByComparingTo("10800");
+            assertThat((BigDecimal) row.get("investmentCost")).isEqualByComparingTo("8100");
+            assertThat((BigDecimal) row.get("profit")).isEqualByComparingTo("2700");
+            assertThat((BigDecimal) row.get("estimatedDividend")).isEqualByComparingTo("42");
+            assertThat((List<?>) row.get("brokerRows")).hasSize(2);
+        });
+        assertPureReads(h.requests);
+    }
+
+    private static Map<String, Object> position(String code, long cash, long lent, Object value) {
+        var row = new LinkedHashMap<String, Object>(Map.of("stockCode", code, "stockName", "合成標的",
+                "currentCashShares", cash, "referenceCashShares", cash, "lentShares", lent,
+                "effectiveLentShares", lent, "requiresReconfirmation", false));
+        row.put("estimatedValue", value);
+        return row;
+    }
+
+    @Test
+    void mismatchedOrUnavailableLendingWarnsWithoutSuppressingCash() {
+        for (var reply : List.of(failure(503), json(Map.of("snapshotId", 16, "snapshotDate", DATE,
+                "positions", List.of(position("XYZ", 0, 300, 12000)))), json(Map.of("snapshotId", ID,
+                "snapshotDate", "2020-01-05", "positions", List.of())))) {
+            Harness h = new Harness(request -> request.url().getPath().equals(LENT) ? reply : null);
+            var result = h.service.stocks(ID).block();
+            assertThat(result.warnings()).containsExactly("LENT_HOLDINGS_UNAVAILABLE");
+            assertThat(rows(result, "lentPositions")).isEmpty();
+            assertThat(rows(result, "mergedStocks")).hasSize(2);
+        }
+    }
+
+    private static Map<String, Object> previewDetail() {
+        var detail = detail();
+        detail.put("stocks", List.of(
+                Map.of("id", 31, "market", "台股", "stockCode", "00AAB", "brokerId", 41, "shares", 100),
+                Map.of("id", 32, "market", "台股", "stockCode", "00AAB", "brokerId", 41, "shares", 100),
+                Map.of("id", 33, "market", "台股", "stockCode", "00AAB", "brokerId", 42, "shares", 70),
+                Map.of("id", 34, "market", "台股", "stockCode", "MISS", "brokerId", 42, "shares", 2)));
+        return detail;
+    }
+
+    private static Map<String, Object> previewLoans() {
+        return Map.of("snapshotId", ID, "snapshotDate", DATE, "brokerId", 41, "positions", List.of(
+                position("00AAB", 200, 300, 12000), position("MISS", 0, 9, null),
+                position("XYZ", 0, 10, new BigDecimal("101.12"))));
+    }
+
+    private static LentPreview.Request previewDraft() {
+        var first = new LentPreview.BrokerRow(new BigDecimal("41"), new BigDecimal("100.0"));
+        var second = new LentPreview.BrokerRow(new BigDecimal("42"), new BigDecimal("70"));
+        return new LentPreview.Request(SnapshotFormPanelService.fingerprint(previewDetail()), LocalDate.parse(DATE),
+                new BigDecimal("11000.01"), BigDecimal.valueOf(2), List.of(
+                new LentPreview.Group("00AAB", new BigDecimal("10800.01"), List.of(second, first, first)),
+                new LentPreview.Group("MISS", new BigDecimal("200"), List.of(
+                        new LentPreview.BrokerRow(new BigDecimal("42"), new BigDecimal("2"))))));
+    }
+
+    private static Harness previewHarness() {
+        return new Harness(request -> switch (request.url().getPath()) {
+            case DETAIL -> json(previewDetail());
+            case LENT -> json(previewLoans());
+            default -> throw new AssertionError("unexpected preview read");
+        });
+    }
+
+    @Test
+    void readOnlyPreviewUsesBothConcurrentReadsAndNoRefreshOrFx() {
+        var pending = new LinkedHashMap<String, Sinks.One<ClientResponse>>();
+        Harness h = new Harness(request -> pending.computeIfAbsent(request.url().getPath(), key -> Sinks.one()).asMono());
+        var result = new AtomicReference<LentPreview>();
+        var subscription = h.service.lentPreview(ID, previewDraft()).subscribe(result::set);
+        try {
+            assertThat(h.paths()).containsExactlyInAnyOrder(DETAIL, LENT);
+            assertPureReads(h.requests);
+            pending.get(LENT).tryEmitValue(response(previewLoans()));
+            assertThat(result.get()).isNull();
+            pending.get(DETAIL).tryEmitValue(response(previewDetail()));
+            LentPreview preview = result.get();
+            assertThat(preview.positions()).hasSize(2);
+            assertThat(preview.positions().getFirst()).containsEntry("totalHeldShares", 570L)
+                    .containsEntry("heldValue", new BigDecimal("22800.01"));
+            assertThat(preview.positions().getLast()).containsEntry("estimatedValue", null)
+                    .containsEntry("heldValue", new BigDecimal("200"));
+            assertThat(preview.standalone()).singleElement().satisfies(row -> assertThat(row)
+                    .containsEntry("stockCode", "XYZ").containsEntry("heldValue", new BigDecimal("101.12")));
+            assertThat(preview.stockCount()).isEqualTo(3);
+            assertThat(preview.totalValue()).isEqualByComparingTo("12101.12");
+            assertThat(preview.twValue()).isEqualByComparingTo("23101.13");
+            assertThat(preview.warnings()).singleElement().asString().contains("MISS");
+        } finally { subscription.dispose(); }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"fraction", "broker", "missing", "blank", "duplicate", "removed", "redistributed"})
+    void previewDtoDoesNotCoerceFractionalOrIncompleteSharesAndOnlyInvalidatesChangedCode(String change) {
+        var draft = previewDraft();
+        var group = draft.groups().getFirst();
+        var rows = new ArrayList<>(group.brokerRows());
+        BigDecimal broker = BigDecimal.valueOf(41);
+        switch (change) {
+            case "fraction" -> rows.set(1, new LentPreview.BrokerRow(broker, new BigDecimal("100.01")));
+            case "broker" -> rows.set(1, new LentPreview.BrokerRow(new BigDecimal("41.1"), BigDecimal.valueOf(100)));
+            case "missing" -> rows.set(1, new LentPreview.BrokerRow(null, BigDecimal.valueOf(100)));
+            case "blank" -> rows.set(1, new LentPreview.BrokerRow(broker, null));
+            case "redistributed" -> {
+                rows.set(1, new LentPreview.BrokerRow(broker, BigDecimal.valueOf(90)));
+                rows.set(2, new LentPreview.BrokerRow(broker, BigDecimal.valueOf(110)));
+            }
+        }
+        var groups = new ArrayList<>(draft.groups());
+        groups.set(0, new LentPreview.Group(group.stockCode(), group.cashValue(), rows));
+        if (change.equals("duplicate")) groups.add(group);
+        if (change.equals("removed")) groups.removeFirst();
+        var request = Map.of("snapshotVersion", draft.snapshotVersion(), "snapshotDate", DATE,
+                "twCashValue", draft.twCashValue(), "twStockCount", draft.twStockCount(), "groups", groups);
+        Harness h = previewHarness();
+        WebTestClient.bindToController(h.controller()).build().post().uri("/api/bff/snapshot-form/lent-preview/15")
+                .bodyValue(request).exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.positions.length()").isEqualTo(1).jsonPath("$.positions[0].stockCode").isEqualTo("MISS")
+                .jsonPath("$.standalone[0].stockCode").isEqualTo("XYZ").jsonPath("$.stockCount").isEqualTo(3)
+                .jsonPath("$.totalValue").isEqualTo(101.12).jsonPath("$.twValue").isEqualTo(11101.13)
+                .jsonPath("$.warnings.length()").isEqualTo(2);
+        assertPureReads(h.requests);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"version", "date", "other", "timeout", "failed"})
+    void previewNeverReusesAmountsOnStaleOrUnavailableData(String issue) {
+        var draft = previewDraft();
+        Harness h = new Harness(request -> {
+            if (request.url().getPath().equals(LENT)) {
+                if (issue.equals("timeout")) return Mono.never();
+                if (issue.equals("failed")) return failure(503);
+                return json(previewLoans());
+            }
+            var detail = previewDetail();
+            if (issue.equals("other")) detail.put("id", 99);
+            return json(detail);
+        }, Duration.ofSeconds(2), Duration.ofMillis(150));
+        var request = new LentPreview.Request(issue.equals("version") ? "stale" : draft.snapshotVersion(),
+                issue.equals("date") ? draft.snapshotDate().plusDays(1) : draft.snapshotDate(),
+                draft.twCashValue(), draft.twStockCount(), draft.groups());
+        var preview = h.service.lentPreview(ID, request).block(Duration.ofSeconds(2));
+        assertThat(preview.totalValue()).isZero();
+        assertThat(preview.twValue()).isEqualTo(draft.twCashValue());
+        assertThat(preview.stockCount()).isEqualTo(2);
+        assertThat(preview.positions()).isEmpty();
+        assertThat(preview.standalone()).isEmpty();
+        assertThat(preview.warnings()).isNotEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {401, 403, 404})
+    void previewRetainsAccessErrorsFromBothReads(int status) {
+        for (String path : List.of(DETAIL, LENT)) {
+            Harness h = new Harness(request -> request.url().getPath().equals(path) ? failure(status) : null);
+            assertStatus(h.service.lentPreview(ID, previewDraft()), status);
+        }
     }
 
     @Test
@@ -219,7 +423,7 @@ class SnapshotFormPanelServiceTest {
     @ParameterizedTest
     @ValueSource(ints = {401, 403, 404})
     void closeAndOptionalQuoteAccessErrorsAreNeverDowngraded(int status) {
-        for (String path : List.of(CLOSE, PRICES, STATUS)) {
+        for (String path : List.of(CLOSE, PRICES, STATUS, LENT)) {
             Harness h = new Harness(request -> request.url().getPath().equals(path) ? failure(status) : null);
             assertStatus(h.service.stocks(ID), status);
         }
@@ -409,12 +613,12 @@ class SnapshotFormPanelServiceTest {
         Set<String> cancelled = ConcurrentHashMap.newKeySet();
         Harness h = new Harness(request -> {
             String path = request.url().getPath();
-            if (List.of(PRICES, STATUS, FX).contains(path)) return Mono.<ClientResponse>never().doOnCancel(() -> cancelled.add(path));
+            if (List.of(PRICES, STATUS, FX, LENT).contains(path)) return Mono.<ClientResponse>never().doOnCancel(() -> cancelled.add(path));
             return path.equals(DETAIL) ? json(withMissingTransactionRate()) : null;
         }, Duration.ofSeconds(2), Duration.ofMillis(100));
         SnapshotFormPanelResponse result = h.service.stocks(ID).block(Duration.ofSeconds(3));
-        assertThat(result.warnings()).containsExactlyInAnyOrder("PRICES_UNAVAILABLE", "MARKET_STATUS_UNAVAILABLE", "TRANSACTION_RATES_UNAVAILABLE");
-        assertThat(cancelled).containsExactlyInAnyOrder(PRICES, STATUS, FX);
+        assertThat(result.warnings()).containsExactlyInAnyOrder("PRICES_UNAVAILABLE", "MARKET_STATUS_UNAVAILABLE", "TRANSACTION_RATES_UNAVAILABLE", "LENT_HOLDINGS_UNAVAILABLE");
+        assertThat(cancelled).containsExactlyInAnyOrder(PRICES, STATUS, FX, LENT);
         assertThat(rows(result, "stockPrices")).containsExactlyElementsOf(closeRows());
     }
 
@@ -487,6 +691,7 @@ class SnapshotFormPanelServiceTest {
     private static Mono<ClientResponse> defaultResponse(ClientRequest request) {
         return switch (request.url().getPath()) {
             case DETAIL -> json(detail());
+            case LENT -> json(Map.of("snapshotId", ID, "snapshotDate", DATE, "positions", List.of()));
             case BANKS, BROKERS, TYPES, TRANSIT_TYPES -> json(lookups());
             case CLOSE -> json(closeRows());
             case PRICES -> json(List.of(Map.of("market", "台股", "stockCode", "2330", "price", 9999,

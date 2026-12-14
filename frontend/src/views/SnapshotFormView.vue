@@ -70,9 +70,11 @@
           <div class="sb-item">
             <div class="sb-label">📈 台股現值</div>
             <div class="sb-val">{{ fmt(twSummary.value) }}</div>
+            <small v-if="lendingPending" class="sb-label" role="status">出借估值更新中…</small>
+            <small v-if="twLending.totalValue > 0" class="sb-label">含出借快照市值 {{ fmt(twLending.totalValue) }}</small>
           </div>
           <div class="sb-item">
-            <div class="sb-label">台股損益</div>
+            <div class="sb-label">{{ hasLending ? '台股現股損益' : '台股損益' }}</div>
             <div class="sb-val" :class="twSummary.profit >= 0 ? 'profit' : 'loss'">
               {{ fmt(twSummary.profit) }}
               <small style="font-weight:400"> ({{ pct(twSummary.profitRate) }})</small>
@@ -123,6 +125,9 @@
             <div class="sb-label">預估年配息</div>
             <div class="sb-val sb-dividend">{{ fmt(summaryDividend) }}</div>
           </div>
+        </div>
+        <div v-if="twLending.warnings.length" class="lent-warning" role="status">
+          {{ twLending.warnings.join(' ') }}
         </div>
       </el-card>
       </SnapshotFormPanelState>
@@ -526,14 +531,18 @@
               <span style="display:inline-flex;align-items:center;gap:4px">
                 <TaiwanMap :size="12" /> 台股
               </span>
-              <el-badge :value="twStocks.length" type="primary" style="margin-left:4px" />
+              <el-badge :value="twStockCount" type="primary" style="margin-left:4px" />
             </template>
 
-            <div style="text-align:right;margin-bottom:8px">
+            <div class="tw-toolbar">
+              <span v-if="hasLending" class="lent-note">
+                現股依表單股價估值，出借採快照市值。均價、成本、損益、報酬率與配息僅計現股。
+              </span>
+              <span v-if="lendingPending" class="lent-note">出借估值更新中…</span>
               <el-button size="small" :icon="Plus" @click="addStock('台股')">新增台股</el-button>
             </div>
 
-            <el-table ref="twStockTableRef" :data="twStocks" size="small" row-key="_rowId" stripe
+            <el-table v-if="twStocks.length || !twLending.standalone.length" ref="twStockTableRef" :data="twStocks" size="small" row-key="_rowId" stripe
               @row-dblclick="onStockDblClick">
               <el-table-column width="36" align="center">
                 <template #default>
@@ -657,10 +666,14 @@
                 </template>
               </el-table-column>
 
-              <!-- 股數（唯讀，合計所有券商） -->
-              <el-table-column label="股數" width="100" align="right">
+              <el-table-column :label="twLending.positions.length ? '總持有（股）' : '股數'" :width="twLending.positions.length ? 116 : 100" align="right">
                 <template #default="{ row }">
-                  <span style="font-size:13px">{{ fmtShares(stockShares(row), '台股') }}</span>
+                  <template v-if="lendingFor(row)">
+                    <strong>{{ fmtShares(lendingFor(row).totalHeldShares, '台股') }}</strong>
+                    <div class="lent-detail">現股 {{ fmtShares(stockShares(row), '台股') }}</div>
+                    <div class="lent-detail lent-note">出借 {{ fmtShares(lendingFor(row).lentShares, '台股') }}</div>
+                  </template>
+                  <span v-else style="font-size:13px">{{ fmtShares(stockShares(row), '台股') }}</span>
                 </template>
               </el-table-column>
 
@@ -684,9 +697,18 @@
                 </template>
               </el-table-column>
 
-              <!-- 現值（股價×股數，唯讀） -->
-              <el-table-column label="現值" width="105" align="right">
-                <template #default="{ row }">{{ fmt(stockValue(row)) }}</template>
+              <el-table-column label="現值" :width="twLending.positions.length ? 132 : 105" align="right">
+                <template #default="{ row }">
+                  <template v-if="lendingFor(row)">
+                    <strong>{{ fmt(lendingFor(row).heldValue) }}</strong>
+                    <div class="lent-detail">現股 {{ lendingPending ? '更新中' : fmt(stockValue(row)) }}</div>
+                    <div v-if="lendingFor(row).estimatedValue != null" class="lent-detail lent-note">
+                      出借 {{ fmt(lendingFor(row).estimatedValue) }}
+                    </div>
+                    <div v-else class="lent-detail lent-warning">出借市值待確認</div>
+                  </template>
+                  <template v-else>{{ fmt(stockValue(row)) }}</template>
+                </template>
               </el-table-column>
 
               <!-- 損益 -->
@@ -724,11 +746,21 @@
               </el-table-column>
             </el-table>
 
+            <div v-for="position in twLending.standalone" :key="position.stockCode" class="lent-only">
+              <strong>{{ position.stockCode }} {{ position.stockName }}</strong>
+              <span>現股 0 股</span>
+              <span>出借 {{ fmtShares(position.lentShares, '台股') }} 股</span>
+              <strong>總持有 {{ fmtShares(position.totalHeldShares, '台股') }} 股</strong>
+              <span v-if="position.estimatedValue != null">出借市值 {{ fmt(position.estimatedValue) }}</span>
+              <span v-else class="lent-warning">出借市值待確認</span>
+            </div>
+
             <!-- 台股小計 -->
             <div class="sec-summary">
               <div class="ds-item">
                 <span class="ds-label">目前總值</span>
                 <span class="ds-val">{{ fmt(twSummary.value) }}</span>
+                <span v-if="twLending.totalValue > 0" class="ds-label">含出借快照市值 {{ fmt(twLending.totalValue) }}</span>
               </div>
               <div class="ds-sep" />
               <div class="ds-item">
@@ -751,7 +783,7 @@
               <div class="ds-sep" />
               <div class="ds-item">
                 <span class="ds-label">持股數</span>
-                <span class="ds-val">{{ twStocks.length }} 檔</span>
+                <span class="ds-val">{{ twStockCount }} 檔</span>
               </div>
             </div>
           </el-tab-pane>
@@ -1479,6 +1511,7 @@ import Sortable from 'sortablejs'
 import { todayLocal, toLocalDateString } from '@/utils/localDate'
 import { applyEnrichedQuote, isClosePending } from '@/utils/displayQuote'
 import { createSnapshotFormPanelLoader, panelContext as calculatePanelContext } from '@/utils/snapshotFormPanelLoader'
+import { useSnapshotFormLentPreview } from '@/utils/snapshotFormLentPreview'
 import { createSnapshotFormReadScope } from '@/utils/snapshotFormReadScope'
 import SnapshotFormPanelState from '@/components/SnapshotFormPanelState.vue'
 
@@ -2039,7 +2072,13 @@ const calcGroupedSummary = (stocks) => {
   return { cost, value, profit, profitRate, dividend }
 }
 
-const twSummary  = computed(() => calcGroupedSummary(twStocks.value))
+const twCashSummary = computed(() => calcGroupedSummary(twStocks.value))
+const hasLending = computed(() => twLending.value.positions.length > 0 || twLending.value.standalone.length > 0)
+const twStockCount = computed(() => twLending.value.stockCount ?? twStocks.value.length)
+const lendingFor = row => twLending.value.positions.find(position => position.stockCode === row.stockCode)
+const twSummary = computed(() => ({
+  ...twCashSummary.value, value: twLending.value.twValue ?? twCashSummary.value.value
+}))
 const usSummary  = computed(() => calcGroupedSummary(usStocks.value))
 const ukSummary  = computed(() => calcGroupedSummary(ukStocks.value))
 const allSummary = computed(() => calcGroupedSummary(form.stocks))
@@ -2556,7 +2595,15 @@ const dateError = ref(null)
 const formBlocked = computed(() => saving.value || loading.value || canonicalReloadRequired.value || dateLoading.value || !!dateError.value || !panelsReady.value || Object.values(copyingPrev).some(Boolean))
 const canSubmit = computed(() => !saving.value && !loading.value && !formBlocked.value && !canonicalReloadRequired.value && loadedFormKey.value === routeKey())
 
+const { twLending, lendingPending } = useSnapshotFormLentPreview({
+  panel: () => isEdit.value && panelsReady.value && loadedFormKey.value === routeKey() ? panelStates.stocks.data : null,
+  date: () => form.snapshotDate, stocks: twStocks, cashTotal: () => twCashSummary.value.value,
+  stockValue, request: bffApi.snapshotForm.lentPreview
+})
+
 function applyPanelData(panel, envelope) {
+  // 切換到新增頁時不會重新跑 panelLoader，忽略上一筆編輯頁尚在途的回應。
+  if (!isEdit.value || String(envelope.snapshotId) !== routeKey()) return
   const data = envelope.data
   const snapshot = data.snapshot
   if (form.usdExchangeRate == null) form.usdExchangeRate = Number(data.effectiveUsdExchangeRate)
@@ -3067,6 +3114,17 @@ const submit = async () => {
 /* (removed — replaced by .sec-summary) */
 .profit { color: #16a34a; font-weight: 600; }
 .loss   { color: #dc2626; font-weight: 600; }
+
+.tw-toolbar { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-bottom: 8px; }
+.tw-toolbar .lent-note { margin-right: auto; font-size: 13px; }
+.lent-detail { line-height: 1.45; font-size: 12px; }
+.lent-note { color: #0369a1; }
+.lent-warning { color: #92400e; font-size: 13px; }
+.summary-bar + .lent-warning { margin-top: 8px; }
+.lent-only {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px;
+  padding: 10px 12px; background: #f0f9ff; color: #075985; font-size: 13px;
+}
 
 /* broker sub-table */
 .broker-expand {

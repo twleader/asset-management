@@ -1,11 +1,9 @@
 package com.steven.assets.bff.dashboard;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectReader;
-import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.steven.assets.bff.common.LentHoldings;
 import com.steven.assets.bff.common.LiveAssetsOverlay;
 import com.steven.assets.bff.common.SnapshotEnricher;
+import com.steven.assets.bff.common.SnapshotReads;
 import com.steven.assets.bff.dashboard.dto.DashboardPanelResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -17,7 +15,6 @@ import org.springframework.web.reactive.function.client.WebClientResponseExcepti
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Mono;
 
-import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -36,10 +33,6 @@ public class DashboardPanelService {
             new ParameterizedTypeReference<>() {};
     private static final ParameterizedTypeReference<Map<String, Object>> MAP =
             new ParameterizedTypeReference<>() {};
-    private static final ObjectReader LENT_HOLDINGS_READER = JsonMapper.builder()
-            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-            .build().readerFor(new TypeReference<Map<String, Object>>() {});
-    private static final String LENT_HOLDINGS_PATH = "/api/snapshots/{id}/fubon-lent-holdings";
     private static final Duration PANEL_BUDGET = Duration.ofSeconds(20);
     private static final Duration OPTIONAL_BUDGET = Duration.ofSeconds(5);
 
@@ -79,34 +72,15 @@ public class DashboardPanelService {
     }
 
     public Mono<Map<String, Object>> lentHoldings(Long id) {
-        return loanResponse(businessServicesClient.get().uri(LENT_HOLDINGS_PATH, id))
-                .map(DashboardLentHoldings::present);
+        return SnapshotReads.lentHoldings(businessServicesClient, id)
+                .timeout(panelBudget, Mono.error(timedOut(null)))
+                .map(LentHoldings::present);
     }
 
     public Mono<Map<String, Object>> confirmLentHoldings(Long id, Map<String, Object> confirmation) {
-        return loanResponse(businessServicesClient.put().uri(LENT_HOLDINGS_PATH, id).bodyValue(confirmation))
-                .map(DashboardLentHoldings::present);
-    }
-
-    private Mono<Map<String, Object>> loanResponse(WebClient.RequestHeadersSpec<?> request) {
-        return readLoanResponse(request).timeout(panelBudget, Mono.error(timedOut(null)));
-    }
-
-    private static Mono<Map<String, Object>> readLoanResponse(WebClient.RequestHeadersSpec<?> request) {
-        // Preserve the original decimal tokens before any JSON-to-Map conversion.
-        return request.retrieve().bodyToMono(byte[].class)
-                .map(DashboardPanelService::decodeLoanResponse)
-                .switchIfEmpty(Mono.error(invalidResponse()));
-    }
-
-    private static Map<String, Object> decodeLoanResponse(byte[] body) {
-        try {
-            Map<String, Object> payload = LENT_HOLDINGS_READER.readValue(body);
-            if (payload == null) throw invalidResponse();
-            return payload;
-        } catch (IOException error) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "無法讀取上游出借餘額回應", error);
-        }
+        return SnapshotReads.readMap(businessServicesClient.put().uri(SnapshotReads.LENT_PATH, id).bodyValue(confirmation))
+                .timeout(panelBudget, Mono.error(timedOut(null)))
+                .map(LentHoldings::present);
     }
 
     public Mono<DashboardPanelResponse> kpis(Long id) {
@@ -206,12 +180,12 @@ public class DashboardPanelService {
     private Map<String, Object> withLentHoldings(Map<String, Object> panel, Map<String, Object> loans,
                                                  Map<String, Object> detail, Map<String, Object> live) {
         Map<String, Object> payload = new LinkedHashMap<>(panel);
-        payload.putAll(DashboardLentHoldings.project(loans, detail, live, clock));
+        payload.putAll(LentHoldings.project(loans, detail, live, clock));
         return payload;
     }
 
     private Mono<OptionalData> optionalLentHoldings(Long id) {
-        return optional(readLoanResponse(businessServicesClient.get().uri(LENT_HOLDINGS_PATH, id)),
+        return optional(SnapshotReads.lentHoldings(businessServicesClient, id),
                 "LENT_HOLDINGS_UNAVAILABLE");
     }
 

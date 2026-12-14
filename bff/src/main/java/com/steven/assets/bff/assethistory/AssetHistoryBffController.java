@@ -1,6 +1,5 @@
 package com.steven.assets.bff.assethistory;
 
-import com.steven.assets.bff.common.LiveAssetsOverlay;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
@@ -18,11 +17,8 @@ import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.TreeMap;
 
 /**
  * AssetHistoryView 專屬 BFF。
@@ -34,53 +30,11 @@ public class AssetHistoryBffController {
 
     private final WebClient businessServicesClient;
 
-    private static final ParameterizedTypeReference<List<Map<String, Object>>> LIST_MAP =
-            new ParameterizedTypeReference<>() {};
+    private final AssetHistoryService historyService;
 
-    /**
-     * GET /api/bff/asset-history
-     * 回傳資產歷史，並為每筆預先標註 isLastOfYear（每年最後一筆）。
-     * 最新一筆套 {@link LiveAssetsOverlay#applyToLatest} 的 per-market 基準日閘門：snapshotDate ==
-     * 該市場時區今日的市場才用 live 覆蓋（totalTwStockValue / totalUsStockValue / totalUkStockValue
-     * / totalStockValue / totalAssets / increase / increaseRate / investmentRate）；最新一筆為過去
-     * 日期（三市場皆非今日）則保留快照凍結收盤值，使本頁與 Dashboard 顯示一致。
-     */
     @GetMapping
     public Mono<ResponseEntity<List<Map<String, Object>>>> getHistory() {
-        Mono<List<Map<String, Object>>> historyMono = businessServicesClient.get()
-                .uri("/api/snapshots/history")
-                .retrieve()
-                .bodyToMono(LIST_MAP);
-        Mono<Map<String, Object>> liveMono = businessServicesClient.get()
-                .uri("/api/market-data/live-assets")
-                .retrieve()
-                .bodyToMono(new ParameterizedTypeReference<Map<String, Object>>() {})
-                .onErrorReturn(Map.of());
-        return Mono.zip(historyMono, liveMono).map(tuple -> {
-            List<Map<String, Object>> history = tuple.getT1();
-            Map<String, Object> live = tuple.getT2();
-
-            Map<String, Long> lastIdPerYear = new TreeMap<>();
-            for (Map<String, Object> r : history) {
-                Object date = r.get("snapshotDate");
-                Object idObj = r.get("id");
-                if (date == null || idObj == null) continue;
-                String year = date.toString().substring(0, 4);
-                long id = ((Number) idObj).longValue();
-                lastIdPerYear.put(year, id);
-            }
-            Set<Long> lastOfYearIds = new HashSet<>(lastIdPerYear.values());
-            for (Map<String, Object> r : history) {
-                Object idObj = r.get("id");
-                long id = idObj == null ? -1 : ((Number) idObj).longValue();
-                r.put("isLastOfYear", lastOfYearIds.contains(id));
-            }
-
-            // 最新一筆套 per-market 基準日閘門覆蓋（僅「該市場今日」的市場用 live，過去日期保留凍結收盤）。
-            // 共用 LiveAssetsOverlay，與 Dashboard summary 同一算法 → 兩頁同義欄位同值。
-            LiveAssetsOverlay.applyToLatest(history, live);
-            return ResponseEntity.ok(history);
-        });
+        return historyService.history().map(ResponseEntity::ok);
     }
 
     @PostMapping("/recalc-dividends")

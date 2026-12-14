@@ -153,6 +153,8 @@ export const bffApi = {
     // 對應面板，AbortSignal 讓路由切換/重載能取消舊 request。
     basicPanel: (id, { signal } = {}) => api.get(`/bff/snapshot-form/panels/basic/${id}`, { signal, skipErrorToast: true }),
     depositsPanel: (id, { signal } = {}) => api.get(`/bff/snapshot-form/panels/deposits/${id}`, { signal, skipErrorToast: true }),
+    lentPreview: (id, draft, { signal } = {}) =>
+      api.post(`/bff/snapshot-form/lent-preview/${id}`, draft, { signal, timeout: 8000, skipErrorToast: true }),
     stocksPanel: (id, { signal } = {}) => api.get(`/bff/snapshot-form/panels/stocks/${id}`, { signal, skipErrorToast: true }),
     fundsPanel: (id, { signal } = {}) => api.get(`/bff/snapshot-form/panels/funds/${id}`, { signal, skipErrorToast: true })
   },
