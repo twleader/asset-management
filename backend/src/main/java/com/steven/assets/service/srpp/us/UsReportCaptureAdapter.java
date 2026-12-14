@@ -29,10 +29,51 @@ public class UsReportCaptureAdapter implements UsReportCapturePort {
     private final PublishedSwaggerIdentity swagger;private final ObjectMapper mapper;private final Clock clock;
     private final UsdTwdLiveRateService bankFx;
 
-    @Autowired public UsReportCaptureAdapter(LatestAssetsService assets,PriceQueryService prices,TradingRadarService radar,StockPriceHistoryRepository history,StockDividendHistoryRepository dividends,TechnicalIndicatorService indicators,UsReportCalendar calendar,SrppReportAuthority authority,PublishedSwaggerIdentity swagger,ObjectMapper mapper,UsdTwdLiveRateService bankFx){this(assets,prices,radar,history,dividends,indicators,calendar,authority,swagger,mapper,Clock.systemUTC(),bankFx);}
+    private final UsCompletedPriceBasis usBasis;
+    private final DistributionAdjustedPriceService priceAdjustments;
+    private final UsCurrentSessionDividendEvidence currentDividends;
+
+    @Autowired
+    public UsReportCaptureAdapter(LatestAssetsService assets, PriceQueryService prices, TradingRadarService radar,
+            StockPriceHistoryRepository history, StockDividendHistoryRepository dividends,
+            TechnicalIndicatorService indicators, UsReportCalendar calendar, SrppReportAuthority authority,
+            PublishedSwaggerIdentity swagger, ObjectMapper mapper, UsdTwdLiveRateService bankFx,
+            UsCompletedPriceBasis usBasis, DistributionAdjustedPriceService priceAdjustments,
+            UsCurrentSessionDividendEvidence currentDividends) {
+        this(assets, prices, radar, history, dividends, indicators, calendar, authority, swagger, mapper,
+                Clock.systemUTC(), bankFx, usBasis, priceAdjustments, currentDividends);
+    }
+
     UsReportCaptureAdapter(LatestAssetsService assets,PriceQueryService prices,TradingRadarService radar,StockPriceHistoryRepository history,StockDividendHistoryRepository dividends,TechnicalIndicatorService indicators,UsReportCalendar calendar,SrppReportAuthority authority,PublishedSwaggerIdentity swagger,ObjectMapper mapper){this(assets,prices,radar,history,dividends,indicators,calendar,authority,swagger,mapper,Clock.systemUTC(),null);}
     UsReportCaptureAdapter(LatestAssetsService assets,PriceQueryService prices,TradingRadarService radar,StockPriceHistoryRepository history,StockDividendHistoryRepository dividends,TechnicalIndicatorService indicators,UsReportCalendar calendar,SrppReportAuthority authority,PublishedSwaggerIdentity swagger,ObjectMapper mapper,Clock clock){this(assets,prices,radar,history,dividends,indicators,calendar,authority,swagger,mapper,clock,null);}
-    UsReportCaptureAdapter(LatestAssetsService assets,PriceQueryService prices,TradingRadarService radar,StockPriceHistoryRepository history,StockDividendHistoryRepository dividends,TechnicalIndicatorService indicators,UsReportCalendar calendar,SrppReportAuthority authority,PublishedSwaggerIdentity swagger,ObjectMapper mapper,Clock clock,UsdTwdLiveRateService bankFx){this.assets=assets;this.prices=prices;this.radar=radar;this.history=history;this.dividends=dividends;this.indicators=indicators;this.calendar=calendar;this.authority=authority;this.swagger=swagger;this.mapper=mapper;this.clock=clock;this.bankFx=bankFx;}
+    UsReportCaptureAdapter(LatestAssetsService assets,PriceQueryService prices,TradingRadarService radar,StockPriceHistoryRepository history,StockDividendHistoryRepository dividends,TechnicalIndicatorService indicators,UsReportCalendar calendar,SrppReportAuthority authority,PublishedSwaggerIdentity swagger,ObjectMapper mapper,Clock clock,UsdTwdLiveRateService bankFx){
+        this(assets, prices, radar, history, dividends, indicators, calendar, authority, swagger, mapper,
+                clock, bankFx, null, null, null);
+    }
+
+    UsReportCaptureAdapter(LatestAssetsService assets, PriceQueryService prices, TradingRadarService radar,
+            StockPriceHistoryRepository history, StockDividendHistoryRepository dividends,
+            TechnicalIndicatorService indicators, UsReportCalendar calendar, SrppReportAuthority authority,
+            PublishedSwaggerIdentity swagger, ObjectMapper mapper, Clock clock, UsdTwdLiveRateService bankFx,
+            UsCompletedPriceBasis usBasis, DistributionAdjustedPriceService priceAdjustments,
+            UsCurrentSessionDividendEvidence currentDividends) {
+        this.assets = assets;
+        this.prices = prices;
+        this.radar = radar;
+        this.history = history;
+        this.dividends = dividends;
+        this.indicators = indicators;
+        this.calendar = calendar;
+        this.authority = authority;
+        this.swagger = swagger;
+        this.mapper = mapper;
+        this.clock = clock;
+        this.bankFx = bankFx;
+        this.usBasis = usBasis;
+        this.priceAdjustments = priceAdjustments;
+        this.currentDividends = currentDividends;
+    }
+
     @Override
     @Transactional(propagation=Propagation.NOT_SUPPORTED)
     public Frozen capture(long owner,LocalDate date,Set<String> watchedSymbols,LocalDate earliestBasis){
@@ -52,39 +93,58 @@ public class UsReportCaptureAdapter implements UsReportCapturePort {
         ObjectNode tactical=J.objectNode().put("trading_date",date.toString());tactical.set("session",calendar.session(date).json());ArrayNode candidates=tactical.putArray("candidates"),tacticalGaps=tactical.putArray("reasonCodes");
         if(asset==null)tactical.putNull("total_assets_twd");else tactical.put("total_assets_twd",asset.liveAssets().liveTotalAssets());
         JsonNode policy=model.path("execution_policy").path("core_sell_guard_d174");
-        Map<PriceQueryService.PriceKey,List<StockPriceHistory>> histories=new LinkedHashMap<>();
-        for(String code:universe)histories.put(new PriceQueryService.PriceKey(code,"美股"),history.findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc(code,"美股",date.minusYears(2),date.minusDays(1)));
+        LocalDate completed = previousSession(days, date);
+        Instant cutoff = clock.instant();
+        Map<String, Basis> bases = new HashMap<>();
+        Map<PriceQueryService.PriceKey, List<StockPriceHistory>> histories = new LinkedHashMap<>();
+        for (String code : universe) {
+            var basis = basis(code, completed, date, cutoff);
+            bases.put(code, basis);
+            histories.put(new PriceQueryService.PriceKey(code, UsCompletedPriceBasis.MARKET), basis.rawRows());
+        }
         Map<PriceQueryService.PriceKey,Optional<PriceQueryService.LivePrice>> quotes;
         try{quotes=prices.getLiveBatch(histories.keySet(),histories);}catch(RuntimeException absent){quotes=Map.of();}
         for(String code:universe){
-            ObjectNode row=symbols.addObject().put("stockCode",code);ArrayNode rowGaps=row.putArray("reasonCodes");rowGaps.add("US_QUOTE_CROSSCHECK_CANONICAL_SOURCE_UNAVAILABLE");var key=new PriceQueryService.PriceKey(code,"美股");var hs=histories.get(key);ArrayNode canonical=row.putArray("priceHistory");for(var h:hs){ObjectNode bar=canonical.addObject().put("symbol",h.getStockCode()).put("market",h.getMarket()).put("tradingDate",h.getTradingDate().toString());bar.set("open",mapper.valueToTree(h.getOpenPrice()));bar.set("high",mapper.valueToTree(h.getHighPrice()));bar.set("low",mapper.valueToTree(h.getLowPrice()));bar.set("close",mapper.valueToTree(h.getClosePrice()));if(h.getCloseSource()==null)bar.putNull("closeSource");else bar.put("closeSource",h.getCloseSource());}boolean trusted=!hs.isEmpty()&&hs.stream().allMatch(prices::isTrustedClose);row.put("historyTrusted",trusted);if(!trusted)rowGaps.add("COMPLETED_PRICE_SOURCE_UNVERIFIED");
-            PriceQueryService.LivePrice live=quotes.getOrDefault(key,Optional.empty()).orElse(null);JsonNode detail=NullNode.instance;
-            try{detail=mapper.valueToTree(radar.getStockDetailForOwner(owner,code,"美股"));}catch(RuntimeException absent){rowGaps.add("US_EXACT_RADAR_SOURCE_UNAVAILABLE");}
-            row.set("radar",detail);ObjectNode quote=live==null?null:mapper.valueToTree(live);
-            if(quote==null){row.putNull("quote");rowGaps.add("US_LIVE_QUOTE_SOURCE_UNAVAILABLE");}
-            else{
-                quote.put("currency","USD");ObjectNode chart=quote.putObject("marketData").putObject("chart");chart.put("status",trusted?"AVAILABLE":"UNAVAILABLE").put("requestedStart",date.minusYears(2).toString()).put("requestedEnd",date.toString());
-                ObjectNode daily=chart.putObject("series").putObject("daily");for(String field:List.of("dates","opens","highs","lows","closes","volumes","k","d","rsi5","bias10","wr9"))daily.putArray(field);
-                Map<LocalDate,TechnicalIndicatorService.IndicatorPoint> points=new HashMap<>();try{indicators.indicatorSeries(code,"美股",date.minusYears(2),date.minusDays(1)).forEach(p->points.put(p.tradingDate(),p));}catch(RuntimeException absent){rowGaps.add("US_COMPLETED_KD_SOURCE_UNAVAILABLE");}
-                for(var h:hs){((ArrayNode)daily.path("dates")).add(h.getTradingDate().toString());number(daily,"opens",h.getOpenPrice());number(daily,"highs",h.getHighPrice());number(daily,"lows",h.getLowPrice());number(daily,"closes",h.getClosePrice());((ArrayNode)daily.path("volumes")).add(h.getVolume()==null?NullNode.instance:J.numberNode(h.getVolume()));var p=points.get(h.getTradingDate());number(daily,"k",p==null?null:p.k());number(daily,"d",p==null?null:p.d());number(daily,"rsi5",p==null?null:p.rsi5());number(daily,"bias10",p==null?null:p.bias10());number(daily,"wr9",p==null?null:p.wr9());}
-                var events=dividends.findByStockSinceYear(code,"美股",date.getYear()-2);
-                var dividendQuality=CanonicalDividendFinancialFacts.assess(events);
-                boolean comparable=true;try{CanonicalDividendFinancialFacts.assess(events,date.minusYears(2),date).requireComparablePriceBasis();}
-                catch(com.steven.assets.model.CanonicalDividendFinancialGuard.Unavailable unavailable){comparable=false;}
-                ObjectNode distribution=quote.putObject("dividendHistory").put("stockCode",code).put("market","美股");
-                ArrayNode eventRows=distribution.putArray("rows");SortedSet<String> eventSources=new TreeSet<>();
-                boolean nonDistributing=false;for(JsonNode declared:policy.path("non_distributing_symbols"))if(code.equals(declared.asText()))nonDistributing=true;
-                if(!dividendQuality.available()||!comparable||events.isEmpty()&&!nonDistributing){
-                    distribution.putNull("source").put("message",dividendQuality.available()&&!comparable
-                            ?"US_DIVIDEND_PRICE_BASIS_UNVERIFIED":"CANONICAL_DIVIDEND_HISTORY_UNVERIFIED");
-                    rowGaps.add("US_DISTRIBUTION_HISTORY_UNVERIFIED");
-                }else{
-                    events.forEach(e->eventRows.add(mapper.valueToTree(e)));
-                    events.stream().map(StockDividendHistory::getSource).filter(Objects::nonNull).filter(s->!s.isBlank()).forEach(eventSources::add);
-                    if(eventSources.isEmpty()){distribution.putNull("source").put("message",events.isEmpty()?"查無資料":"CANONICAL_DIVIDEND_SOURCE_UNAVAILABLE");}
-                    else distribution.put("source",String.join("|",eventSources)).putNull("message");
+            var row = symbols.addObject().put("stockCode", code);
+            var rowGaps = row.putArray("reasonCodes").add("US_QUOTE_CROSSCHECK_CANONICAL_SOURCE_UNAVAILABLE");
+            var key = new PriceQueryService.PriceKey(code, UsCompletedPriceBasis.MARKET);
+            var basis = bases.get(code);
+            boolean trusted = basis.snapshot() != null || !basis.rawRows().isEmpty()
+                    && basis.rawRows().stream().allMatch(prices::isTrustedClose);
+            priceHistory(row.putArray("priceHistory"), basis.rawRows());
+            row.put("historyTrusted", trusted);
+            if (!trusted) rowGaps.add("COMPLETED_PRICE_SOURCE_UNVERIFIED");
+            if (basis.gap() != null) rowGaps.add(basis.gap());
+
+            var live = quotes.getOrDefault(key, Optional.empty())
+                    .filter(q -> code.equals(q.stockCode()) && key.market().equals(q.market())).orElse(null);
+            var session = currentSession(basis.snapshot(), date, cutoff);
+            if (basis.snapshot() != null) {
+                if (session == null) rowGaps.add(UsCurrentSessionDividendEvidence.UNVERIFIED);
+                else if (!session.cash().isEmpty()) rowGaps.add("US_CURRENT_SESSION_EX_DIVIDEND_RADAR_UNAVAILABLE");
+            }
+            JsonNode detail = NullNode.instance;
+            try {
+                if (session != null && session.cash().isEmpty()) {
+                    detail = mapper.valueToTree(radar.getUsReportDetailForOwner(owner, session, live));
+                } else if (basis.snapshot() == null && basis.gap() == null) {
+                    detail = mapper.valueToTree(radar.getStockDetailForOwner(owner, code, key.market()));
                 }
-                row.set("quote",quote);
+            } catch (RuntimeException unavailable) {
+                detail = NullNode.instance;
+            }
+            if (detail.isNull()) rowGaps.add("US_EXACT_RADAR_SOURCE_UNAVAILABLE");
+            row.set("radar", detail);
+
+            ObjectNode quote = live == null ? null : mapper.valueToTree(live);
+            if (quote == null) {
+                row.putNull("quote");
+                rowGaps.add("US_LIVE_QUOTE_SOURCE_UNAVAILABLE");
+            } else {
+                quote.put("currency", "USD");
+                addChart(quote, rowGaps, code, date, basis, trusted);
+                addDividends(quote, rowGaps, code, basis, session, policy);
+                row.set("quote", quote);
             }
             String direction=direction(code,asset,model);if(direction==null)row.putNull("coreDirection");else row.put("coreDirection",direction);
             // The strategic whitelist is authored policy; every other universe row stays in the tactical analysis.
@@ -123,6 +183,160 @@ public class UsReportCaptureAdapter implements UsReportCapturePort {
         }
         return new Frozen(sources,vector,at);
     }
+    private record Basis(UsCompletedPriceBasis.Snapshot snapshot, List<StockPriceHistory> rawRows,
+                         List<StockDividendHistory> legacyEvents, String gap, String dividendGap) {
+        static Basis unavailable(String gap, String dividendGap) {
+            return new Basis(null, List.of(), List.of(), gap, dividendGap);
+        }
+    }
+
+    private Basis basis(String code, LocalDate completed, LocalDate date, Instant cutoff) {
+        if (completed == null) return Basis.unavailable("US_COMPLETED_CALENDAR_SOURCE_UNAVAILABLE",
+                "US_DIVIDEND_PRICE_BASIS_UNVERIFIED");
+        try {
+            var lookup = usBasis == null ? new UsCompletedPriceBasis.Lookup(null, UsCompletedPriceBasis.MISSING)
+                    : usBasis.find(code, completed, cutoff);
+            if (lookup.available()) {
+                var snapshot = lookup.snapshot();
+                return new Basis(snapshot, snapshot.rawRowsAsc(), List.of(), null, null);
+            }
+            if (!lookup.canUseLegacyWithoutEvents()) return Basis.unavailable(lookup.reason(), lookup.reason());
+
+            // Keep the previous short-history / no-event path. A positive or unresolved action cannot use it.
+            var from = completed.minusYears(2);
+            var events = dividends.findByStockSinceYear(code, UsCompletedPriceBasis.MARKET, from.getYear());
+            var quality = CanonicalDividendFinancialFacts.assess(events);
+            try {
+                CanonicalDividendFinancialFacts.assess(events, from, date).requireComparablePriceBasis();
+            } catch (CanonicalDividendFinancialGuard.Unavailable unavailable) {
+                return Basis.unavailable(lookup.reason(), quality.available()
+                        ? "US_DIVIDEND_PRICE_BASIS_UNVERIFIED" : "CANONICAL_DIVIDEND_HISTORY_UNVERIFIED");
+            }
+            var raw = history.findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc(
+                    code, UsCompletedPriceBasis.MARKET, date.minusYears(2), date.minusDays(1));
+            return new Basis(null, raw, events, null,
+                    quality.available() ? null : "CANONICAL_DIVIDEND_HISTORY_UNVERIFIED");
+        } catch (RuntimeException unavailable) {
+            return Basis.unavailable(UsCompletedPriceBasis.INVALID, "CANONICAL_DIVIDEND_HISTORY_UNVERIFIED");
+        }
+    }
+
+    private UsCurrentSessionDividendEvidence.Session currentSession(
+            UsCompletedPriceBasis.Snapshot snapshot, LocalDate date, Instant cutoff) {
+        if (snapshot == null) return null;
+        try {
+            return currentDividends.find(snapshot, date, cutoff).orElse(null);
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    private static LocalDate previousSession(ArrayNode days, LocalDate reportDate) {
+        LocalDate previous = null;
+        for (JsonNode day : days) {
+            LocalDate date = LocalDate.parse(day.path("date").asText());
+            if (date.isBefore(reportDate) && day.path("us").asBoolean()) previous = date;
+        }
+        return previous;
+    }
+
+    private void priceHistory(ArrayNode canonical, List<StockPriceHistory> rawRows) {
+        for (var row : rawRows) {
+            var bar = canonical.addObject().put("symbol", row.getStockCode()).put("market", row.getMarket())
+                    .put("tradingDate", row.getTradingDate().toString());
+            bar.set("open", mapper.valueToTree(row.getOpenPrice()));
+            bar.set("high", mapper.valueToTree(row.getHighPrice()));
+            bar.set("low", mapper.valueToTree(row.getLowPrice()));
+            bar.set("close", mapper.valueToTree(row.getClosePrice()));
+            if (row.getCloseSource() == null) bar.putNull("closeSource");
+            else bar.put("closeSource", row.getCloseSource());
+        }
+    }
+
+    private void addChart(ObjectNode quote, ArrayNode rowGaps, String code, LocalDate date, Basis basis, boolean trusted) {
+        var rawRows = basis.rawRows();
+        var snapshot = basis.snapshot();
+        var chart = quote.putObject("marketData").putObject("chart")
+                .put("status", trusted ? "AVAILABLE" : "UNAVAILABLE")
+                .put("requestedStart", (snapshot == null ? date.minusYears(2) : rawRows.getFirst().getTradingDate()).toString())
+                .put("requestedEnd", date.toString());
+        var daily = chart.putObject("series").putObject("daily");
+        for (String field : List.of("dates", "opens", "highs", "lows", "closes", "volumes", "k", "d", "rsi5", "bias10", "wr9")) {
+            daily.putArray(field);
+        }
+        if (basis.gap() != null) {
+            rowGaps.add("US_COMPLETED_KD_SOURCE_UNAVAILABLE");
+            return;
+        }
+        Map<LocalDate, TechnicalIndicatorService.IndicatorPoint> points = new HashMap<>();
+        try {
+            var results = snapshot == null
+                    ? indicators.indicatorSeries(code, UsCompletedPriceBasis.MARKET, date.minusYears(2), date.minusDays(1))
+                    : indicators.indicatorSeriesFromOrderedRows(
+                            priceAdjustments.adjustVerifiedUs(snapshot).rowsDesc().reversed(),
+                            rawRows.getFirst().getTradingDate());
+            results.forEach(point -> points.put(point.tradingDate(), point));
+        } catch (RuntimeException absent) {
+            rowGaps.add("US_COMPLETED_KD_SOURCE_UNAVAILABLE");
+        }
+        for (var row : rawRows) {
+            ((ArrayNode) daily.path("dates")).add(row.getTradingDate().toString());
+            // Both frozen OHLC paths must use the same raw values. Watch replay subtracts cash from raw highs.
+            number(daily, "opens", row.getOpenPrice());
+            number(daily, "highs", row.getHighPrice());
+            number(daily, "lows", row.getLowPrice());
+            number(daily, "closes", row.getClosePrice());
+            ((ArrayNode) daily.path("volumes")).add(row.getVolume() == null ? NullNode.instance : J.numberNode(row.getVolume()));
+            var point = points.get(row.getTradingDate());
+            number(daily, "k", point == null ? null : point.k());
+            number(daily, "d", point == null ? null : point.d());
+            number(daily, "rsi5", point == null ? null : point.rsi5());
+            number(daily, "bias10", point == null ? null : point.bias10());
+            number(daily, "wr9", point == null ? null : point.wr9());
+        }
+    }
+
+    private void addDividends(ObjectNode quote, ArrayNode rowGaps, String code, Basis basis,
+                              UsCurrentSessionDividendEvidence.Session session, JsonNode policy) {
+        var distribution = quote.putObject("dividendHistory").put("stockCode", code)
+                .put("market", UsCompletedPriceBasis.MARKET);
+        var rows = distribution.putArray("rows");
+        SortedSet<String> sources = new TreeSet<>();
+        String gap = basis.dividendGap();
+        if (basis.snapshot() != null) {
+            var events = new ArrayList<>(basis.snapshot().cashEvents());
+            if (session == null) gap = UsCurrentSessionDividendEvidence.UNVERIFIED;
+            else events.addAll(session.cash());
+            for (var event : events) {
+                rows.addObject().put("exDividendDate", event.date().toString()).put("cashDividend", event.cash())
+                        .put("stockDividend", BigDecimal.ZERO).put("source", event.source());
+                sources.addAll(List.of(event.source().split("\\|")));
+            }
+        } else if (gap == null) {
+            basis.legacyEvents().forEach(event -> rows.add(mapper.valueToTree(event)));
+            basis.legacyEvents().stream().map(StockDividendHistory::getSource)
+                    .filter(Objects::nonNull).filter(source -> !source.isBlank()).forEach(sources::add);
+        }
+        if (gap == null && rows.isEmpty() && !nonDistributing(code, policy)) {
+            gap = "CANONICAL_DIVIDEND_HISTORY_UNVERIFIED";
+        }
+        if (gap != null) {
+            distribution.putNull("source").put("message", gap);
+            rowGaps.add("US_DISTRIBUTION_HISTORY_UNVERIFIED");
+        } else if (sources.isEmpty()) {
+            distribution.putNull("source").put("message", rows.isEmpty() ? "查無資料" : "CANONICAL_DIVIDEND_SOURCE_UNAVAILABLE");
+        } else {
+            distribution.put("source", String.join("|", sources)).putNull("message");
+        }
+    }
+
+    private static boolean nonDistributing(String code, JsonNode policy) {
+        for (JsonNode declared : policy.path("non_distributing_symbols")) {
+            if (code.equals(declared.asText())) return true;
+        }
+        return false;
+    }
+
     private UsdTwdLiveRateService.LiveRate cachedBankRate(){
         if(bankFx==null)return null;
         try{return bankFx.getCachedLiveRate();}catch(RuntimeException unavailable){return null;}

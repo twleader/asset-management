@@ -60,7 +60,7 @@ class CanonicalDividendFinancialConsumersTest {
         when(prices.findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc("2330","台股",DATE.minusYears(2),DATE))
                 .thenReturn(List.of(bar(DATE.minusDays(1),"106"),bar(DATE,"100")));
         when(dividends.findAdjustmentEvents("2330","台股",DATE.minusDays(1),DATE)).thenReturn(List.of(event(1,"6","0","UNRESOLVED")));
-        var facts=new SrppCompletedTechnicalService(prices,dividends,new DistributionAdjustedPriceService()).read("台股",DATE,List.of("2330"));
+        var facts=new SrppCompletedTechnicalService(prices,dividends,new DistributionAdjustedPriceService(),mock(UsCompletedPriceBasis.class)).read("台股",DATE,List.of("2330"));
         assertThat(facts.symbols()).singleElement().satisfies(symbol->{assertThat(symbol.status()).isEqualTo("UNAVAILABLE");
             assertThat(symbol.priceBasis()).isEqualTo("UNAVAILABLE");assertThat(symbol.sourceSha256()).isNull();
             assertThat(symbol.missing()).contains("DIVIDEND_HISTORY_UNVERIFIED");});

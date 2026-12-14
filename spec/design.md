@@ -14514,3 +14514,7 @@ SRPP 排程由 9090 exact POST /api/srpp/investment-reports 將已驗證的 HTML
 手動 generate 請求途經 frontend Nginx，其預設 `/api/` 僅 60 秒；新增 exact `location = /api/bff/today-market-analysis/generate`，保留通用 location 的動態 BFF 解析、proxy headers 與 `client_max_body_size 20M`，僅將 read timeout 設為 200 秒，使 BFF 180 秒先逾時；保留 BFF 權限與 method 管理，其他路徑 timeout 不變。驗證 nginx 設定及延遲超過 60 秒的受控 upstream 不產生 504。
 
 主機 bridge 安裝器在 plist 變更或 job 不存在時 bootstrap，`RunAtLoad=true` 已啟動程序，不對剛 bootstrap 的 job 再執行 `kickstart -k`，避免立即觸發 ThrottleInterval；如果原 plist 一致且已載入，明確 install 仍執行 kickstart 更新同路徑程式。bootstrap／kickstart 成功後均查 launchctl job；任何 launchctl 失敗回傳穩定錯誤碼並安全附上固定 operation 與非零整數 exitCode，絕不輸出 subprocess stdout/stderr、registry 或憑證。這不證明既往失敗原因，仍須在實際部署驗證 PID、認證與新用途。模擬測試涵蓋 job 新建、plist 變更、已載入同路徑、job 缺失與各步驟失敗，驗證程序順序、舊狀態保留、stderr 不外洩。
+
+### Task 664 美股完成日與現金配息
+
+沿用 external-materials 美股收盤及補缺入口，分檔進行 Nasdaq、FinMind 完成日收盤比對及 Yahoo 未含息日線、調整收盤比率、拆股與正典股利驗證。兩個只追加的稽核表依原文及證據 SHA-256 定址，按代號、交易日和截止時刻選取。business 經唯讀 port 及不可變快照共用既有現金配息調整因子。指定範圍、資料欄位、精度、錯誤與驗收見 spec/tasks/t664_us_price_basis.md。公開 API 形狀及正常交易條件不變。

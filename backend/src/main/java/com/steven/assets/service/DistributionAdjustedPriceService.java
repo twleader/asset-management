@@ -141,10 +141,24 @@ public class DistributionAdjustedPriceService {
         List<StockPriceHistory> rowsAsc = evidence.rawRowsAsc();
         List<FactorEvent> events = new ArrayList<>(evidence.cashEvents().size());
         for (var event : evidence.cashEvents()) {
-            BigDecimal cash = event.cash().divide(closeOn(rowsAsc, event.date()), SCALE, RoundingMode.HALF_UP);
-            events.add(new FactorEvent(event.date(), BigDecimal.ONE.add(cash), BigDecimal.ONE, false));
+            events.add(verifiedCashFactor(rowsAsc, event.date(), event.cash()));
         }
         return applyFactors(rowsAsc.reversed(), rowsAsc, events);
+    }
+
+    /** The snapshot already excludes splits. Only price changes, never the volume. */
+    public Adjustment adjustVerifiedUs(UsCompletedPriceBasis.Snapshot snapshot) {
+        List<StockPriceHistory> rowsAsc = snapshot.rawRowsAsc();
+        List<FactorEvent> events = new ArrayList<>(snapshot.cashEvents().size());
+        for (var event : snapshot.cashEvents()) {
+            events.add(verifiedCashFactor(rowsAsc, event.date(), event.cash()));
+        }
+        return applyFactors(rowsAsc.reversed(), rowsAsc, events);
+    }
+
+    private FactorEvent verifiedCashFactor(List<StockPriceHistory> rowsAsc, LocalDate date, BigDecimal cash) {
+        BigDecimal growth = cash.divide(closeOn(rowsAsc, date), SCALE, RoundingMode.HALF_UP);
+        return new FactorEvent(date, BigDecimal.ONE.add(growth), BigDecimal.ONE, false);
     }
 
     private Adjustment applyFactors(List<StockPriceHistory> rowsDesc, List<StockPriceHistory> rowsAsc,

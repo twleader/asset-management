@@ -556,6 +556,29 @@ public class RadarInputAssembler {
                 liveAdded, completedRowCount, dailyContractRows, price, droppedDailyDates, droppedUndatedDailyRow);
     }
 
+    /** Append a live bar only after verification that no cash event intervened since D. */
+    Prepared prepareVerifiedUs(UsCompletedPriceBasis.Snapshot snapshot, StockPriceHistory live,
+                               int completedRows, BigDecimal price) {
+        var adjusted = adjustedPriceService.adjustVerifiedUs(snapshot);
+        var rows = new ArrayList<>(adjusted.rowsDesc());
+        var raw = new ArrayList<>(snapshot.rawRowsAsc().reversed());
+        if (live != null) {
+            rows.addFirst(live);
+            raw.addFirst(live);
+        }
+        var basis = new DistributionAdjustedPriceService.Adjustment(
+                rows, adjusted.adjusted(), adjusted.appliedEventDates());
+        var prepared = prepareFrom(basis, live != null, completedRows,
+                RadarObservationResolver.INDICATOR_SERIES_MAX_ROWS, price, Set.of(), false);
+        // D-215 is a price return. Retain the raw highs and the existing ex-dividend cooldown.
+        var cashRows = snapshot.cashEvents().stream().map(event -> StockDividendHistory.builder()
+                .stockCode(snapshot.symbol()).market(UsCompletedPriceBasis.MARKET)
+                .exDividendDate(event.date()).canonicalDate(event.date()).cashDividend(event.cash())
+                .stockDividend(BigDecimal.ZERO).build()).toList();
+        return withAccumulation(prepared, raw, cashRows, live != null, price, Set.of(), false,
+                snapshot.symbol(), UsCompletedPriceBasis.MARKET);
+    }
+
     Prepared prepareVerifiedVoo(VooCompletedEvidence evidence, BigDecimal price) {
         int dailyRows = RadarObservationResolver.INDICATOR_SERIES_MAX_ROWS;
         return prepareFrom(adjustedPriceService.adjustVerifiedVoo(evidence), false,

@@ -681,3 +681,5 @@ Task 626（order-plan v2）例外：僅在 query 明帶 `projectionVersion=SRPP_
 ### Requirement 197／Task 526 最新成交展示例外
 
 使用者明確要求共用分析視窗的成交價直接沿富邦→Redis→全站共用 SSE 更新。僅限 StockAnalysisDialog 的獨立「最新成交」展示 state 可讀既有 livePriceStream 的 validated tuple 與同一 stream cache，直接顯示 provider 的價格／漲跌／漲跌幅／來源／時間；不新增 SSE、API、vendor I/O 或計算。此 state 與 quoteDetail 完全分開、各標來源時間，原 summary 的成交明示「快照成交」。前述完整單一來源 canonical snapshot 規定繼續約束 quoteDetail／levels／內外盤，不得逐欄混接 SSE，不改公開回應、估值、策略、警示或交易。無當日合法即時資料時明示等待／真 close 狀態，不以五檔快照補裝即時。
+
+Task 664 的具名收盤來源例外限美股完成日摘要／逐日序列、US capture 及其指定雷達。僅 external-materials 背景流程可讀取外部來源，business 經唯讀 port 讀取已存的 srpp_us_price_basis_evidence 及收據，由 service 驗證並套用現有還原因子。其他消費者及台股 D-222 的 VOO 專用路徑保持原本來源。
