@@ -45,7 +45,7 @@
 --   asset-postgres 是多個 worktree 共用的可變狀態，本檔因此可能短暫含尚未 merge 的表；
 --   那不影響它的標準地位——那些 changeset 其後都會 land，本檔的下一次重產也會自動收斂。
 --
--- 產生當下表數：133 張（對照：SELECT count(*) FROM pg_tables WHERE schemaname='public';）
+-- 產生當下表數：135 張（對照：SELECT count(*) FROM pg_tables WHERE schemaname='public';）
 --
 --
 --
@@ -394,6 +394,19 @@ CREATE FUNCTION public.reject_srpp_immutable_update() RETURNS trigger
     AS $$
 BEGIN
     RAISE EXCEPTION '% is immutable; UPDATE is not allowed', TG_TABLE_NAME;
+END;
+$$;
+
+
+--
+-- Name: reject_srpp_us_price_basis_mutation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.reject_srpp_us_price_basis_mutation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
 END;
 $$;
 
@@ -3014,6 +3027,60 @@ CREATE TABLE public.srpp_settings_run (
 
 
 --
+-- Name: srpp_us_price_basis_evidence; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.srpp_us_price_basis_evidence (
+    sequence_id bigint NOT NULL,
+    evidence_sha256 character(64) NOT NULL,
+    attempt_id uuid NOT NULL,
+    status text NOT NULL,
+    symbol text NOT NULL,
+    completed_date date NOT NULL,
+    captured_at timestamp with time zone NOT NULL,
+    evidence_json text NOT NULL,
+    CONSTRAINT srpp_us_price_basis_evidence_check CHECK (((evidence_sha256)::text = encode(sha256(convert_to(evidence_json, 'UTF8'::name)), 'hex'::text))),
+    CONSTRAINT srpp_us_price_basis_evidence_evidence_json_check CHECK ((octet_length(evidence_json) <= 262144)),
+    CONSTRAINT srpp_us_price_basis_evidence_status_check CHECK ((status = ANY (ARRAY['VERIFIED'::text, 'UNAVAILABLE'::text])))
+);
+
+
+--
+-- Name: srpp_us_price_basis_evidence_sequence_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.srpp_us_price_basis_evidence ALTER COLUMN sequence_id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.srpp_us_price_basis_evidence_sequence_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: srpp_us_price_basis_receipt; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.srpp_us_price_basis_receipt (
+    receipt_sha256 character(64) NOT NULL,
+    attempt_id uuid NOT NULL,
+    symbol text NOT NULL,
+    completed_date date NOT NULL,
+    captured_at timestamp with time zone NOT NULL,
+    provider text NOT NULL,
+    receipt_json text NOT NULL,
+    response_body bytea,
+    CONSTRAINT srpp_us_price_basis_receipt_check CHECK (((receipt_sha256)::text = encode(sha256(convert_to(receipt_json, 'UTF8'::name)), 'hex'::text))),
+    CONSTRAINT srpp_us_price_basis_receipt_check1 CHECK (((response_body IS NULL) OR (NOT (((receipt_json)::jsonb ->> 'responseSha256'::text) IS DISTINCT FROM encode(sha256(response_body), 'hex'::text))))),
+    CONSTRAINT srpp_us_price_basis_receipt_provider_check CHECK ((provider = ANY (ARRAY['FINMIND'::text, 'NASDAQ'::text, 'YAHOO'::text]))),
+    CONSTRAINT srpp_us_price_basis_receipt_receipt_json_check CHECK ((octet_length(receipt_json) <= 16384)),
+    CONSTRAINT srpp_us_price_basis_receipt_response_body_check CHECK ((octet_length(response_body) <= 2097152))
+);
+
+
+--
 -- Name: srpp_us_report_package; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5524,6 +5591,38 @@ ALTER TABLE ONLY public.srpp_settings_run
 
 
 --
+-- Name: srpp_us_price_basis_evidence srpp_us_price_basis_evidence_attempt_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.srpp_us_price_basis_evidence
+    ADD CONSTRAINT srpp_us_price_basis_evidence_attempt_id_key UNIQUE (attempt_id);
+
+
+--
+-- Name: srpp_us_price_basis_evidence srpp_us_price_basis_evidence_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.srpp_us_price_basis_evidence
+    ADD CONSTRAINT srpp_us_price_basis_evidence_pkey PRIMARY KEY (evidence_sha256);
+
+
+--
+-- Name: srpp_us_price_basis_evidence srpp_us_price_basis_evidence_sequence_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.srpp_us_price_basis_evidence
+    ADD CONSTRAINT srpp_us_price_basis_evidence_sequence_id_key UNIQUE (sequence_id);
+
+
+--
+-- Name: srpp_us_price_basis_receipt srpp_us_price_basis_receipt_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.srpp_us_price_basis_receipt
+    ADD CONSTRAINT srpp_us_price_basis_receipt_pkey PRIMARY KEY (receipt_sha256);
+
+
+--
 -- Name: srpp_us_report_package srpp_us_report_package_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6586,6 +6685,20 @@ CREATE INDEX idx_srpp_report_package_latest ON public.srpp_report_calculation_pa
 
 
 --
+-- Name: idx_srpp_us_price_basis_evidence_lookup; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_srpp_us_price_basis_evidence_lookup ON public.srpp_us_price_basis_evidence USING btree (symbol, completed_date, captured_at DESC, sequence_id DESC);
+
+
+--
+-- Name: idx_srpp_us_price_basis_receipt_attempt; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_srpp_us_price_basis_receipt_attempt ON public.srpp_us_price_basis_receipt USING btree (attempt_id, provider);
+
+
+--
 -- Name: idx_srpp_us_report_latest; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6961,6 +7074,20 @@ CREATE TRIGGER srpp_settings_release_immutable BEFORE DELETE OR UPDATE ON public
 --
 
 CREATE TRIGGER srpp_settings_run_guard BEFORE UPDATE ON public.srpp_settings_run FOR EACH ROW EXECUTE FUNCTION public.guard_srpp_settings_run_update();
+
+
+--
+-- Name: srpp_us_price_basis_evidence srpp_us_price_basis_evidence_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER srpp_us_price_basis_evidence_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON public.srpp_us_price_basis_evidence FOR EACH STATEMENT EXECUTE FUNCTION public.reject_srpp_us_price_basis_mutation();
+
+
+--
+-- Name: srpp_us_price_basis_receipt srpp_us_price_basis_receipt_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER srpp_us_price_basis_receipt_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON public.srpp_us_price_basis_receipt FOR EACH STATEMENT EXECUTE FUNCTION public.reject_srpp_us_price_basis_mutation();
 
 
 --

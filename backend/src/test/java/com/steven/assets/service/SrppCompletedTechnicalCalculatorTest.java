@@ -85,7 +85,7 @@ class SrppCompletedTechnicalCalculatorTest {
         LocalDate asOf = START.plusDays(50);
         when(prices.findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc(
                 any(), any(), any(), any())).thenReturn(rows(50, false));
-        var response = new SrppCompletedTechnicalService(prices, dividends, adjustments)
+        var response = new SrppCompletedTechnicalService(prices, dividends, adjustments, mock(UsCompletedPriceBasis.class))
                 .read("台股", asOf, List.of("0050"));
         assertThat(response.symbols().get(0).status()).isEqualTo("UNAVAILABLE");
         assertThat(response.symbols().get(0).missing()).containsExactly("AS_OF_BAR_MISSING");

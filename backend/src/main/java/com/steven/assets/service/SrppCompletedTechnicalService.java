@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -24,6 +25,7 @@ public class SrppCompletedTechnicalService {
     private final StockPriceHistoryRepository prices;
     private final StockDividendHistoryRepository dividends;
     private final DistributionAdjustedPriceService adjustments;
+    private final UsCompletedPriceBasis usBasis;
 
     public record SymbolFacts(
             String stockCode, String market, String status, LocalDate asOf,
@@ -42,7 +44,8 @@ public class SrppCompletedTechnicalService {
     @Transactional(readOnly = true)
     public Response read(String market, LocalDate asOf, List<String> codes) {
         List<SymbolFacts> symbols = new ArrayList<>();
-        for (String code : codes) symbols.add(loadOne(code, market, asOf).facts());
+        Instant cutoff = Instant.now();
+        for (String code : codes) symbols.add(loadOne(code, market, asOf, cutoff).facts());
         int complete = (int) symbols.stream().filter(s -> s.status().equals("COMPLETE")).count();
         int partial = (int) symbols.stream().filter(s -> s.status().equals("PARTIAL")).count();
         return new Response(SrppCompletedTechnicalCalculator.FORMULA_VERSION, market, asOf,
@@ -51,6 +54,22 @@ public class SrppCompletedTechnicalService {
     }
 
     LoadedSymbol loadOne(String code, String market, LocalDate asOf) {
+        return loadOne(code, market, asOf, Instant.now());
+    }
+
+    private LoadedSymbol loadOne(String code, String market, LocalDate asOf, Instant cutoff) {
+        boolean blockedBasis = false;
+        if (UsCompletedPriceBasis.MARKET.equals(market)) {
+            var evidence = usBasis.find(code, asOf, cutoff);
+            if (evidence.available()) {
+                var snapshot = evidence.snapshot();
+                return calculate(code, market, asOf, snapshot.rawRowsAsc(),
+                        adjustments.adjustVerifiedUs(snapshot), snapshot.hash());
+            }
+            // A conflicting or damaged proof must not be reclassified as a non-distributing history.
+            blockedBasis = !evidence.canUseLegacyWithoutEvents();
+        }
+        // Keep the original missing/short paths and the general positive-cash/stock guard intact.
         List<StockPriceHistory> rows = prices.findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc(
                 code, market, asOf.minusYears(2), asOf);
         if (rows.isEmpty() || !asOf.equals(rows.get(rows.size() - 1).getTradingDate())) {
@@ -62,6 +81,12 @@ public class SrppCompletedTechnicalService {
                     List.copyOf(rows), List.of());
         }
         LocalDate historyStart = rows.get(0).getTradingDate();
+        if (blockedBasis) {
+            return new LoadedSymbol(new SymbolFacts(code, market, "UNAVAILABLE", asOf, historyStart,
+                    rows.size(), "UNAVAILABLE", List.of(), null, null,
+                    List.of("DIVIDEND_HISTORY_UNVERIFIED", "US_DIVIDEND_PRICE_BASIS_UNVERIFIED")),
+                    List.copyOf(rows), List.of());
+        }
         var events = dividends.findAdjustmentEvents(code, market, historyStart, asOf);
         var desc = new ArrayList<>(rows);
         Collections.reverse(desc);
@@ -72,6 +97,12 @@ public class SrppCompletedTechnicalService {
                     rows.size(), "UNAVAILABLE", List.of(), null, null,
                     List.of("DIVIDEND_HISTORY_UNVERIFIED", unavailable.getMessage())), List.copyOf(rows), List.of());
         }
+        return calculate(code, market, asOf, rows, adjusted, null);
+    }
+
+    private static LoadedSymbol calculate(String code, String market, LocalDate asOf, List<StockPriceHistory> rows,
+                                          DistributionAdjustedPriceService.Adjustment adjusted, String basisHash) {
+        LocalDate historyStart = rows.getFirst().getTradingDate();
         List<StockPriceHistory> adjustedAsc = new ArrayList<>(adjusted.rowsDesc());
         Collections.reverse(adjustedAsc);
         var result = SrppCompletedTechnicalCalculator.calculate(adjustedAsc, asOf);
@@ -85,13 +116,13 @@ public class SrppCompletedTechnicalService {
                 new SymbolFacts(code, market, status, asOf, historyStart, adjustedAsc.size(),
                         adjusted.adjusted() ? "ADJUSTED_RECORDED_EVENTS" : "RAW_NO_APPLIED_EVENT",
                         List.copyOf(adjusted.appliedEventDates()),
-                        sha256(code, market, asOf, adjustedAsc, adjusted.appliedEventDates()),
+                        sha256(code, market, asOf, adjustedAsc, adjusted.appliedEventDates(), basisHash),
                         values, result.missing()),
                 List.copyOf(rows), List.copyOf(adjustedAsc));
     }
 
     private static String sha256(String code, String market, LocalDate asOf,
-                                 List<StockPriceHistory> rows, List<LocalDate> events) {
+                                 List<StockPriceHistory> rows, List<LocalDate> events, String basisHash) {
         StringBuilder evidence = new StringBuilder(SrppCompletedTechnicalCalculator.FORMULA_VERSION)
                 .append('|').append(code).append('|').append(market).append('|').append(asOf);
         for (StockPriceHistory row : rows) {
@@ -101,6 +132,7 @@ public class SrppCompletedTechnicalService {
                     .append(row.getVolume()).append('|').append(row.getCloseSource());
         }
         evidence.append("\nevents=").append(events);
+        if (basisHash != null) evidence.append("\nusPriceBasis=").append(basisHash);
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(evidence.toString().getBytes(StandardCharsets.UTF_8)));

@@ -6,6 +6,7 @@ import com.steven.assets.externalmaterials.client.PriceFetchClient;
 import com.steven.assets.externalmaterials.client.PriceFetchClient.HistoricalBar;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -43,6 +44,12 @@ public class HistoricalBackfillService {
     private final CommodityFetchClient commodityFetch;
     private final StockSourceQuery store;
     private final MarketDataFetchService etfFetch;
+    private UsPriceBasisProducer usPriceBasis;
+
+    @Autowired
+    void setUsPriceBasis(UsPriceBasisProducer producer) {
+        this.usPriceBasis = producer;
+    }
 
     /** 資產配置圓餅圖「台股個股 / 美股個股」顯示的個股數（與 BFF top10 對齊）。 */
     private static final int LOOKTHROUGH_TOP_N = 10;
@@ -432,6 +439,7 @@ public class HistoricalBackfillService {
      */
     @Scheduled(cron = "0 30 18 * * *", zone = "Asia/Taipei")
     public void dailyLookthroughBackfill() {
+        if (usPriceBasis != null) usPriceBasis.requestCapture();
         Thread.ofVirtual().name("lookthrough-backfill").start(this::runDailyLookthroughBackfill);
     }
 

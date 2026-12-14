@@ -53,6 +53,12 @@ public class ClosePersister {
     private final MarketCalendar calendar;
     private final TwOfficialCloseClient twOfficialCloseClient;
     private VooCompletedEvidenceProducer vooCompletedEvidenceProducer;
+    private UsPriceBasisProducer usPriceBasis;
+
+    @Autowired
+    void setUsPriceBasis(UsPriceBasisProducer producer) {
+        this.usPriceBasis = producer;
+    }
 
     @Autowired
     void setVooCompletedEvidenceProducer(VooCompletedEvidenceProducer producer) {
@@ -167,6 +173,7 @@ public class ClosePersister {
     @EventListener(ApplicationReadyEvent.class)
     public void selfHealMissedClose() {
         requestVooCompletedEvidence();
+        if (usPriceBasis != null) usPriceBasis.requestCapture();
         new Thread(() -> {
             try {
                 ZonedDateTime nowTw = ZonedDateTime.now(MarketClock.TW_ZONE);
@@ -418,6 +425,7 @@ public class ClosePersister {
     @Scheduled(cron = "0 0 18 * * MON-FRI", zone = "America/New_York")
     void captureAndVerifyUsClose() {
         requestVooCompletedEvidence();
+        if (usPriceBasis != null) usPriceBasis.requestCapture();
         verifyUsCloseWithFinMind();
     }
 

@@ -41,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -126,6 +127,73 @@ class TradingRadarUsStockEngineTest {
                 treasuryYieldService,
                 null,
                 bondYieldBetaEvidencePort);
+    }
+
+    @Test
+    void pinnedReportRadarUsesOneReceiptAndTheBatchQuoteWithoutReadingLegacyHistory() {
+        stubBaseline();
+        var service = newService();
+        var date = LocalDate.parse("2026-12-03");
+        var at = Instant.parse("2026-12-03T14:45:00Z");
+        when(alertRepo.findDistinctStockCodeMarketByOwnerUserId(7L))
+                .thenReturn(List.<Object[]>of(new Object[]{"AVGO", "美股"}));
+        when(marketContextService.resolveDecisionSessionsCachedOnly("美股", at)).thenReturn(Optional.of(
+                new RadarObservationResolver.DecisionSessions(date, date.minusDays(1), true)));
+        when(indicatorService.computeFromSeries(anyList())).thenCallRealMethod();
+        when(usIndexDailyHistoryRepo.findTopNByIndexCodeOrderByTradingDateDesc("IXIC", 500))
+                .thenReturn(usUpRowsAt(date.minusDays(1)));
+        when(indicatorService.computeAllForNasdaqFromRows(anyList())).thenCallRealMethod();
+        var quote = new PriceQueryService.LivePrice("AVGO", "Broadcom", "美股", new BigDecimal("106.20"),
+                null, null, null, null, null, null, null, null, 1500L, date.toString(), at.toString(),
+                false, "NASDAQ", "LIVE");
+        for (boolean hasCash : List.of(true, false)) {
+            var body = UsPriceBasisTestFixtures.body("AVGO", date.minusDays(1));
+            if (!hasCash) body.putArray("appliedCashEvents");
+            var snapshot = UsPriceBasisTestFixtures.snapshot(body);
+            var session = mockSession(snapshot, date, at);
+            when(adjustedPriceService.adjustVerifiedUs(snapshot)).thenCallRealMethod();
+            var detail = service.getUsReportDetailForOwner(7L, session, quote);
+            assertEquals(at, java.time.OffsetDateTime.parse(detail.generatedAt()).toInstant());
+            assertEquals(0, quote.price().compareTo(detail.stock().price()));
+            assertEquals("LIVE", detail.stock().quoteStatus());
+            assertEquals(hasCash, detail.stock().distributionAdjusted());
+            assertEquals(snapshot.completedDate().toString(), detail.stock().dailyCandle().asOfDate());
+            assertNotNull(detail.stock().week52Position());
+            assertNotNull(detail.stock().annualMa());
+            assertFalse(Set.of("BUY_CANDIDATE", "ADD_CANDIDATE").contains(detail.stock().action()));
+            verify(adjustedPriceService).adjustVerifiedUs(snapshot);
+        }
+        Mockito.verifyNoInteractions(priceHistoryRepo, dividendHistoryRepo, currentUserContext);
+        verify(priceQueryService, times(2)).getEtfNav("AVGO", "美股");
+        Mockito.verifyNoMoreInteractions(priceQueryService);
+        verify(marketContextService, never()).resolveDecisionSessions(anyString(), any());
+    }
+
+    @Test
+    void pinnedReportRadarRequiresSessionProofAndTheSamePriorTradingDay() {
+        var service = newService();
+        var date = LocalDate.parse("2026-12-03");
+        var at = Instant.parse("2026-12-03T14:45:00Z");
+        var basis = UsPriceBasisTestFixtures.snapshot("AVGO", date.minusDays(1));
+        var session = mockSession(basis, date, at);
+        assertThrows(IllegalArgumentException.class, () -> service.getUsReportDetailForOwner(7L, null, null));
+        when(session.cash()).thenReturn(List.of(new UsCompletedPriceBasis.CashEvent(date, BigDecimal.ONE, "NASDAQ.stocks")));
+        assertThrows(IllegalArgumentException.class, () -> service.getUsReportDetailForOwner(7L, session, null));
+        when(session.cash()).thenReturn(List.of());
+        when(marketContextService.resolveDecisionSessionsCachedOnly("美股", at)).thenReturn(Optional.of(
+                new RadarObservationResolver.DecisionSessions(date, date.minusDays(2), true)));
+        assertThrows(IllegalArgumentException.class, () -> service.getUsReportDetailForOwner(7L, session, null));
+        Mockito.verifyNoInteractions(priceHistoryRepo, dividendHistoryRepo, priceQueryService, adjustedPriceService,
+                snapshotRepo, alertRepo);
+    }
+
+    private static UsCurrentSessionDividendEvidence.Session mockSession(
+            UsCompletedPriceBasis.Snapshot basis, LocalDate date, Instant at) {
+        var session = Mockito.mock(UsCurrentSessionDividendEvidence.Session.class);
+        when(session.snapshot()).thenReturn(basis);
+        when(session.date()).thenReturn(date);
+        when(session.cutoff()).thenReturn(at);
+        return session;
     }
 
     @Test

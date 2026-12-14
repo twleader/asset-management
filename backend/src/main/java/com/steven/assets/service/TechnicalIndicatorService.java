@@ -272,43 +272,48 @@ public class TechnicalIndicatorService {
             List<StockPriceHistory> asc = isTaiex(stockCode, market)
                     ? taiexSeriesAsc(stockCode, market, end)
                     : stockSeriesAsc(stockCode, market, end);
-            if (asc.isEmpty()) return List.of();
-
-            List<KdPoint> kd = kdSeriesAsc(asc);
-            List<MacdPoint> macd = macdSeriesAsc(asc);
-            Double[] rsi5 = rsiSeriesAsc(asc, 5);
-            Double[] rsi10 = rsiSeriesAsc(asc, 10);
-
-            List<IndicatorPoint> out = new ArrayList<>();
-            for (int i = 0; i < asc.size(); i++) {
-                LocalDate date = asc.get(i).getTradingDate();
-                if (date.isBefore(start)) continue;   // 暖機段只參與計算、不回傳
-                KdPoint p = kd.get(i);
-                MacdPoint m = macd.get(i);
-                Double b10 = biasRaw(asc, i, 10);
-                Double b20 = biasRaw(asc, i, 20);
-                // 威廉指標由 RSV 直接導出：W%R9 = 100 − RSV9 為代數恆等式
-                // （(HH−C)/(HH−LL) = 1 − RSV/100），同視窗、同 fallback、HH==LL 同取 50
-                BigDecimal wr9 = p.rsv() == null
-                        ? null
-                        : BigDecimal.valueOf(100).subtract(p.rsv()).setScale(2, RoundingMode.HALF_UP);
-                out.add(new IndicatorPoint(date,
-                        maAt(asc, i, 5),
-                        maAt(asc, i, 20), maAt(asc, i, 60), maAt(asc, i, 240),
-                        p.k(), p.d(), p.j9(), p.k3d2(), p.rsv(),
-                        m.ema12(), m.ema26(), m.dif(), m.macd(), m.osc(),
-                        rsi5[i] == null ? null : scale2(rsi5[i]),
-                        rsi10[i] == null ? null : scale2(rsi10[i]),
-                        b10 == null ? null : scale2(b10),
-                        b20 == null ? null : scale2(b20),
-                        (b10 == null || b20 == null) ? null : scale2(b10 - b20),
-                        wr9));
-            }
-            return out;
+            return indicatorSeriesFromOrderedRows(asc, start);
         } catch (Exception e) {
             log.warn("compute indicator series failed for {} {}", stockCode, market, e);
             return List.of();
         }
+    }
+
+    /** Run the same chart formulas on a pinned series without opening another price source. */
+    public List<IndicatorPoint> indicatorSeriesFromOrderedRows(List<StockPriceHistory> asc, LocalDate start) {
+        if (asc.isEmpty()) return List.of();
+
+        List<KdPoint> kd = kdSeriesAsc(asc);
+        List<MacdPoint> macd = macdSeriesAsc(asc);
+        Double[] rsi5 = rsiSeriesAsc(asc, 5);
+        Double[] rsi10 = rsiSeriesAsc(asc, 10);
+
+        List<IndicatorPoint> out = new ArrayList<>();
+        for (int i = 0; i < asc.size(); i++) {
+            LocalDate date = asc.get(i).getTradingDate();
+            if (date.isBefore(start)) continue;   // 暖機段只參與計算、不回傳
+            KdPoint p = kd.get(i);
+            MacdPoint m = macd.get(i);
+            Double b10 = biasRaw(asc, i, 10);
+            Double b20 = biasRaw(asc, i, 20);
+            // 威廉指標由 RSV 直接導出：W%R9 = 100 − RSV9 為代數恆等式
+            // （(HH−C)/(HH−LL) = 1 − RSV/100），同視窗、同 fallback、HH==LL 同取 50
+            BigDecimal wr9 = p.rsv() == null
+                    ? null
+                    : BigDecimal.valueOf(100).subtract(p.rsv()).setScale(2, RoundingMode.HALF_UP);
+            out.add(new IndicatorPoint(date,
+                    maAt(asc, i, 5),
+                    maAt(asc, i, 20), maAt(asc, i, 60), maAt(asc, i, 240),
+                    p.k(), p.d(), p.j9(), p.k3d2(), p.rsv(),
+                    m.ema12(), m.ema26(), m.dif(), m.macd(), m.osc(),
+                    rsi5[i] == null ? null : scale2(rsi5[i]),
+                    rsi10[i] == null ? null : scale2(rsi10[i]),
+                    b10 == null ? null : scale2(b10),
+                    b20 == null ? null : scale2(b20),
+                    (b10 == null || b20 == null) ? null : scale2(b10 - b20),
+                    wr9));
+        }
+        return out;
     }
 
     /** 一般個股：全史 asc ＋（end 已到今日時）比照 computeAll() 併入今日 live。 */

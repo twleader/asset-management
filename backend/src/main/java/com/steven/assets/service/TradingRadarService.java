@@ -829,6 +829,36 @@ public class TradingRadarService {
         return getStockDetail(rawStockCode, rawMarket, ownerId);
     }
 
+    private record PinnedUsRadar(UsCompletedPriceBasis.Snapshot snapshot, PriceQueryService.LivePrice live) {}
+
+    /** A US capture owns both the receipt and the batch quote. A cash event today breaks their common basis. */
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
+    public TradingRadarDto.StockDetailResponse getUsReportDetailForOwner(
+            long ownerId, UsCurrentSessionDividendEvidence.Session session, PriceQueryService.LivePrice live) {
+        if (ownerId <= 0) throw new IllegalArgumentException("ownerId");
+        if (session == null || !session.cash().isEmpty()) throw new IllegalArgumentException("US_SESSION_BASIS_UNVERIFIED");
+        var snapshot = session.snapshot();
+        Instant cutoff = session.cutoff();
+        var sessions = marketContextService.resolveDecisionSessionsCachedOnly(US_MARKET, cutoff)
+                .orElseThrow(() -> new IllegalArgumentException("US_COMPLETED_CALENDAR_SOURCE_UNAVAILABLE"));
+        if (!sessions.currentSessionTrading() || !session.date().equals(sessions.currentLiveDate())
+                || !snapshot.completedDate().equals(sessions.targetCompletedSession())
+                || live != null && (!snapshot.symbol().equals(live.stockCode()) || !US_MARKET.equals(live.market()))) {
+            throw new IllegalArgumentException("US_EXACT_RADAR_SOURCE_UNAVAILABLE");
+        }
+        Target target = requireStockTarget(snapshot.symbol(), US_MARKET, ownerId);
+        var clock = new DecisionClock(sessions, true);
+        var market = buildUsMarket(cutoff, true, snapshot.completedDate());
+        var fx = new java.util.HashMap<>(marketContextService.resolveFxBatchCachedOnly(Set.of("USD"), cutoff));
+        fx.putIfAbsent("USD", TradingRadarMarketContextService.FxContext.EMPTY);
+        DecisionCore core = buildDecisionCore(target, market.regime(), market.stale(), market.summary(),
+                cutoff, fx, clock, clock, null, true, null, null, null, new PinnedUsRadar(snapshot, live));
+        if (core.technical() == null || core.technical().dailyCandle() == null) {
+            throw new IllegalArgumentException("US_EXACT_RADAR_SOURCE_UNAVAILABLE");
+        }
+        return stockDetail(cutoff, core);
+    }
+
     /** Owner-scoped, completed-only report decision using precisely the VOO receipt's cutoff and bars. */
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
     public TradingRadarDto.StockDetailResponse getCompletedVooDetailForOwner(long ownerId, VooCompletedEvidence evidence) {
@@ -841,7 +871,7 @@ public class TradingRadarService {
         var fx = new java.util.HashMap<>(marketContextService.resolveFxBatchCachedOnly(Set.of("USD"), cutoff));
         fx.putIfAbsent("USD", TradingRadarMarketContextService.FxContext.EMPTY);
         DecisionCore core = buildDecisionCore(target, usMarket.regime(), usMarket.stale(), usMarket.summary(),
-                cutoff, fx, clock, clock, null, true, null, null, evidence);
+                cutoff, fx, clock, clock, null, true, null, null, evidence, null);
         return stockDetail(cutoff, core);
     }
 
@@ -1574,7 +1604,7 @@ public class TradingRadarService {
             DecisionClock usDecisionClock, RadarTechnicalResolver.Batch technicalBatch, boolean includeFullDetail,
             TradingRadarListBatchPreloader.Entry listEntry, RadarIntradayCandlePort.Capture intradayCapture) {
         return buildDecisionCore(target, marketRegime, marketStale, marketSummary, decisionInstant, fxCache, decisionClock,
-                usDecisionClock, technicalBatch, includeFullDetail, listEntry, intradayCapture, null);
+                usDecisionClock, technicalBatch, includeFullDetail, listEntry, intradayCapture, null, null);
     }
 
     private DecisionCore buildDecisionCore(Target target, TradingRadarRuleEngine.MarketRegime marketRegime,
@@ -1582,7 +1612,8 @@ public class TradingRadarService {
             Map<String, TradingRadarMarketContextService.FxContext> fxCache, DecisionClock decisionClock,
             DecisionClock usDecisionClock, RadarTechnicalResolver.Batch technicalBatch, boolean includeFullDetail,
             TradingRadarListBatchPreloader.Entry listEntry, RadarIntradayCandlePort.Capture intradayCapture,
-            VooCompletedEvidence voo) {
+            VooCompletedEvidence voo, PinnedUsRadar pinned) {
+        boolean receiptBound = voo != null || pinned != null;
         // The compact route has no legal single-target fallback.  A failed or
         // incomplete batch context is represented as one fail-soft row rather
         // than reopening repositories/Redis while evaluating this target.
@@ -1610,7 +1641,7 @@ public class TradingRadarService {
             // ACTIVE／CANCELLED 會晚一輪才反映在還原權息序列。pipeline 對缺完整證據為 no-op。
             DividendEventEvidenceResolver.Resolution distribution = listEntry == null
                     ? dividendEventEvidenceRepository.resolve(target.code(), target.market(), decisionInstant,
-                    voo == null ? futureSessions(target.market(), decisionInstant)
+                    !receiptBound ? futureSessions(target.market(), decisionInstant)
                             : futureSessionsCachedOnly(target.market(), decisionInstant)) : listEntry.dividendEvidence();
             // Task 356.4a 起改抓 500（≈100 個 ISO 週）供週K 聚合；緩衝的理由不變（Task 319.4）：
             // 日 K 序列的契約上限仍固定為 241
@@ -1619,9 +1650,11 @@ public class TradingRadarService {
             // completedSession 為前一交易日時 DB 的當日列會先佔掉一個名額再被剔除；
             // (2) completedSession 當日列存在但 close_source 未命中白名單。任一發生就只剩 240 根，
             // ma240Confirmation 回 UNAVAILABLE 而仍輸出 NO_TRADE，且五個指標欄位全非 null、偽裝成修好。
-            RadarObservationResolver.AcceptedPrice acceptedPrice = voo == null
-                    ? resolveTargetPrice(target, decisionInstant, decisionClock, listEntry)
-                    : verifiedVooPrice(voo);
+            RadarObservationResolver.AcceptedPrice acceptedPrice = voo != null ? verifiedVooPrice(voo)
+                    : pinned != null ? RadarObservationResolver.resolveAcceptedPrice(
+                            pinned.snapshot().rawRowsAsc().reversed(), pinned.live(), US_MARKET,
+                            decisionInstant, decisionClock.sessions())
+                    : resolveTargetPrice(target, decisionInstant, decisionClock, listEntry);
             // accepted price 與技術序列出自同一份 AcceptedPrice 快照，但判準各自明確（Task 319）：
             // 兩者都拒絕 future 列與 completedSession 當日的不可信 closeSource 列（避免把盤中誤寫值
             // 當成完成收盤 K 餵進 MA／BIAS）；更早的歷史列則<b>不看 closeSource</b>，
@@ -1639,19 +1672,26 @@ public class TradingRadarService {
             // 還原的完成收盤列算技術指標）；價基斷層、除息後 15 根退避、日期無法證明、債券則仍退回
             // Prepared.EMPTY。兩次嘗試共用 prepareTechnicalBasis 內同一份 combined 與同一份事件清單
             // （事件只讀一次），結果以 TechnicalBasis 互斥表示「price-only」與「退回不可用」，不得改用任何其他價基補算指標。
-            TechnicalBasis technicalPlan = voo == null
-                    ? prepareTechnicalBasis(target, acceptedPrice,
-                            listEntry == null ? null : listEntry.adjustmentEvents(), profile.bond())
-                    : TechnicalBasis.adjusted(assembler.prepareVerifiedVoo(voo, price));
+            TechnicalBasis technicalPlan;
+            if (voo != null) {
+                technicalPlan = TechnicalBasis.adjusted(assembler.prepareVerifiedVoo(voo, price));
+            } else if (pinned != null) {
+                var current = acceptedPrice.liveAccepted() ? liveRow(target, acceptedPrice.live()) : null;
+                technicalPlan = TechnicalBasis.adjusted(assembler.prepareVerifiedUs(
+                        pinned.snapshot(), current, acceptedPrice.indicatorSeriesRows().size(), price));
+            } else {
+                technicalPlan = prepareTechnicalBasis(target, acceptedPrice,
+                        listEntry == null ? null : listEntry.adjustmentEvents(), profile.bond());
+            }
             RadarInputAssembler.Prepared technicalBasis = technicalPlan.prepared();
             String usDividendBasisUnavailableReason = technicalPlan.unavailableReason();
             String usPriceOnlyReason = technicalPlan.priceOnlyReason();
-            String technicalFingerprint = voo == null ? technicalContextFingerprint(target, acceptedPrice, technicalBasis) : null;
+            String technicalFingerprint = !receiptBound ? technicalContextFingerprint(target, acceptedPrice, technicalBasis) : null;
             // A fresh local snapshot is selected before `calculate`, so both
             // daily and weekly computeFromSeries calls are skipped on a valid
             // BOUND LOCAL cache hit.  Its non-formula derivatives are still
             // rebuilt from the current prepared price basis.
-            ResolvedTechnicalInputs freshLocal = voo != null || radarTechnicalResolver == null
+            ResolvedTechnicalInputs freshLocal = receiptBound || radarTechnicalResolver == null
                     ? null
                     : radarTechnicalResolver.freshLocal(target.code(), target.market(), technicalFingerprint,
                             decisionInstant, technicalBatch);
@@ -1683,7 +1723,7 @@ public class TradingRadarService {
             if (displayChangePercent == null) displayChangePercent = ruleChangePercent;
 
             ResolvedTechnicalInputs resolvedTechnical = freshLocal != null ? freshLocal
-                    : voo != null || radarTechnicalResolver == null
+                    : receiptBound || radarTechnicalResolver == null
                     ? new ResolvedTechnicalInputs(technical.indicators(), technical.weekly(), technical.weeklyIndicators(), null)
                     : listEntry == null ? radarTechnicalResolver.resolve(
                             target.code(), target.market(), technical.indicators(), technical.weekly(), technical.weeklyIndicators(),
@@ -1708,7 +1748,7 @@ public class TradingRadarService {
             String currency = profile.underlyingCurrency();
             TradingRadarMarketContextService.FxContext fx = currency == null || TWD.equals(currency)
                     ? TradingRadarMarketContextService.FxContext.EMPTY
-                    : voo != null ? fxCache.getOrDefault(currency, TradingRadarMarketContextService.FxContext.EMPTY)
+                    : receiptBound ? fxCache.getOrDefault(currency, TradingRadarMarketContextService.FxContext.EMPTY)
                     : listEntry == null
                     ? fxCache.computeIfAbsent(currency, c -> marketContextService.resolveFx(c, decisionInstant))
                     : listEntry.fx();
@@ -1791,7 +1831,7 @@ public class TradingRadarService {
                             // 走相容建構式會得到 NOT_EVALUATED，結構確認在 production 靜默失效。
                             technical.structure(), technical.accumulation(),
                             UsdFxPurchaseContext.forAsset(target.code(), target.market(), profile.quoteCurrency(),
-                                    (voo != null ? fxCache.get("USD") : listEntry == null
+                                    (receiptBound ? fxCache.get("USD") : listEntry == null
                                         ? UsdFxPurchaseContext.requiresUsd(target.code(), target.market(), profile.quoteCurrency())
                                             ? fxCache.computeIfAbsent("USD", ignored -> marketContextService.resolveFx("USD", decisionInstant))
                                             : TradingRadarMarketContextService.FxContext.EMPTY
