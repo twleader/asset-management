@@ -17,6 +17,16 @@ public final class D238Subaccounts {
         if(!SrppDecimal.isCanonical(text))throw new IllegalArgumentException("DECIMAL_INVALID");
         return new BigDecimal(text);
     }
+    private static boolean validShareSplit(JsonNode row) {
+        if (!row.has("cashShares") && !row.has("lentShares")) return true;
+        JsonNode cash = row.path("cashShares"), lent = row.path("lentShares");
+        return "富邦證券".equals(row.path("brokerDisplayName").asText())
+                && cash.isIntegralNumber() && lent.isIntegralNumber()
+                && cash.canConvertToLong() && lent.canConvertToLong()
+                && cash.longValue() > 0 && cash.longValue() <= 9_999_999_999L
+                && lent.longValue() > 0 && lent.longValue() <= 9_999_999_999L
+                && decimal(row.path("shares")).compareTo(BigDecimal.valueOf(cash.longValue() + lent.longValue())) == 0;
+    }
     public record Result(Evidence evidence,BigDecimal emergencyValue,ObjectNode source){}
     private static Result unavailable(){return new Result(new Evidence("UNAVAILABLE","SUBACCOUNT_UNVERIFIED"),null,JsonNodeFactory.instance.objectNode().put("status","UNAVAILABLE").put("reason","SUBACCOUNT_UNVERIFIED"));}
     public static Result resolve(JsonNode assets,JsonNode model){
@@ -33,6 +43,7 @@ public final class D238Subaccounts {
             JsonNode current=liveById.get(row.path("id").longValue());
             if(current==null||!row.path("stockCode").equals(current.path("stockCode"))||!row.path("market").equals(current.path("market"))||decimal(row.path("shares")).signum()<0||decimal(row.path("shares")).compareTo(decimal(current.path("shares")))!=0)return unavailable();
             if(!"00865B".equals(row.path("stockCode").asText())||!"台股".equals(row.path("market").asText()))continue;
+            if (!validShareSplit(row)) return unavailable();
             String broker=row.path("brokerDisplayName").asText();
             if(!Set.of("國泰證券","富邦證券").contains(broker)||decimal(current.path("liveValue")).signum()<0||!"TARGET_SESSION_PRICE".equals(current.path("valuationSource").asText()))return unavailable();
             brokers.add(broker);if("國泰證券".equals(broker))emergency=emergency.add(decimal(current.path("liveValue")));

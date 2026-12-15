@@ -244,7 +244,7 @@ end
 document = YAML.safe_load(File.read(OPENAPI), aliases: false)
 compose = YAML.safe_load(File.read(COMPOSE), aliases: false)
 assert!(document.fetch('openapi').to_s.match?(/\A3\./), 'OpenAPI 版本必須是 3.x')
-assert!(document.dig('info', 'version') == '1.32.0', 'Task 660 OpenAPI info.version 必須為 1.32.0')
+assert!(document.dig('info', 'version') == '1.33.0', 'Task 668 OpenAPI info.version 必須為 1.33.0')
 assert!(document['security'] == [], 'OpenAPI global security 必須明確為空陣列')
 
 server_urls = document.fetch('servers').map { |server| server.fetch('url') }
@@ -737,6 +737,21 @@ end
 synthetic_snapshot = document.dig('components', 'examples', 'LatestAssetsSynthetic', 'value', 'snapshot')
 assert!(deposit_examples.sum { |deposit| deposit.fetch('amount') } == synthetic_snapshot.fetch('totalDeposit'),
         'latest assets synthetic 存款與在途款合計必須吻合 totalDeposit')
+
+stock_snapshot = schemas.fetch('StockSnapshot')
+assert!(stock_snapshot.fetch('dependentRequired') == {'cashShares' => ['lentShares'], 'lentShares' => ['cashShares']},
+        'StockSnapshot 必須成對揭露現股與出借股數')
+%w[cashShares lentShares].each do |name|
+  field = stock_snapshot.fetch('properties').fetch(name)
+  assert!(!stock_snapshot.fetch('required').include?(name) && field['type'] == 'integer' &&
+          field['format'] == 'int64' && field['minimum'] == 1 && field['maximum'] == 9_999_999_999 &&
+          field['readOnly'] == true && !schemas.dig('LiveStock', 'properties').key?(name),
+          "出借拆分 #{name} 僅能是快照列上的選填唯讀正整數")
+end
+assert!(%w[cashShares lentShares 可賣].all? { |term| stock_snapshot.dig('properties', 'shares', 'description').include?(term) } &&
+        schemas.dig('LiveStock', 'properties', 'shares', 'description').include?('出借') &&
+        paths.dig('/api/assets/latest', 'get', 'responses', '500', 'description').include?('出借'),
+        '最新資產應區分合計持有與可賣股數，並說明出借無法核對時的錯誤契約')
 
 commodity_batch = schemas.fetch('CommodityPriceBatchResponse')
 assert!(commodity_batch.fetch('required') == %w[marketOpen quotes] &&
@@ -1328,7 +1343,6 @@ assert!(observer_op.dig('security') == [{'AiFlowToken' => []}], '專用觀測tok
 assert!(observation.dig('components','securitySchemes','AiFlowToken','name') == 'X-AI-Flow-Token', 'exact觀測header')
 assert!(frontend_nginx_app.include?('location = /api/srpp/ai-flow/events { return 404; }'), 'frontend exact deny AI ingress')
 assert!(bff_security.include?('"/api/srpp/ai-flow/events"') && bff_security.include?('"/api/bff/ai-flow/**"'), 'BFF producer及ADMIN頁路徑授權')
-assert!(document.dig('info', 'version') == '1.32.0', 'Task660 契約版本必須為1.32.0')
 unified_markdown = File.read(swagger_copies.first)
 assert!(unified_markdown.include?('| 對外路徑 | 29 條：23 個 `GET`、6 個 `POST` |'), '統一 Swagger 完整29pairs')
 assert!(unified_markdown.include?('`GET /api/public/srpp/order-plan`') && unified_markdown.include?('`GET /api/public/srpp/symbol-rule-facts`'), '統一 Swagger 包含 Task497 兩支唯讀路徑')

@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.steven.assets.model.AssetSnapshot;
 import com.steven.assets.repository.AssetSnapshotRepository;
-import com.steven.assets.service.AssetService;
+import com.steven.assets.service.LatestAssetsSnapshotService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -38,7 +38,7 @@ class SrppPackagePublisherTest {
     private final SrppContextPackageRepository packages = mock(SrppContextPackageRepository.class);
     private final SrppContextEvidenceRepository evidence = mock(SrppContextEvidenceRepository.class);
     private final AssetSnapshotRepository snapshots = mock(AssetSnapshotRepository.class);
-    private final AssetService assets = mock(AssetService.class);
+    private final LatestAssetsSnapshotService assets = mock(LatestAssetsSnapshotService.class);
     private final SrppPackagePublisher publisher = new SrppPackagePublisher(ownerKeys, packages, evidence, snapshots,
             assets, Clock.fixed(GENERATED, ZoneId.of("Asia/Taipei")));
 

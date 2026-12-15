@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.steven.assets.dto.AssetSnapshotDto;
 import com.steven.assets.model.AssetSnapshot;
 import com.steven.assets.repository.AssetSnapshotRepository;
-import com.steven.assets.service.AssetService;
+import com.steven.assets.service.LatestAssetsSnapshotService;
 import com.steven.assets.srpp.SrppAssetSnapshotIdentity;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
@@ -23,7 +23,7 @@ class SrppReportAssetRevisionTest {
         JsonNode fixture=deidentifiedFixture(),direct=fixture.path("directSnapshot"),old=fixture.path("packageSnapshot");
         assertThat(direct.path("id")).isEqualTo(old.path("id"));
         var snapshot=AssetSnapshot.builder().id(900001L).ownerUserId(7L).build();
-        var repository=mock(AssetSnapshotRepository.class);var assets=mock(AssetService.class);
+        var repository=mock(AssetSnapshotRepository.class);var assets=mock(LatestAssetsSnapshotService.class);
         when(repository.findLatestWithStocksByOwnerUserId(7L)).thenReturn(Optional.of(snapshot));
         when(assets.getSnapshotDetail(snapshot)).thenReturn(MAPPER.treeToValue(direct,AssetSnapshotDto.SnapshotDetailResponse.class));
         var revision=new SrppReportAssetRevision(repository,assets,MAPPER);
@@ -34,7 +34,7 @@ class SrppReportAssetRevisionTest {
         verify(assets,never()).getSnapshotDetail(anyLong());
     }
     @Test void missingOrWrongOwnerNeverProjectsOrBorrowOtherOwnersSnapshot() {
-        var repository=mock(AssetSnapshotRepository.class);var assets=mock(AssetService.class);
+        var repository=mock(AssetSnapshotRepository.class);var assets=mock(LatestAssetsSnapshotService.class);
         when(repository.findLatestWithStocksByOwnerUserId(7L)).thenReturn(Optional.empty(),Optional.of(AssetSnapshot.builder().id(900001L).ownerUserId(8L).build()));
         var revision=new SrppReportAssetRevision(repository,assets,MAPPER);
         assertThat(revision.matches(7L,MAPPER.createObjectNode())).isFalse();

@@ -1,5 +1,6 @@
 package com.steven.assets.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.constraints.NotNull;
 
 import java.math.BigDecimal;
@@ -149,8 +150,23 @@ public class AssetSnapshotDto {
             String transactionType,
             LocalDate transactionDate,
             BigDecimal transactionExchangeRate,
-            Integer displayOrder
-    ) {}
+            Integer displayOrder,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Long cashShares,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Long lentShares
+    ) {
+        // 只有最新資產的已確認出借列附股數拆分，原始快照與其他讀者仍是現股。
+        public StockResponse(Long id, String stockCode, String stockName, String market, Long brokerId,
+                             String brokerDisplayName, BigDecimal shares, BigDecimal investmentCost,
+                             BigDecimal investmentCostTwd, BigDecimal currentValue, BigDecimal profit,
+                             BigDecimal profitRate, BigDecimal estimatedDividend, BigDecimal dividendRate,
+                             String currency, BigDecimal originalCurrencyValue, String transactionType,
+                             LocalDate transactionDate, BigDecimal transactionExchangeRate, Integer displayOrder) {
+            this(id, stockCode, stockName, market, brokerId, brokerDisplayName, shares, investmentCost,
+                    investmentCostTwd, currentValue, profit, profitRate, estimatedDividend, dividendRate,
+                    currency, originalCurrencyValue, transactionType, transactionDate, transactionExchangeRate,
+                    displayOrder, null, null);
+        }
+    }
 
     public record StockOrderRequest(
             @NotNull String stockCode,

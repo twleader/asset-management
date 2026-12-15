@@ -9,7 +9,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.steven.assets.model.AssetSnapshot;
 import com.steven.assets.repository.AssetSnapshotRepository;
 import com.steven.assets.security.CurrentUserContext;
-import com.steven.assets.service.AssetService;
+import com.steven.assets.service.LatestAssetsSnapshotService;
 import com.steven.assets.service.MarketDataService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -49,7 +49,7 @@ public class SrppDailyContextReadService {
     private final SrppContextPackageRepository packages;
     private final SrppContextEvidenceRepository evidence;
     private final AssetSnapshotRepository snapshots;
-    private final AssetService assets;
+    private final LatestAssetsSnapshotService assets;
     private final MarketDataService marketData;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -57,7 +57,7 @@ public class SrppDailyContextReadService {
     @Autowired
     public SrppDailyContextReadService(CurrentUserContext currentUser, SrppPolicyRegistryService registry,
                                        SrppContextPackageRepository packages, SrppContextEvidenceRepository evidence,
-                                       AssetSnapshotRepository snapshots, AssetService assets,
+                                       AssetSnapshotRepository snapshots, LatestAssetsSnapshotService assets,
                                        MarketDataService marketData, ObjectMapper objectMapper) {
         this(currentUser, registry, packages, evidence, snapshots, assets, marketData, objectMapper,
                 Clock.system(SrppTime.TW_ZONE));
@@ -65,7 +65,7 @@ public class SrppDailyContextReadService {
 
     SrppDailyContextReadService(CurrentUserContext currentUser, SrppPolicyRegistryService registry,
                                 SrppContextPackageRepository packages, SrppContextEvidenceRepository evidence,
-                                AssetSnapshotRepository snapshots, AssetService assets,
+                                AssetSnapshotRepository snapshots, LatestAssetsSnapshotService assets,
                                 MarketDataService marketData, ObjectMapper objectMapper, Clock clock) {
         this.currentUser = currentUser;
         this.registry = registry;

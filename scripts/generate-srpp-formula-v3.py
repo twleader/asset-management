@@ -12,6 +12,10 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "ASSET_MGMT_SRPP_V3"
 CALCULATION_ID = "DIVIDEND_TOPUP_D218_COMPLETED_TWO_SESSIONS_FIXED_WAVE_CUMULATIVE_BUDGET"
+ASSET_JAVA_SOURCES = (
+    "backend/src/main/java/com/steven/assets/service/LatestAssetsSnapshotService.java",
+    "backend/src/main/java/com/steven/assets/service/LatestAssetsService.java",
+)
 JAVA_SOURCES = (
     "backend/src/main/java/com/steven/assets/service/srpp/report/SrppDividendStabilization.java",
     "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportModuleCalculator.java",
@@ -84,6 +88,10 @@ def expected(srpp_root: Path) -> str:
         raise ValueError("HISTORICAL_V2_MANIFEST_CHANGED")
     legacy["schema"] = "SRPP_FORMULA_MANIFEST_V3"
     legacy["formulaVersion"] = VERSION
+    legacy["calculations"]["assets"]["sourceSha256"] = {
+        "asset-management/" + p: hashlib.sha256((ROOT / p).read_bytes()).hexdigest()
+        for p in ASSET_JAVA_SOURCES
+    }
     hashes = {"asset-management/" + p: hashlib.sha256((ROOT / p).read_bytes()).hexdigest()
               for p in JAVA_SOURCES}
     hashes["SRPP/" + PYTHON_SOURCE] = hashlib.sha256((srpp_root / PYTHON_SOURCE).read_bytes()).hexdigest()

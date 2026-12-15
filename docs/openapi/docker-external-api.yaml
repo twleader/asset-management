@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 資產管理系統 Docker 外部 API
-  version: 1.32.0
+  version: 1.33.0
   description: |
     本文件只描述 `api-gateway` 對 Docker host 與 Tailscale 私有網路開放的二十八條精確 method/path pairs：
     二十三條 GET（其中 transactions／trading-radar／部分 SRPP routes 是 configured-admin 或 email 選定 owner 範圍，calendar、commodity-prices、completed-technicals 與 technical-series 是 global no-tenant）
@@ -339,6 +339,8 @@ paths:
         不帶 `email` 時 owner 由 configured-admin bootstrap 決定；帶合法 `email` 時 owner 改由該帳號決定
         （仍不接受 `ownerId`、cookie、`X-User-*`、Tailscale identity 作為額外的租戶選擇輸入）。
         存款明細含唯讀 `updateMode` 與可空 `processingDate`；此 GET 只讀取已保存資料，不觸發在途款到期移除。
+        同一快照中富邦證券台股 00865B 有已核對的部分出借時，快照與即時的持股、市值、股票總值及總資產均已計入出借一次。
+        國泰證券的緊急部位另列。出借不增加可賣股數。沒有出借紀錄或餘額為零時維持原有欄位與金額。
         configured-admin 與 by-email owner lookup 均最多 5 秒；逾時取消查找，回該端點既有 503 ProblemDetail，不進入資料讀取。
       parameters:
         - name: email
@@ -379,7 +381,7 @@ paths:
                 $ref: '#/components/schemas/ProblemDetail'
               example: {type: 'about:blank', title: Not Found, status: 404, detail: 尚無資產快照, instance: /api/assets/latest}
         '500':
-          description: Business 聚合發生未預期錯誤，例如 snapshot identity 不一致。
+          description: 快照身分不一致或富邦 00865B 出借正餘額無法核對，例如現股變動待重核、缺唯一現股列或缺估值基礎。
           content:
             application/problem+json:
               schema:
@@ -9819,6 +9821,9 @@ components:
       description: 單筆基金部位的快照明細與估算損益。
     StockSnapshot:
       type: object
+      dependentRequired:
+        cashShares: [lentShares]
+        lentShares: [cashShares]
       required:
       - id
       - stockCode
@@ -9867,7 +9872,21 @@ components:
           description: 供呈現的券商或帳務來源名稱。
         shares:
           type: number
-          description: 快照中該股票部位的持有股數。
+          description: 持有股數。有出借拆分時為 cashShares 加 lentShares 的合計，不能視為可賣股數。
+        cashShares:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9999999999
+          readOnly: true
+          description: 富邦台股 00865B 經核對的現股股數，僅於有效部分出借時與 lentShares 一併提供。
+        lentShares:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9999999999
+          readOnly: true
+          description: 同快照已確認出借未還的股數，僅與 cashShares 一併提供。已包含在 shares，不可重複加總或作為賣出依據。
         investmentCost:
           type: number
           description: 原始幣別成本。
@@ -9926,7 +9945,9 @@ components:
           format: int32
           description: 畫面呈現此部位的穩定排序值。
       additionalProperties: false
-      description: 單筆股票部位的快照成本、收益、股利與原始交易參考。
+      description: >-
+        單筆股票部位。部分出借時 currentValue 按現股原市值乘以合計股數再除以現股股數，四捨五入至分。
+        成本、損益、報酬率、股利及交易欄位仍為現股資料，不得以合計市值減去現股成本推算損益。
     LiveAssets:
       type: object
       required:
@@ -10020,7 +10041,7 @@ components:
           description: 標的所屬市場或交易所範圍。
         shares:
           type: number
-          description: configured-admin 範圍內該股票部位的持有股數。
+          description: 與 holdingId 對應快照列的 shares 相等，富邦 00865B 已核對的出借股數已含在內。
         currentPrice:
           type:
           - number
@@ -10030,7 +10051,7 @@ components:
           type:
           - number
           - 'null'
-          description: 台幣估值；無 quote 時可沿用 snapshot currentValue。
+          description: 台幣估值。富邦 00865B 部分出借時以合計持有股數乘即時價四捨五入至元，無報價時依 SNAPSHOT_VALUE 沿用補計後的快照市值。
         closed:
           type:
           - boolean

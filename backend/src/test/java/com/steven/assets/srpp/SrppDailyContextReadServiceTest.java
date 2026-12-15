@@ -6,7 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.steven.assets.model.AssetSnapshot;
 import com.steven.assets.repository.AssetSnapshotRepository;
 import com.steven.assets.security.CurrentUserContext;
-import com.steven.assets.service.AssetService;
+import com.steven.assets.service.LatestAssetsSnapshotService;
 import com.steven.assets.service.MarketDataService;
 import com.steven.assets.service.PriceQueryService;
 import com.steven.assets.service.StockPriceService;
@@ -54,7 +54,7 @@ class SrppDailyContextReadServiceTest {
     private final SrppContextPackageRepository packages = mock(SrppContextPackageRepository.class);
     private final SrppContextEvidenceRepository evidence = mock(SrppContextEvidenceRepository.class);
     private final AssetSnapshotRepository snapshots = mock(AssetSnapshotRepository.class);
-    private final AssetService assets = mock(AssetService.class);
+    private final LatestAssetsSnapshotService assets = mock(LatestAssetsSnapshotService.class);
     private final MarketDataService marketData = mock(MarketDataService.class);
     // 不屬於讀取服務依賴的元件：以 mock 存在並證明零互動。
     private final StockPriceService stockPrices = mock(StockPriceService.class);

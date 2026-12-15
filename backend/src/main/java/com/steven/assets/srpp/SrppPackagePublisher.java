@@ -3,7 +3,7 @@ package com.steven.assets.srpp;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.steven.assets.model.AssetSnapshot;
 import com.steven.assets.repository.AssetSnapshotRepository;
-import com.steven.assets.service.AssetService;
+import com.steven.assets.service.LatestAssetsSnapshotService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -28,19 +28,19 @@ public class SrppPackagePublisher {
     private final SrppContextPackageRepository packages;
     private final SrppContextEvidenceRepository evidence;
     private final AssetSnapshotRepository snapshots;
-    private final AssetService assets;
+    private final LatestAssetsSnapshotService assets;
     private final Clock clock;
 
     @Autowired
     public SrppPackagePublisher(SrppOwnerKeyRepository ownerKeys, SrppContextPackageRepository packages,
                                 SrppContextEvidenceRepository evidence, AssetSnapshotRepository snapshots,
-                                AssetService assets) {
+                                LatestAssetsSnapshotService assets) {
         this(ownerKeys, packages, evidence, snapshots, assets, Clock.system(SrppTime.TW_ZONE));
     }
 
     SrppPackagePublisher(SrppOwnerKeyRepository ownerKeys, SrppContextPackageRepository packages,
                          SrppContextEvidenceRepository evidence, AssetSnapshotRepository snapshots,
-                         AssetService assets, Clock clock) {
+                         LatestAssetsSnapshotService assets, Clock clock) {
         this.ownerKeys = ownerKeys;
         this.packages = packages;
         this.evidence = evidence;

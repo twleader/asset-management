@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.steven.assets.dto.AssetSnapshotDto;
 import com.steven.assets.model.AssetSnapshot;
 import com.steven.assets.repository.AssetSnapshotRepository;
-import com.steven.assets.service.AssetService;
+import com.steven.assets.service.LatestAssetsSnapshotService;
 import com.steven.assets.srpp.SrppAssetSnapshotIdentity;
 import com.steven.assets.srpp.SrppJcs;
 import org.junit.jupiter.api.Test;
@@ -39,7 +39,7 @@ class SrppReportPrivateIncidentReplayTest {
         }
         assertThat(changedIdentities).isEqualTo(19);assertThat(changedValues).isEqualTo(9);
         long owner=envelope.path("identity").path("ownerUserId").asLong();
-        var repository=mock(AssetSnapshotRepository.class);var assets=mock(AssetService.class);
+        var repository=mock(AssetSnapshotRepository.class);var assets=mock(LatestAssetsSnapshotService.class);
         var entity=AssetSnapshot.builder().id(direct.path("id").asLong()).ownerUserId(owner).build();
         when(repository.findLatestWithStocksByOwnerUserId(owner)).thenReturn(Optional.of(entity));
         when(assets.getSnapshotDetail(entity)).thenReturn(MAPPER.treeToValue(direct,AssetSnapshotDto.SnapshotDetailResponse.class));

@@ -35,6 +35,7 @@ class FormulaV3Test(unittest.TestCase):
             current = json.loads((REPO / "spec/fixtures/srpp_formula_manifest_v3.json").read_text())
             declared = {name for value in current["calculations"].values()
                         for name in value.get("sourceSha256", {})}
+            declared.update("asset-management/" + name for name in GEN.ASSET_JAVA_SOURCES)
             declared.update("asset-management/" + name for name in GEN.ZERO_TARGET_JAVA_SOURCES)
             declared.update("SRPP/" + name for name in GEN.ZERO_TARGET_PYTHON_SOURCES)
             declared.update("asset-management/" + name for name in GEN.CATHAY_PLANNING_JAVA_SOURCES)
@@ -53,6 +54,10 @@ class FormulaV3Test(unittest.TestCase):
                 before = fixture.read_bytes()
                 value = json.loads(before)
                 self.assertEqual("ASSET_MGMT_SRPP_V3", value["formulaVersion"])
+                self.assertEqual({
+                    "asset-management/backend/src/main/java/com/steven/assets/service/LatestAssetsSnapshotService.java",
+                    "asset-management/backend/src/main/java/com/steven/assets/service/LatestAssetsService.java",
+                }, set(value["calculations"]["assets"]["sourceSha256"]))
                 expected_dividend_sources = {"asset-management/" + source for source in GEN.JAVA_SOURCES}
                 expected_dividend_sources.add("SRPP/" + GEN.PYTHON_SOURCE)
                 self.assertEqual(expected_dividend_sources,
@@ -73,6 +78,7 @@ class FormulaV3Test(unittest.TestCase):
                         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppNamedRadarSellCalculator.java",
                         "backend/src/main/java/com/steven/assets/service/srpp/report/FileSrppReportConsumerState.java",
                         "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/VooCompletedEvidenceProof.java",
+                        *GEN.ASSET_JAVA_SOURCES,
                         GEN.ZERO_TARGET_JAVA_SOURCES[0],
                         *GEN.CATHAY_PLANNING_JAVA_SOURCES,
                         "bff/src/main/java/com/steven/assets/bff/publicsrpp/SrppCompletionReserveAllocation.java"):

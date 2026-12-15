@@ -21,10 +21,12 @@ class DecisionInputCaptureAdapterTest {
     @BeforeEach void setup(){date=LocalDate.now(ZoneId.of("Asia/Taipei"));assets=mock(LatestAssetsService.class);prices=mock(PriceQueryService.class);market=mock(MarketDataService.class);radar=mock(TradingRadarService.class);histories=mock(StockPriceHistoryRepository.class);dividends=mock(StockDividendHistoryRepository.class);ledger=mock(SrppDecisionSourceRepository.class);fx=mock(UsdTwdLiveRateService.class);minutes=mock(RadarIntradayCandlePort.class);masters=mock(StockRepository.class);funds=mock(FundClassOverrideRepository.class);snapshot=mock(AssetSnapshotDto.SnapshotDetailResponse.class);AssetSnapshotDto.DepositResponse deposit=new AssetSnapshotDto.DepositResponse(1L,1L,"fixturebank","TERM_TWD","term",new BigDecimal("5000000"),new BigDecimal("5000000"),"TWD",null,null,null,"MANUAL",date);AssetSnapshotDto.FundResponse fund=new AssetSnapshotDto.FundResponse(2L,"未知分類基金","24B2",1L,"fixturebank",BigDecimal.ZERO,new BigDecimal("1000000"),BigDecimal.ONE,null,null,null,null);when(snapshot.id()).thenReturn(9L);when(snapshot.deposits()).thenReturn(List.of(deposit));when(snapshot.funds()).thenReturn(List.of(fund));when(snapshot.stocks()).thenReturn(List.of());when(snapshot.totalDeposit()).thenReturn(new BigDecimal("5000000"));when(snapshot.totalFundValue()).thenReturn(new BigDecimal("1000000"));when(snapshot.totalStockValue()).thenReturn(BigDecimal.ZERO);var live=new StockPriceService.LiveAssetsResponse(9L,date.toString(),new BigDecimal("32"),new BigDecimal("5000000"),new BigDecimal("1000000"),BigDecimal.ZERO,new BigDecimal("6000000"),List.of(),true,false,false,null);response=new LatestAssetsDto.Response(Instant.now(),"CURRENT",true,Map.of(),snapshot,live);when(assets.getLatestForOwner(7)).thenReturn(response);when(market.isTwTradingDayCachedOnly(any())).thenReturn(Optional.of(true));when(prices.getLiveBatch(any(),any())).thenReturn(Map.of());when(prices.getEtfNavBatch(any())).thenReturn(Map.of());when(ledger.ledger(eq(7L),any(),any())).thenReturn(JsonNodeFactory.instance.arrayNode());when(masters.findAllByCodeIn(any())).thenReturn(List.of());when(funds.findAllById(any())).thenReturn(List.of(new FundClassOverride("未知分類基金","BOND",null,null)));when(minutes.read(any(),any(),any())).thenReturn(Map.of());adapter=new DecisionInputCaptureAdapter(assets,prices,market,radar,histories,dividends,ledger,fx,minutes,new DecisionPolicyAuthority(),new ObjectMapper().findAndRegisterModules(),masters,funds);}
     DecisionRequest request(){return new DecisionRequest(null,date,"09:05",DailyDecisionCalculatorTest.POLICY.bundleHash(),"b".repeat(64));}
     @Test void d238RealCaptureNormalizesDecimalsAndVerifiesBrokerSubaccounts(){
-        var cathay=mock(AssetSnapshotDto.StockResponse.class);var fubon=mock(AssetSnapshotDto.StockResponse.class);
-        when(cathay.id()).thenReturn(11L);when(fubon.id()).thenReturn(12L);
-        when(cathay.brokerDisplayName()).thenReturn("國泰證券");when(fubon.brokerDisplayName()).thenReturn("富邦證券");
-        for(var holding:List.of(cathay,fubon)){when(holding.stockCode()).thenReturn("00865B");when(holding.market()).thenReturn("台股");when(holding.shares()).thenReturn(new BigDecimal("1000.00"));when(holding.currentValue()).thenReturn(new BigDecimal("10000.00"));}
+        var cathay = new AssetSnapshotDto.StockResponse(11L, "00865B", "bond", "台股", 4L, "國泰證券",
+                new BigDecimal("1000.00"), null, null, new BigDecimal("10000.00"), null, null, null, null,
+                "TWD", null, null, null, null, null);
+        var fubon = new AssetSnapshotDto.StockResponse(12L, "00865B", "bond", "台股", 5L, "富邦證券",
+                new BigDecimal("1000.00"), null, null, new BigDecimal("10000.00"), null, null, null, null,
+                "TWD", null, null, null, null, null);
         when(snapshot.stocks()).thenReturn(List.of(cathay,fubon));when(snapshot.totalStockValue()).thenReturn(new BigDecimal("20000"));
         var cathayLive=new StockPriceService.LiveStockItem("00865B","bond","台股",new BigDecimal("1000.00"),BigDecimal.TEN,new BigDecimal("10000.00"),false,date.toString(),null,null,null,"LIVE",11L,"FUBON",date.toString(),"TARGET_SESSION_PRICE",Instant.now());
         var fubonLive=new StockPriceService.LiveStockItem("00865B","bond","台股",new BigDecimal("1000.00"),BigDecimal.TEN,new BigDecimal("10000.00"),false,date.toString(),null,null,null,"LIVE",12L,"FUBON",date.toString(),"TARGET_SESSION_PRICE",Instant.now());
@@ -33,9 +35,50 @@ class DecisionInputCaptureAdapterTest {
         var captured=adapter.capture(7,request(),List.of());
         var assetSource=captured.input().path("sources").path("assets");
         assertThat(assetSource.path("snapshot").path("stocks").get(0).path("shares").isTextual()).isTrue();
+        for (JsonNode stock : assetSource.at("/snapshot/stocks")) {
+            assertThat(stock.has("cashShares")).isFalse();
+            assertThat(stock.has("lentShares")).isFalse();
+        }
         assertThat(assetSource.path("liveAssets").path("stocks").get(0).path("liveValue").isTextual()).isTrue();
         assertThat(captured.facts().subaccounts().verified()).isTrue();assertThat(captured.facts().emergencyValue()).isEqualByComparingTo("10000");
         assertThat(captured.sourceVector().path("subaccounts").path("validation").asText()).isEqualTo("VERIFIED");
+        assertThat(captured.facts().symbols().get("00865B").currentValue()).isEqualByComparingTo("10000");
+    }
+
+    @Test void confirmedFubonLoanCountsOnceAndCathayNeverConsumesStrategicCapacity() {
+        var cathay = new AssetSnapshotDto.StockResponse(11L, "00865B", "bond", "台股", 4L, "國泰證券",
+                BigDecimal.valueOf(100), null, null, BigDecimal.valueOf(5000), null, null, null, null,
+                "TWD", null, null, null, null, null);
+        var fubon = new AssetSnapshotDto.StockResponse(12L, "00865B", "bond", "台股", 5L, "富邦證券",
+                BigDecimal.valueOf(500), null, null, BigDecimal.valueOf(25000), null, null, null, null,
+                "TWD", null, null, null, null, null, 200L, 300L);
+        var holdings = List.of(cathay, fubon);
+        when(snapshot.stocks()).thenReturn(holdings);
+        when(snapshot.totalStockValue()).thenReturn(BigDecimal.valueOf(30000));
+        var liveRows = holdings.stream().map(h -> new StockPriceService.LiveStockItem(h.stockCode(),
+                h.stockName(), h.market(), h.shares(), BigDecimal.valueOf(50), h.currentValue(), false,
+                date.toString(), null, null, null, "LIVE", h.id(), "FUBON", date.toString(),
+                "TARGET_SESSION_PRICE", Instant.now())).toList();
+        var live = new StockPriceService.LiveAssetsResponse(9L, date.toString(), BigDecimal.valueOf(32),
+                BigDecimal.valueOf(5000000), BigDecimal.valueOf(1000000), BigDecimal.valueOf(30000),
+                BigDecimal.valueOf(6030000), liveRows, true, false, false, null);
+        when(assets.getLatestForOwner(7)).thenReturn(
+                new LatestAssetsDto.Response(response.generatedAt(), "CURRENT", true, Map.of(), snapshot, live));
+        when(masters.findAllByCodeIn(any())).thenReturn(
+                List.of(Stock.builder().code("00865B").market("台股").assetClass("BOND").build()));
+
+        var captured = adapter.capture(7, request(), List.of());
+        var facts = captured.facts();
+        assertThat(facts.subaccounts().verified()).isTrue();
+        assertThat(facts.emergencyValue()).isEqualByComparingTo("5000");
+        assertThat(facts.symbols().get("00865B").currentValue()).isEqualByComparingTo("25000");
+        assertThat(facts.bondValue()).isEqualByComparingTo("1030000");
+        assertThat(facts.totalAssets()).isEqualByComparingTo("6030000");
+        JsonNode proof = captured.input().at("/sources/assets/snapshot/stocks/1");
+        assertThat(proof.path("cashShares").asLong()).isEqualTo(200);
+        assertThat(proof.path("lentShares").asLong()).isEqualTo(300);
+        assertThat(proof.path("shares").asText()).isEqualTo("500");
+        assertThat(captured.input().at("/sources/subaccounts/holdings/1/liveValue").asText()).isEqualTo("25000");
     }
     @Test void d238CaptureKeepsLegacyPendingUnavailableForNonReportEvaluate(){
         assertThat(D238Subaccounts.enabled(D238Subaccounts.model(new DecisionPolicyAuthority().modelBytes()))).isTrue();
