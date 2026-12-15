@@ -352,7 +352,7 @@ test('Dashboard real overlay receives panel-local snapshot/liveAssets and stays 
   const quoteMap = { '美股_GOOGL': usLiveQuote('GOOGL', 285.17, '2026-10-30T00:16:00+08:00') }
   const eligible = (...args) => isDashboardLivePriceEligible(...args, now)
   const ctx = page('../views/DashboardView.vue', [
-    'shouldApplyLive', 'getLiveValueFromAssets', 'getRealtimePrice', 'overlayLivePrice', 'withPanelLiveOverlay'
+    'shouldApplyLive', 'getLiveValueFromAssets', 'getRealtimePrice', 'overlayLivePrice'
   ], {
     selectedSnapshotId: { value: 15 }, snapshots: { value: [snapshot] },
     isDashboardLivePriceEligible: eligible, dashboardLiveIdentityMatches: (...args) => dashboardLiveIdentityMatches(...args),
@@ -364,9 +364,6 @@ test('Dashboard real overlay receives panel-local snapshot/liveAssets and stays 
   const overlay = ctx.overlayLivePrice(stock, snapshot, live, quoteMap)
   assert.equal(overlay.currentValue, 285.17)
   assert.equal(overlay.stockPrice, 285.17)
-  const kpi = ctx.withPanelLiveOverlay(snapshot, [stock], live, quoteMap)
-  assert.equal(kpi.totalUsStockValue, 285.17)
-  assert.equal(kpi.totalAssets, 300)
   const historical = ctx.overlayLivePrice(stock, { ...snapshot, snapshotDate: '2026-10-28' }, live, quoteMap)
   assert.equal(historical.currentValue, 100)
   const wrongId = ctx.overlayLivePrice(stock, snapshot, { ...live, snapshotId: 14 }, quoteMap)
@@ -612,29 +609,166 @@ test('Lending editor retains a cleared record revision and refreshes its frozen 
   ])
 })
 
-test('Dashboard category pie uses one verified close basis for all slices when lending applies', () => {
+test('Dashboard KPI and category use the BFF cash summary even when broker quotes differ, with lending taking priority', () => {
   const hoveredHistoryDate = ref(null)
-  const ctx = page('../views/DashboardView.vue', ['pieOption'], {
-    computed, hoveredHistoryDate, latest: ref({ snapshotDate: today }),
+  const snapshot = { id: 15, snapshotDate: today, totalDeposit: 200, totalFundValue: 300,
+    totalAssets: 3800, totalStockValue: 3300, estimatedAnnualDividend: 192.5 }
+  const cashSummary = { basis: 'LIVE', totalAssets: 3850.25, totalStockValue: 3350,
+    totalTwStockValue: 1050, totalUsStockValue: 2000, totalUkStockValue: 300 }
+  const kpiPayload = ref({ snapshot, cashSummary, liveAssets: { liveTotalAssets: 9999 },
+    mergedStocks: [{ market: '台股', currentValue: 8000 }] })
+  const allocationPayload = ref({ snapshot, cashSummary })
+  const ctx = page('../views/DashboardView.vue', ['pieOption', 'kpiCards'], {
+    computed, hoveredHistoryDate, latest: ref(snapshot), kpiPayload, allocationPayload, filteredHistory: ref([]),
+    formatCurrency: v => v,
     categoryHistory: ref([
-      { snapshotDate: today, totalTwdDeposit: 900, totalUsdDeposit: 901, totalTwStockValue: 902,
-        totalUsStockValue: 903, totalUkStockValue: 904, totalFundValue: 905 },
+      { snapshotDate: today, totalTwdDeposit: 160, totalUsdDeposit: 40, totalTwStockValue: 902,
+        totalUsStockValue: 903, totalUkStockValue: 904, totalFundValue: 300 },
       { snapshotDate: yesterday, totalUsStockValue: 25 }
-    ]),
-    allocationLiveLatest: ref({ snapshotDate: today, totalTwStockValue: 1000, totalUsStockValue: 1001 }),
-    allocationPayload: ref({
-      selectedAssetClass: { totalTwdDeposit: 400, totalUsdDeposit: 100, totalFundValue: 70 },
-      lentAdjustment: { twStockValue: 660, usStockValue: 310, ukStockValue: 40 }
-    })
+    ])
   })
   const pieValues = () => JSON.parse(JSON.stringify(vm.runInContext(
     'pieOption.value.series[0].data.map(({ name, value }) => [name, value])', ctx
   )))
+  const cards = () => vm.runInContext('kpiCards.value', ctx)
+  assert.equal(cards()[0].value, 3850.25)
+  assert.equal(cards()[4].sub, '殖利率 5.00%')
+  assert.deepEqual(pieValues(), [
+    ['台幣存款', 160], ['美元存款', 40], ['台股', 1050], ['美股', 2000], ['英股', 300], ['信託基金', 300]
+  ])
+  kpiPayload.value.lentAdjustment = { totalAssets: 4200 }
+  allocationPayload.value.selectedAssetClass = { totalTwdDeposit: 400, totalUsdDeposit: 100, totalFundValue: 70 }
+  allocationPayload.value.lentAdjustment = { twStockValue: 660, usStockValue: 310, ukStockValue: 40 }
+  assert.equal(cards()[0].value, 4200)
+  assert.equal(cards()[0].sub, '含出借快照市值')
   assert.deepEqual(pieValues(), [
     ['台幣存款', 400], ['美元存款', 100], ['台股', 660], ['美股', 310], ['英股', 40], ['信託基金', 70]
   ])
   hoveredHistoryDate.value = yesterday
   assert.deepEqual(pieValues(), [['美股', 25]])
+})
+
+// 真 SFC、真面板 loader，僅替換時鐘與兩個 GET 邊界。台美英沿用管理頁的合成金額。
+async function dashboardSummaryFixture() {
+  const snapshot = { id: 15, snapshotDate: '2026-10-29' }
+  const liveAssets = { snapshotId: 15, snapshotDate: snapshot.snapshotDate, stocks: [
+    { holdingId: 1, market: '台股', stockCode: '00001B', liveValue: 1050 },
+    { holdingId: 2, market: '美股', stockCode: 'TEST', liveValue: 1200 },
+    { holdingId: 3, market: '美股', stockCode: 'TEST', liveValue: 800 },
+    { holdingId: 4, market: '英股', stockCode: 'TEST', liveValue: 300 }
+  ] }
+  const cashSummary = { basis: 'LIVE', totalAssets: 3850.25, totalStockValue: 3350,
+    totalTwStockValue: 1050, totalUsStockValue: 2000, totalUkStockValue: 300 }
+  const snapshots = { value: [snapshot] }
+  const h = { now: new Date('2026-10-29T15:59:00Z'), snapshots, liveAssets, cashSummary,
+    response: { liveAssets, cashSummary }, requests: [] }
+  const panelNames = ['kpis', 'allocation']
+  const loader = createDashboardPanelLoader({ panelNames, stateFactory: reactive,
+    request: (panel, options) => {
+      h.requests.push({ panel, options })
+      return h.readPanel ? h.readPanel(panel) : { data: { snapshot, liveAssets, cashSummary: { ...cashSummary } } }
+    } })
+  await loader.select(15, { allocation: { tab: 'category' } })
+  h.requests.length = 0
+  const panelData = panel => loader.states[panel].data?.data
+  const ctx = page('../views/DashboardView.vue', [
+    'refreshMarketStatus', 'applyRealtimeSummary', 'summaryRefreshInputs', 'shouldApplyLive', 'kpiCards',
+    'eligibleSummaryMarkets', 'summaryInputs', 'trackMixedSummary'
+  ], {
+    isMounted: true, selectedSnapshotId: { value: 15 }, snapshots, latest: { value: snapshot },
+    panels: loader.states, panelLoader: loader, panelData, livePrices: { kpis: {}, allocation: {} },
+    livePriceStream: { visible: () => true }, bffApi: { dashboard: { realtime: async () => h.response } },
+    dashboardLiveIdentityMatches, isDashboardLivePriceEligible: (...args) => isDashboardLivePriceEligible(...args, h.now),
+    isDashboardSnapshotRollover: (...args) => isDashboardSnapshotRollover(...args, h.now),
+    computed, watch, kpiPayload: computed(() => panelData('kpis')), filteredHistory: ref([]), formatCurrency: v => v
+  }, 'let statusInFlight = false, statusController = null;')
+  for (const panel of panelNames) ctx.trackMixedSummary(panel)
+  return Object.assign(h, { loader, panelData, refresh: ctx.refreshMarketStatus,
+    total: () => vm.runInContext('kpiCards.value[0].value', ctx) })
+}
+
+test('realtime 同份完整摘要原子更新，缺值、錯 ID、歷史、換 tab、較早的批次及有效出借都受保護', async () => {
+  const h = await dashboardSummaryFixture()
+  const cashSummary = { ...h.cashSummary, totalAssets: 3880.25, totalStockValue: 3380, totalUsStockValue: 2030 }
+  const liveAssets = { ...h.liveAssets, liveTotalAssets: 3880.25 }
+  for (const change of [{ snapshotId: 14 }, { snapshotDate: '2026-10-28' }]) {
+    h.response = { cashSummary, liveAssets: { ...liveAssets, ...change } }
+    await h.refresh()
+    assert.equal(h.total(), 3850.25)
+  }
+  h.response = { liveAssets, cashSummary: { ...cashSummary, totalUsStockValue: null } }
+  await h.refresh()
+  assert.equal(h.total(), 3850.25)
+  h.response = { liveAssets, cashSummary }
+  h.snapshots.value.unshift({ id: 16 })
+  await h.refresh()
+  assert.equal(h.total(), 3850.25)
+  h.snapshots.value.shift()
+  await h.refresh()
+  assert.equal(h.total(), 3880.25)
+  assert.equal(h.panelData('kpis').liveAssets.liveTotalAssets, 3880.25)
+  assert.deepEqual(h.panelData('allocation').cashSummary, cashSummary)
+  assert.equal(h.requests.length, 0)
+  h.panelData('kpis').lentAdjustment = { totalAssets: 4200 }
+  h.response = { liveAssets, cashSummary: h.cashSummary }
+  await h.refresh()
+  assert.equal(h.total(), 4200)
+
+  const stale = deferred()
+  h.response = stale.promise
+  const pending = h.refresh()
+  h.readPanel = panel => panel === 'kpis'
+    ? { data: { ...h.panelData(panel), lentAdjustment: null, cashSummary } } : { data: { snapshot: h.snapshots.value[0], usLookthrough: {} } }
+  await h.loader.retry('kpis')
+  await h.loader.run('allocation', { context: { tab: 'usStock' } })
+  stale.resolve({ liveAssets, cashSummary: h.cashSummary })
+  await pending
+  assert.equal(h.total(), 3880.25)
+  assert.equal(h.panelData('allocation').cashSummary, undefined)
+})
+
+test('跨午夜只有市場資格或合格行情變動才重讀各面板，失敗與等待期間保留舊值', async () => {
+  const h = await dashboardSummaryFixture()
+  h.now = new Date('2026-10-29T16:16:00Z') // 台北先跨日，美英仍為 10/29
+  h.response = { liveAssets: h.liveAssets }
+  const slow = deferred()
+  h.readPanel = () => slow.promise
+  await h.refresh()
+  await h.refresh()
+  assert.deepEqual(h.requests.map(r => r.panel), ['kpis', 'allocation'])
+  assert.equal(h.requests[1].options.context.tab, 'category')
+  assert.equal(h.total(), 3850.25)
+  const mixed = { ...h.cashSummary, basis: 'MIXED', totalTwStockValue: 1000, totalStockValue: 3300, totalAssets: 3800 }
+  const snapshot = h.panelData('kpis').snapshot
+  slow.resolve({ data: { snapshot, liveAssets: h.liveAssets, cashSummary: mixed } })
+  await flush()
+  assert.equal(h.total(), 3800)
+  const stocks = h.liveAssets.stocks.map(row => ({ ...row, updatedAt: '2026-10-29T16:20:00Z' }))
+  stocks[0].liveValue = 9999 // 台股不再合格，忽略其變化
+  h.response = { liveAssets: { ...h.liveAssets, stocks } }
+  await h.refresh()
+  await h.refresh()
+  assert.equal(h.requests.length, 2)
+  stocks[2].liveValue = 830
+  h.readPanel = () => { throw Error('timeout') }
+  await h.refresh()
+  await h.refresh()
+  assert.equal(h.requests.length, 4)
+  assert.match(h.loader.states.kpis.refreshError.message, /timeout/)
+  assert.equal(h.total(), 3800)
+  h.now = new Date('2026-10-30T01:00:00Z') // 倫敦跨日，但美股仍為 10/29
+  h.readPanel = () => ({ data: { snapshot, liveAssets: h.response.liveAssets,
+    cashSummary: { ...mixed, totalAssets: 3830, totalStockValue: 3330, totalUsStockValue: 2030 } } })
+  await h.refresh()
+  await h.refresh()
+  assert.equal(h.requests.length, 6)
+  assert.equal(h.total(), 3830)
+  h.now = new Date('2026-10-30T06:00:00Z') // 三市場均換日
+  h.readPanel = () => ({ data: { snapshot, liveAssets: h.response.liveAssets, cashSummary: { ...mixed, basis: 'CLOSE' } } })
+  await h.refresh()
+  await h.refresh()
+  assert.equal(h.requests.length, 8)
+  assert.equal(h.total(), 3800)
 })
 
 test('Dashboard refreshes verified lending on the current snapshot without refreshing historical panels', async () => {

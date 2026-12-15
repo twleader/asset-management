@@ -22,6 +22,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -94,22 +95,30 @@ public class SnapshotFormPanelService {
                             .switchIfEmpty(Mono.just(new SnapshotEnricher.SnapshotCloseData(Map.of(), Map.of(), Map.of()))),
                             transactionRates(snapshot),
                             optional(SnapshotReads.lentHoldings(businessServicesClient, id)
-                                    .map(loans -> LentHoldings.formPositions(loans, snapshot.detail())),
-                                    List.<Map<String, Object>>of(), "LENT_HOLDINGS_UNAVAILABLE"))
+                                    .map(loans -> LentHoldings.forForm(loans, snapshot.detail())),
+                                    LentHoldings.FormProjection.EMPTY, "LENT_HOLDINGS_UNAVAILABLE"))
                     .map(t -> new StockData(snapshot, t.getT1(), t.getT2(), t.getT3()));
         });
-        return complete(Mono.zip(data, activeList("/api/settings/brokers"), prices(), marketStatus())
+        return complete(Mono.zip(data, activeList("/api/settings/brokers"), prices(), marketStatus(),
+                        optional(SnapshotReads.readMap(SnapshotReads.liveAssetsRequest(businessServicesClient)),
+                                Map.<String, Object>of(), "LIVE_ASSETS_UNAVAILABLE"))
                 .map(t -> {
                     StockData stock = t.getT1();
                     List<String> warnings = new ArrayList<>(t.getT3().warnings());
                     warnings.addAll(t.getT4().warnings());
                     warnings.addAll(stock.transactionRates().warnings());
-                    warnings.addAll(stock.lentPositions().warnings());
+                    warnings.addAll(stock.loans().warnings());
+                    warnings.addAll(t.getT5().warnings());
+                    var detail = stock.snapshot().detail();
+                    var merged = enricher.buildMergedStocks(detail, stock.close().closeMap(), true, false);
+                    var summary = SavedAssetSummary.project(detail, stock.close(), merged,
+                            stock.loans().data(), t.getT5().data(), Clock.systemUTC());
                     List<Map<String, Object>> resolvedPrices = resolvePrices(stock, t.getT3().data(), warnings);
                     return response("stocks", id, stock.snapshot(), "stocks", Map.of(
                             "brokers", t.getT2(),
-                            "lentPositions", stock.lentPositions().data(),
-                            "mergedStocks", enricher.buildMergedStocks(stock.snapshot().detail(), stock.close().closeMap(), true, false),
+                            "lentPositions", stock.loans().data().positions(),
+                            "assetSummary", summary,
+                            "mergedStocks", merged,
                             "stockPrices", resolvedPrices,
                             "marketStatus", t.getT4().data(),
                             "transactionRates", stock.transactionRates().data()), warnings);
@@ -402,7 +411,7 @@ public class SnapshotFormPanelService {
     private record FundData(Snapshot snapshot, List<Map<String, Object>> fundMasters) {}
     private record StockData(Snapshot snapshot, SnapshotEnricher.SnapshotCloseData close,
                              OptionalData<Map<String, BigDecimal>> transactionRates,
-                             OptionalData<List<Map<String, Object>>> lentPositions) {}
+                             OptionalData<LentHoldings.FormProjection> loans) {}
     private record OptionalData<T>(T data, List<String> warnings) {}
     private record TransactionRate(String date, BigDecimal rate) {}
 }

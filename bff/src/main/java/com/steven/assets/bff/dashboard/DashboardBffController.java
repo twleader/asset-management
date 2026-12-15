@@ -175,18 +175,7 @@ public class DashboardBffController {
      */
     @GetMapping("/realtime")
     public Mono<ResponseEntity<Map<String, Object>>> getRealtime() {
-        return Mono.zip(
-                businessServicesClient.get().uri("/api/market-data/market-status")
-                        .retrieve().bodyToMono(MAP).onErrorReturn(Collections.emptyMap()),
-                businessServicesClient.get().uri("/api/market-data/live-assets")
-                        .retrieve().bodyToMono(MAP).onErrorReturn(Collections.emptyMap())
-        ).map(t -> {
-            Map<String, Object> body = new HashMap<>();
-            body.put("stockPrices", DashboardStockPrices.fromLiveAssets(t.getT2()));
-            body.put("marketStatus", t.getT1());
-            body.put("liveAssets", t.getT2());
-            return ResponseEntity.ok(body);
-        });
+        return panelService.realtime().map(ResponseEntity::ok);
     }
 
     /**

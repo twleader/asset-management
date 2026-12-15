@@ -1,5 +1,7 @@
 package com.steven.assets.bff.dashboard;
 
+import com.steven.assets.bff.common.CashValuation;
+import com.steven.assets.bff.common.DashboardStockPrices;
 import com.steven.assets.bff.common.LentHoldings;
 import com.steven.assets.bff.common.LiveAssetsOverlay;
 import com.steven.assets.bff.common.SnapshotEnricher;
@@ -56,9 +58,9 @@ public class DashboardPanelService {
         this(businessServicesClient, enricher, lookthroughService, panelBudget, optionalBudget, Clock.systemUTC());
     }
 
-    DashboardPanelService(WebClient businessServicesClient, SnapshotEnricher enricher,
-                          DashboardLookthroughService lookthroughService,
-                          Duration panelBudget, Duration optionalBudget, Clock clock) {
+    public DashboardPanelService(WebClient businessServicesClient, SnapshotEnricher enricher,
+                                 DashboardLookthroughService lookthroughService,
+                                 Duration panelBudget, Duration optionalBudget, Clock clock) {
         this.clock = clock;
         this.businessServicesClient = businessServicesClient;
         this.enricher = enricher;
@@ -81,6 +83,22 @@ public class DashboardPanelService {
         return SnapshotReads.readMap(businessServicesClient.put().uri(SnapshotReads.LENT_PATH, id).bodyValue(confirmation))
                 .timeout(panelBudget, Mono.error(timedOut(null)))
                 .map(LentHoldings::present);
+    }
+
+    public Mono<Map<String, Object>> realtime() {
+        return Mono.zip(
+                businessServicesClient.get().uri("/api/market-data/market-status")
+                        .retrieve().bodyToMono(MAP).onErrorReturn(Map.of()),
+                SnapshotReads.liveAssetsRequest(businessServicesClient)
+                        .retrieve().bodyToMono(MAP).onErrorReturn(Map.of())
+        ).map(t -> {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("stockPrices", DashboardStockPrices.fromLiveAssets(t.getT2()));
+            body.put("marketStatus", t.getT1());
+            body.put("liveAssets", t.getT2());
+            CashValuation.realtime(t.getT2(), clock).ifPresent(summary -> body.put("cashSummary", summary));
+            return body;
+        });
     }
 
     public Mono<DashboardPanelResponse> kpis(Long id) {
@@ -141,7 +159,7 @@ public class DashboardPanelService {
 
     private Mono<DashboardPanelResponse> stockSummary(String panel, Long id) {
         // detail/close 是一條相依鏈；history、live 與整條鏈平行訂閱。
-        return complete(Mono.zip(enrichedDetail(id), history(id), liveAssets(), optionalLentHoldings(id))
+        return complete(Mono.zip(enrichedDetail(id, true), history(id), liveAssets(), optionalLentHoldings(id))
                 .map(t -> {
                     StockSnapshot stock = t.getT1();
                     OptionalData live = t.getT3();
@@ -149,11 +167,13 @@ public class DashboardPanelService {
                     LiveAssetsOverlay.applyToLatest(t.getT2(), live.data(), clock);
                     List<String> warnings = new ArrayList<>(live.warnings());
                     warnings.addAll(loans.warnings());
+                    var cash = CashValuation.project(stock.detail(), stock.mergedStocks(), stock.close(), live.data(), clock);
                     return response(panel, id, withLentHoldings(Map.of(
                             "snapshot", projectSnapshot(stock.detail(), null),
                             "history", t.getT2(),
-                            "mergedStocks", stock.mergedStocks(),
-                            "stockPrices", prices(stock, live.data()),
+                            "cashSummary", cash.summary(),
+                            "mergedStocks", cash.mergedStocks(),
+                            "stockPrices", cash.stockPrices(),
                             "liveAssets", live.data()), loans.data(), stock.detail(), live.data()), warnings);
                 }));
     }
@@ -190,6 +210,10 @@ public class DashboardPanelService {
     }
 
     private Mono<StockSnapshot> enrichedDetail(Long id) {
+        return enrichedDetail(id, false);
+    }
+
+    private Mono<StockSnapshot> enrichedDetail(Long id, boolean deferPricing) {
         return detail(id).flatMap(detail -> {
             if (!(detail.get("stocks") instanceof List<?> stocks)
                     || stocks.stream().anyMatch(row -> !(row instanceof Map<?, ?>))) {
@@ -197,7 +221,8 @@ public class DashboardPanelService {
             }
             enricher.enrichInvestmentCostOriginal(detail);
             return enricher.fetchSnapshotCloseData(detail, true).map(close -> new StockSnapshot(
-                    detail, enricher.buildMergedStocks(detail, close.closeMap(), false, true), close));
+                    detail, deferPricing ? enricher.mergeStockRows(detail, false)
+                            : enricher.buildMergedStocks(detail, close.closeMap(), false, true), close));
         });
     }
 
@@ -248,7 +273,8 @@ public class DashboardPanelService {
     }
 
     private Mono<OptionalData> liveAssets() {
-        return optional("/api/market-data/live-assets", "LIVE_ASSETS_UNAVAILABLE");
+        return optional(SnapshotReads.liveAssetsRequest(businessServicesClient).retrieve().bodyToMono(MAP),
+                "LIVE_ASSETS_UNAVAILABLE");
     }
 
     private Mono<OptionalData> marketStatus() {

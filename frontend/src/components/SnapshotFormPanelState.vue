@@ -20,6 +20,7 @@ const status = computed(() => !props.enabled ? 'ready' : props.state.error ? 'er
   : props.state.loading || !props.state.data ? 'loading' : props.state.empty ? 'empty' : 'ready')
 const warningLabels = {
   LENT_HOLDINGS_UNAVAILABLE: '出借資料暫時無法取得，台股現值與總資產未計入出借部位',
+  LIVE_ASSETS_UNAVAILABLE: '即時資產估值暫時無法取得，請稍後重新載入',
   PRICES_UNAVAILABLE: '即時股價暫時無法取得，目前顯示已保存的價格',
   MARKET_STATUS_UNAVAILABLE: '目前無法確認市場開盤狀態',
   CLOSE_PRICES_UNAVAILABLE: '部分收盤價暫時無法取得，目前保留快照現值',

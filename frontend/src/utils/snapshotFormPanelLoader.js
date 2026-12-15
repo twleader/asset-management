@@ -57,13 +57,32 @@ export function createSnapshotFormPanelLoader({ request, stateFactory = value =>
   }
 
   function retry(panel) { return run(panel, { preserve: true }) }
+
+  // 背景更新只替換同一版的唯讀估值，不進入 onData 重建表單或讓其他區塊退回 loading。
+  function replaceValuation(envelope) {
+    validateEnvelope('stocks', routeId, envelope)
+    const { assetSummary, lentPositions } = envelope.data
+    const previous = states.stocks.data
+    const unavailable = code => code === 'LENT_HOLDINGS_UNAVAILABLE' || code === 'LIVE_ASSETS_UNAVAILABLE'
+    if (disposed || !previous || !assetSummary || !Array.isArray(lentPositions)
+        || envelope.warnings?.some(unavailable)
+        || !panelContext({ ...states, stocks: { data: envelope } }).ready) {
+      throw new Error('無法更新這份快照的估值')
+    }
+    states.stocks.data = {
+      ...previous, warnings: (previous.warnings ?? []).filter(code => !unavailable(code)),
+      data: { ...previous.data, assetSummary, lentPositions }
+    }
+    states.stocks.empty = isPanelEmpty('stocks', states.stocks.data)
+  }
+
   function dispose() {
     disposed = true
     reloadGeneration += 1
     Object.values(states).forEach(state => { state.generation += 1; abort(state); state.loading = false })
   }
 
-  return { panels, states, load, retry, dispose, get routeId() { return routeId }, get generation() { return reloadGeneration } }
+  return { panels, states, load, retry, replaceValuation, dispose, get routeId() { return routeId }, get generation() { return reloadGeneration } }
 }
 
 export function panelContext(envelopes) {
@@ -100,6 +119,20 @@ function validateEnvelope(panel, id, envelope) {
   }
   if (panel === 'stocks' && [data.marketStatus, data.transactionRates].some(value => !value || typeof value !== 'object' || Array.isArray(value))) {
     throw new Error('股票資料不完整，請重新載入')
+  }
+  if (panel === 'stocks' && data.assetSummary != null) {
+    const { basis, cashValues, lending } = data.assetSummary
+    const amount = value => Number.isFinite(value)
+      || (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)))
+    if (!['LENT_CLOSE', 'LIVE', 'MIXED', 'CLOSE'].includes(basis)
+        || !['totalAssets', 'totalDeposit', 'totalFundValue', 'twStockValue', 'usStockValue', 'ukStockValue']
+          .every(key => amount(data.assetSummary[key]))
+        || !cashValues || typeof cashValues !== 'object' || Array.isArray(cashValues)
+        || !snapshot.stocks.every(row => amount(cashValues[`${row.market}_${row.stockCode}`]))
+        || ![data.lentPositions, lending?.positions, lending?.standalone, lending?.warnings].every(Array.isArray)
+        || !amount(lending.totalValue) || !amount(lending.twValue) || !Number.isInteger(lending.stockCount)) {
+      throw new Error('資產估值不完整，請重新載入')
+    }
   }
 }
 

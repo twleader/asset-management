@@ -48,6 +48,7 @@ class SnapshotFormPanelServiceTest {
     private static final String LENT = DETAIL + "/fubon-lent-holdings";
     private static final String CLOSE = "/api/market-data/history/prices-on-date";
     private static final String PRICES = "/api/market-data/prices";
+    private static final String LIVE = "/api/market-data/live-assets";
     private static final String STATUS = "/api/market-data/market-status";
     private static final String FX = "/api/market-data/exchange-rate/on-date";
     private static final String BANKS = "/api/settings/banks";
@@ -88,12 +89,12 @@ class SnapshotFormPanelServiceTest {
             }
             case "stocks" -> {
                 assertThat(response.data()).containsOnlyKeys("snapshot", "snapshotVersion", "effectiveUsdExchangeRate",
-                        "brokers", "mergedStocks", "stockPrices", "marketStatus", "transactionRates", "lentPositions");
+                        "brokers", "mergedStocks", "stockPrices", "marketStatus", "transactionRates", "lentPositions", "assetSummary");
                 assertThat(rows(response, "lentPositions")).isEmpty();
                 assertThat(rows(response, "mergedStocks")).hasSize(2).allSatisfy(row -> assertThat(row).containsKey("brokerRows"));
                 assertThat(response.data().get("transactionRates")).isEqualTo(Map.of());
                 assertThat((BigDecimal) childRows(response, "stocks").getLast().get("investmentCostOriginal")).isEqualByComparingTo("100");
-                assertThat(h.paths()).containsExactlyInAnyOrder(DETAIL, BROKERS, CLOSE, PRICES, STATUS, LENT);
+                assertThat(h.paths()).containsExactlyInAnyOrder(DETAIL, BROKERS, CLOSE, PRICES, STATUS, LENT, LIVE);
             }
             case "funds" -> {
                 assertThat(response.data()).containsOnlyKeys("snapshot", "snapshotVersion", "effectiveUsdExchangeRate", "banks", "fundMasters");
@@ -423,7 +424,7 @@ class SnapshotFormPanelServiceTest {
     @ParameterizedTest
     @ValueSource(ints = {401, 403, 404})
     void closeAndOptionalQuoteAccessErrorsAreNeverDowngraded(int status) {
-        for (String path : List.of(CLOSE, PRICES, STATUS, LENT)) {
+        for (String path : List.of(CLOSE, PRICES, STATUS, LENT, LIVE)) {
             Harness h = new Harness(request -> request.url().getPath().equals(path) ? failure(status) : null);
             assertStatus(h.service.stocks(ID), status);
         }
@@ -613,12 +614,12 @@ class SnapshotFormPanelServiceTest {
         Set<String> cancelled = ConcurrentHashMap.newKeySet();
         Harness h = new Harness(request -> {
             String path = request.url().getPath();
-            if (List.of(PRICES, STATUS, FX, LENT).contains(path)) return Mono.<ClientResponse>never().doOnCancel(() -> cancelled.add(path));
+            if (List.of(PRICES, STATUS, FX, LENT, LIVE).contains(path)) return Mono.<ClientResponse>never().doOnCancel(() -> cancelled.add(path));
             return path.equals(DETAIL) ? json(withMissingTransactionRate()) : null;
         }, Duration.ofSeconds(2), Duration.ofMillis(100));
         SnapshotFormPanelResponse result = h.service.stocks(ID).block(Duration.ofSeconds(3));
-        assertThat(result.warnings()).containsExactlyInAnyOrder("PRICES_UNAVAILABLE", "MARKET_STATUS_UNAVAILABLE", "TRANSACTION_RATES_UNAVAILABLE", "LENT_HOLDINGS_UNAVAILABLE");
-        assertThat(cancelled).containsExactlyInAnyOrder(PRICES, STATUS, FX, LENT);
+        assertThat(result.warnings()).containsExactlyInAnyOrder("PRICES_UNAVAILABLE", "MARKET_STATUS_UNAVAILABLE", "TRANSACTION_RATES_UNAVAILABLE", "LENT_HOLDINGS_UNAVAILABLE", "LIVE_ASSETS_UNAVAILABLE");
+        assertThat(cancelled).containsExactlyInAnyOrder(PRICES, STATUS, FX, LENT, LIVE);
         assertThat(rows(result, "stockPrices")).containsExactlyElementsOf(closeRows());
     }
 
@@ -631,7 +632,7 @@ class SnapshotFormPanelServiceTest {
             return Mono.<ClientResponse>never().doOnCancel(() -> cancelled.add(path));
         });
         Disposable subscription = h.service.stocks(ID).subscribe(); subscription.dispose();
-        assertThat(started).containsExactlyInAnyOrder(DETAIL, BROKERS, PRICES, STATUS);
+        assertThat(started).containsExactlyInAnyOrder(DETAIL, BROKERS, PRICES, STATUS, LIVE);
         assertThat(cancelled).containsExactlyInAnyOrderElementsOf(started);
     }
 
@@ -697,6 +698,7 @@ class SnapshotFormPanelServiceTest {
             case PRICES -> json(List.of(Map.of("market", "台股", "stockCode", "2330", "price", 9999,
                     "tradingDate", LocalDate.now().toString(), "quoteStatus", "LIVE"),
                     Map.of("market", "美股", "stockCode", "UNHELD", "price", 9999)));
+            case LIVE -> json(Map.of());
             case STATUS -> json(Map.of("twMarketOpen", false, "usMarketOpen", false));
             case FX -> json(Map.of("midRate", 30));
             case "/api/funds" -> json(List.of(Map.of("fundCode", "F1", "twdPerUnit", 999, "active", true)));
