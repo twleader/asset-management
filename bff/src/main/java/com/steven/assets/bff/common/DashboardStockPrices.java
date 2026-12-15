@@ -1,7 +1,4 @@
-package com.steven.assets.bff.dashboard;
-
-import com.steven.assets.bff.common.LatestSnapshotLiveEligibility;
-import com.steven.assets.bff.common.SnapshotEnricher;
+package com.steven.assets.bff.common;
 
 import java.time.Clock;
 import java.time.LocalDate;
@@ -13,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 /** 同一 live-assets 回應的純投影，保留各股票自己的報價時間。 */
-final class DashboardStockPrices {
+public final class DashboardStockPrices {
     private DashboardStockPrices() {}
 
     /**
@@ -48,7 +45,7 @@ final class DashboardStockPrices {
     }
 
     /** 同一輪身份合格才採真正 live tuple，凍結來源不能繼承其他快照的 live 值。 */
-    static List<Map<String, Object>> forSnapshot(Map<String, Object> snapshot, Map<String, Object> live,
+    public static List<Map<String, Object>> forSnapshot(Map<String, Object> snapshot, Map<String, Object> live,
                                                 SnapshotEnricher.SnapshotCloseData close, Clock clock) {
         Object date = snapshot.get("snapshotDate");
         LocalDate basedate = date == null ? null : LocalDate.parse(date.toString());

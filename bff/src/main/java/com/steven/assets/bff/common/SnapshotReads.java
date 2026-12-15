@@ -28,6 +28,10 @@ public final class SnapshotReads {
         return readMap(client.get().uri(LENT_PATH, id));
     }
 
+    public static WebClient.RequestHeadersSpec<?> liveAssetsRequest(WebClient client) {
+        return client.get().uri("/api/market-data/live-assets");
+    }
+
     public static Mono<Map<String, Object>> readMap(WebClient.RequestHeadersSpec<?> request) {
         return read(request, MAP);
     }

@@ -56,7 +56,7 @@
         <div v-if="panelsReady && !dateLoading && !dateError" class="summary-bar" data-testid="snapshot-summary">
           <!-- 總資產 -->
           <div class="sb-item sb-total">
-            <div class="sb-label">🏆 總資產</div>
+            <div class="sb-label">🏆 總資產 · {{ valuationLabel }}</div>
             <div class="sb-val">{{ fmt(summaryTotalAssets) }}</div>
           </div>
           <div class="sb-sep" />
@@ -125,6 +125,12 @@
             <div class="sb-label">預估年配息</div>
             <div class="sb-val sb-dividend">{{ fmt(summaryDividend) }}</div>
           </div>
+        </div>
+        <div v-if="savedSummary && valuationStale" class="lent-warning" role="status">
+          資產估值未能更新，仍顯示上次結果。請重新載入頁面。
+        </div>
+        <div v-if="savedSummary && stocksEnvelope.warnings?.includes('LENT_HOLDINGS_UNAVAILABLE')" class="lent-warning" role="status">
+          出借資料暫時無法取得，台股現值與總資產未計入出借部位。
         </div>
         <div v-if="twLending.warnings.length" class="lent-warning" role="status">
           {{ twLending.warnings.join(' ') }}
@@ -524,6 +530,9 @@
           </div>
         </template>
 
+        <div v-if="savedSummary" class="valuation-note">
+          各檔現值與小計採儀表板的{{ valuationLabel }}，股價欄與展開的券商明細依表單報價顯示。
+        </div>
         <el-tabs v-model="stockTab">
           <!-- 台股 Tab -->
           <el-tab-pane lazy name="tw">
@@ -536,7 +545,7 @@
 
             <div class="tw-toolbar">
               <span v-if="hasLending" class="lent-note">
-                現股依表單股價估值，出借採快照市值。均價、成本、損益、報酬率與配息僅計現股。
+                <template v-if="!savedSummary">現股依表單股價估值，出借採快照市值。</template>均價、成本、損益、報酬率與配息僅計現股。
               </span>
               <span v-if="lendingPending" class="lent-note">出借估值更新中…</span>
               <el-button size="small" :icon="Plus" @click="addStock('台股')">新增台股</el-button>
@@ -1751,7 +1760,9 @@ async function loadFundMasters({ date = form.snapshotDate, context = null, stric
     if (!Array.isArray(list)) throw new Error('基金資料不完整')
     fundMasterMap.value = Object.fromEntries(list.map(master => [master.fundCode, master]))
     for (const { row, code, units } of targets) {
-      if (form.funds.includes(row) && row.fundCode === code && row.units === units) recalcRowCurrentValue(row)
+      if (form.funds.includes(row) && row.fundCode === code && row.units === units) {
+        withoutDirtyChange(() => recalcRowCurrentValue(row))
+      }
     }
   } catch (error) {
     if (read.isCurrent()) {
@@ -1986,7 +1997,10 @@ const stockCost = (s) => s.brokerRows.reduce((a, r) => {
   return a + (r.currency === 'USD' ? Math.round(cost * effectiveRate(r)) : cost)
 }, 0)
 
-const stockValue    = (s) => s.brokerRows.reduce((a, r) => a + calcBrTwdValue(r, s), 0)
+// 已存現值只供合併列、現股損益與小計顯示，券商明細及存檔仍用 calcBrTwdValue。
+const stockValue = s => savedSummary.value
+  ? Number(savedSummary.value.cashValues[`${s.market}_${s.stockCode}`])
+  : s.brokerRows.reduce((a, r) => a + calcBrTwdValue(r, s), 0)
 const stockProfit   = (s) => stockValue(s) - stockCost(s)
 const stockProfitRate = (s) => { const c = stockCost(s); return c > 0 ? stockProfit(s) / c : 0 }
 // 預估配息：優先用 snapshot 儲存當下的值（與 AssetHistory / 其他頁面同源），
@@ -2036,7 +2050,9 @@ const depositDemand = computed(() =>
 )
 
 const fundTotalInvest  = computed(() => form.funds.reduce((s, f) => s + Number(f.investmentAmount || 0), 0))
-const fundTotalValue   = computed(() => form.funds.reduce((s, f) => s + Number(f.currentValue || 0), 0))
+const fundTotalValue   = computed(() => savedSummary.value
+  ? Number(savedSummary.value.totalFundValue)
+  : form.funds.reduce((s, f) => s + Number(f.currentValue || 0), 0))
 const fundTotalProfit  = computed(() => fundTotalValue.value - fundTotalInvest.value)
 const fundTotalDividend = computed(() => form.funds.reduce((s, f) => s + Number(f.estimatedDividend || 0), 0))
 
@@ -2060,7 +2076,7 @@ function onStockDblClick(row) {
   analysisVisible.value = true
 }
 
-const calcGroupedSummary = (stocks) => {
+const calcGroupedSummary = (stocks, displayedValue) => {
   let cost = 0, value = 0, dividend = 0
   for (const stock of stocks) {
     cost     += stockCost(stock)
@@ -2069,7 +2085,7 @@ const calcGroupedSummary = (stocks) => {
   }
   const profit = value - cost
   const profitRate = cost > 0 ? profit / cost : 0
-  return { cost, value, profit, profitRate, dividend }
+  return { cost, value: Number(displayedValue ?? value), profit, profitRate, dividend }
 }
 
 const twCashSummary = computed(() => calcGroupedSummary(twStocks.value))
@@ -2077,10 +2093,10 @@ const hasLending = computed(() => twLending.value.positions.length > 0 || twLend
 const twStockCount = computed(() => twLending.value.stockCount ?? twStocks.value.length)
 const lendingFor = row => twLending.value.positions.find(position => position.stockCode === row.stockCode)
 const twSummary = computed(() => ({
-  ...twCashSummary.value, value: twLending.value.twValue ?? twCashSummary.value.value
+  ...twCashSummary.value, value: Number(savedSummary.value?.twStockValue ?? twLending.value.twValue ?? twCashSummary.value.value)
 }))
-const usSummary  = computed(() => calcGroupedSummary(usStocks.value))
-const ukSummary  = computed(() => calcGroupedSummary(ukStocks.value))
+const usSummary  = computed(() => calcGroupedSummary(usStocks.value, savedSummary.value?.usStockValue))
+const ukSummary  = computed(() => calcGroupedSummary(ukStocks.value, savedSummary.value?.ukStockValue))
 const allSummary = computed(() => calcGroupedSummary(form.stocks))
 
 /**
@@ -2093,12 +2109,11 @@ const allSummary = computed(() => calcGroupedSummary(form.stocks))
  *  - 新增模式（尚無 stored 值）→ 用 reactive 即時計算結果。
  */
 const storedDetail = computed(() => store.currentSnapshot)
-// userEdited 在 onMounted 載入完成後才開始追蹤；一旦使用者改動 deposits/funds/stocks/usdExchangeRate，
-// summary 就切換回 live 重算，讓 KPI 即時反映編輯（修正：原本鎖 stored 導致改在途款項後總資產不變）
+// 顯示同一批估值。僅資產或日期異動才改用表單試算，舊版面板沿用原有邏輯。
 const userEdited = ref(false)
 const pickStored = (storedKey, live, fallback = 0) => {
   if (!isEdit.value || userEdited.value) return Number(live ?? fallback)
-  const stored = storedDetail.value?.[storedKey]
+  const stored = savedSummary.value?.[storedKey] ?? storedDetail.value?.[storedKey]
   return stored != null ? Number(stored) : Number(live ?? fallback)
 }
 
@@ -2106,14 +2121,13 @@ const summaryDeposit = computed(() => pickStored('totalDeposit', depositTotal.va
 const summaryFundValue = computed(() => pickStored('totalFundValue', fundTotalValue.value))
 const summaryFundCost = computed(() => pickStored('totalFundCost', fundTotalInvest.value))
 const summaryFundProfit = computed(() => summaryFundValue.value - summaryFundCost.value)
-// 總資產一律從 bar 上顯示的四個分項（存款 / 台股 / 美股 / 基金）加總，避免 stored totalAssets
-// 與分項顯示值不同步時 bar 算不平（例：stored 抓自 BFF 的快照值，但分項是 reactive 即時值）。
-const summaryTotalAssets = computed(() =>
-  Number(summaryDeposit.value) + Number(summaryFundValue.value)
+const summaryTotalAssets = computed(() => savedSummary.value
+  ? Number(savedSummary.value.totalAssets)
+  : Number(summaryDeposit.value) + Number(summaryFundValue.value)
   + Number(twSummary.value.value) + Number(usSummary.value.value) + Number(ukSummary.value.value))
 // 預估年配息合計 = 股票 + 基金 + 存款預估年利息。編輯模式下、使用者尚未編輯前顯示 DB 凍結值
 // （與 Dashboard 同源，見 spec/design.md「預估配息資料來源」單一資料來源原則）；
-// 使用者改動 deposits/funds/stocks/usdExchangeRate（含 fund units，watcher 為 deep）任一項後，
+// 使用者改動資產任一項後，
 // pickStored 依既有機制自動切換成即時重算，與 summaryFundValue／summaryFundCost 同一套邏輯。
 const summaryDividend = computed(() =>
   pickStored('estimatedAnnualDividend', allSummary.value.dividend + fundTotalDividend.value + depositInterestTotal.value))
@@ -2298,15 +2312,12 @@ function applyEnrichedPrices(prices, rows, metadata = true) {
     applyEnrichedQuote(row, p)
     row.tradingDate = p.tradingDate
     row.priceUpdatedAt = p.updatedAt ?? row.priceUpdatedAt
-    if (metadata && p.stockName && !row.stockName) row.stockName = p.stockName
+    if (metadata && p.stockName && !row.stockName) withoutDirtyChange(() => { row.stockName = p.stockName })
     if (metadata && p.dividendRate != null) row.dividendRate = Number(p.dividendRate)
   }
 }
 
-/** 進編輯頁時，用 BFF detail 已附帶的 mergedStocks 收盤價（與 loadAllPrices 同一 closeMap 來源）
- *  先填 latestPrice，使首次 paint 的 KPI 總額就用「收盤價 × 股數」。
- *  否則 latestPrice 初值為 null → calcBrOriginalValue fallback 用快照凍結的 currentValue（舊暫定價），
- *  待 loadAllPrices 回來才跳成正解，造成總資產「先舊值、過幾秒才更新」的閃動。 */
+/** 先將收盤價帶進報價欄及券商試算，已存估值另由 assetSummary 提供。 */
 function applyMergedClosePrices(mergedStocks) {
   if (!Array.isArray(mergedStocks)) return
   const map = {}
@@ -2461,9 +2472,8 @@ const refreshAllPrices = async () => {
   const context = readScope.capture({ slot: 'manual-prices' })
   refreshingAll.value = true
   try {
-    await loadAllPrices({ context, strict: true, metadata: true })
+    await Promise.all([loadAllPrices({ context, strict: true, metadata: true }), refreshAssetSummary()])
     if (!context.isCurrent()) return
-    userEdited.value = true
     const count = form.stocks.filter(stock => stock.latestPrice != null).length
     if (count > 0) ElMessage.success(`已更新 ${count} 支股票的股價及配息率（${context.date}）`)
     else ElMessage.warning(`找不到 ${context.date} 的股價資料，請稍後再試。`)
@@ -2491,7 +2501,7 @@ const fetchDividendRate = async (row) => {
     } else if (row.market === '台股' && /^0\d/.test(row.stockCode)) {
       ElMessage.warning(`${row.stockCode} 為台灣ETF，請手動填入配息率`)
     }
-    if (result.stockName && !row.stockName) row.stockName = result.stockName
+    if (result.stockName && !row.stockName) withoutDirtyChange(() => { row.stockName = result.stockName })
   } catch {
     if (context.isCurrent()) ElMessage.warning('配息率暫時無法取得，請稍後重試。')
   } finally {
@@ -2595,11 +2605,21 @@ const dateError = ref(null)
 const formBlocked = computed(() => saving.value || loading.value || canonicalReloadRequired.value || dateLoading.value || !!dateError.value || !panelsReady.value || Object.values(copyingPrev).some(Boolean))
 const canSubmit = computed(() => !saving.value && !loading.value && !formBlocked.value && !canonicalReloadRequired.value && loadedFormKey.value === routeKey())
 
-const { twLending, lendingPending } = useSnapshotFormLentPreview({
-  panel: () => isEdit.value && panelsReady.value && loadedFormKey.value === routeKey() ? panelStates.stocks.data : null,
+// 股票區可先獨立呈現，頂端彙整則等四區版本一致。兩處都直接讀同一份估值，
+// 不等待 nextTick 後才設定的 loadedFormKey，避免第一次顯示先出現未含出借的金額。
+const stocksEnvelope = computed(() => isEdit.value && String(panelStates.stocks.data?.snapshotId) === routeKey()
+  ? panelStates.stocks.data : null)
+const savedSummary = computed(() => userEdited.value ? null : stocksEnvelope.value?.data.assetSummary ?? null)
+const valuationStale = ref(false)
+const valuationLabels = { LENT_CLOSE: '快照估值', LIVE: '即時估值', MIXED: '分市場估值', CLOSE: '收盤估值' }
+const valuationLabel = computed(() => valuationLabels[savedSummary.value?.basis]
+  ?? (isEdit.value && !userEdited.value ? '表單試算' : '未儲存試算'))
+const { twLending: draftLending, lendingPending } = useSnapshotFormLentPreview({
+  panel: () => !savedSummary.value && panelsReady.value && loadedFormKey.value === routeKey() ? stocksEnvelope.value : null,
   date: () => form.snapshotDate, stocks: twStocks, cashTotal: () => twCashSummary.value.value,
   stockValue, request: bffApi.snapshotForm.lentPreview
 })
+const twLending = computed(() => savedSummary.value?.lending ?? draftLending.value)
 
 function applyPanelData(panel, envelope) {
   // 切換到新增頁時不會重新跑 panelLoader，忽略上一筆編輯頁尚在途的回應。
@@ -2689,6 +2709,23 @@ const marketStatus = ref({ twMarketOpen: false, usMarketOpen: false })
 let priceTimer = null
 let stopLivePrices = null
 let liveEpoch = 0
+let paused = false
+
+async function refreshAssetSummary() {
+  if (!savedSummary.value || loadedFormKey.value !== routeKey() || formBlocked.value || !livePriceStream.visible()) return
+  const epoch = liveEpoch
+  const read = readScope.capture({ slot: 'asset-summary', accept: () => epoch === liveEpoch
+    && !!savedSummary.value && !formBlocked.value && livePriceStream.visible() })
+  try {
+    const envelope = await bffApi.snapshotForm.stocksPanel(read.routeId, readOptions(read))
+    if (!read.isCurrent()) return
+    panelLoader.replaceValuation(envelope)
+    valuationStale.value = false
+  } catch {
+    if (read.isCurrent()) valuationStale.value = true
+  } finally { read.finish() }
+}
+
 function applyLivePrice(quote) {
   if (readScope.disposed || loadedFormKey.value !== routeKey() || formBlocked.value
     || form.snapshotDate !== marketToday(quote.market)) return
@@ -2706,7 +2743,21 @@ const catchupPrices = createTrailingRefresh(async () => {
   } finally { read.finish() }
 }, { interval: 1000 })
 onMounted(() => {
-  stopLivePrices = livePriceStream.subscribe({ onQuote: applyLivePrice, onCatchup: startPriceAutoRefresh, onPause: () => { liveEpoch++; catchupPrices.cancel(); stopPriceAutoRefresh() } })
+  stopLivePrices = livePriceStream.subscribe({
+    onQuote: applyLivePrice,
+    onCatchup() {
+      // 首次 SSE 連線和恢復可見都會觸發 onCatchup，只有後者需要重讀估值。
+      if (paused) refreshAssetSummary()
+      paused = false
+      startPriceAutoRefresh()
+    },
+    onPause() {
+      paused = true
+      liveEpoch++
+      catchupPrices.cancel()
+      stopPriceAutoRefresh()
+    }
+  })
 })
 
 /**
@@ -2746,7 +2797,10 @@ function startPriceAutoRefresh() {
   for (const quote of livePriceStream.quotes()) applyLivePrice(quote)
   catchupPrices.request()
   priceTimer = setInterval(() => {
-    if (!formBlocked.value && livePriceStream.visible()) catchupPrices.request()
+    if (!formBlocked.value && livePriceStream.visible()) {
+      catchupPrices.request()
+      refreshAssetSummary()
+    }
   }, 2 * 60 * 1000)
 }
 function stopPriceAutoRefresh() {
@@ -2882,6 +2936,7 @@ async function loadFormData() {
 function clearEditDraft() {
   if (stopUserEditedWatch) { stopUserEditedWatch(); stopUserEditedWatch = null }
   userEdited.value = false
+  valuationStale.value = false
   Object.assign(form, { snapshotDate: '', usdExchangeRate: null, notes: '', deposits: [], funds: [], stocks: [] })
   bankOptions.value = []
   brokerOptions.value = []
@@ -2907,8 +2962,12 @@ function activateLoadedForm(context) {
   refreshFundSortable()
   if (stopUserEditedWatch) stopUserEditedWatch()
   userEdited.value = false
+  // 僅追蹤可編輯的資產欄位。排除備註、瀏覽中的行情、載入旗標及報價帶回的配息率。
   stopUserEditedWatch = watch(
-    () => [form.deposits, form.funds, form.stocks, form.usdExchangeRate],
+    () => [form.snapshotDate, form.usdExchangeRate, form.funds,
+      form.deposits.map(d => [d.bankId, d.currency, d.depositType, d.processingDate,
+        d.amount, d.amountStr, d.annualInterestRate, d.annualInterestRateStr]),
+      form.stocks.map(s => [s.market, s.stockCode, s.stockName, s.brokerRows])],
     () => { if (!programmaticChange) userEdited.value = true }, { deep: true, flush: 'sync' }
   )
   loadedFormKey.value = context.routeId
@@ -3117,6 +3176,7 @@ const submit = async () => {
 
 .tw-toolbar { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-bottom: 8px; }
 .tw-toolbar .lent-note { margin-right: auto; font-size: 13px; }
+.valuation-note { color: #475569; font-size: 13px; }
 .lent-detail { line-height: 1.45; font-size: 12px; }
 .lent-note { color: #0369a1; }
 .lent-warning { color: #92400e; font-size: 13px; }

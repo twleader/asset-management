@@ -1,5 +1,6 @@
 package com.steven.assets.bff.dashboard;
 
+import com.steven.assets.bff.common.DashboardStockPrices;
 import com.steven.assets.bff.common.SnapshotEnricher;
 import com.steven.assets.bff.dashboard.dto.DashboardPanelResponse;
 import org.junit.jupiter.api.Test;

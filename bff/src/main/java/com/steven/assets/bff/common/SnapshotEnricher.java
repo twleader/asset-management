@@ -9,6 +9,7 @@ import reactor.core.publisher.Mono;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -51,12 +52,16 @@ public class SnapshotEnricher {
      * EST/EDT 由 JVM `ZoneId` 自動處理。
      */
     public static boolean isCurrentBasedate(LocalDate basedate, String market) {
+        return isCurrentBasedate(basedate, market, Clock.systemUTC());
+    }
+
+    private static boolean isCurrentBasedate(LocalDate basedate, String market, Clock clock) {
         if (basedate == null) return false;
         ZoneId zone;
         if ("美股".equals(market)) zone = US_ZONE;
         else if ("英股".equals(market)) zone = LON_ZONE;
         else zone = TW_ZONE;
-        return basedate.equals(LocalDate.now(zone));
+        return basedate.equals(LocalDate.now(clock.withZone(zone)));
     }
 
     /** 將 closeMap（基準日收盤價）轉換成與即時 /api/market-data/prices 同形狀的 list，priceChange 留空。 */
@@ -313,12 +318,17 @@ public class SnapshotEnricher {
      *                          重算 currentValue / estimatedDividend，使「現值 = 股價 × 股數」自洽。
      *                          僅唯讀頁（Dashboard）使用；會存檔的編輯頁須傳 false 以免覆寫快照凍結值。
      */
-    @SuppressWarnings("unchecked")
     public List<Map<String, Object>> buildMergedStocks(
             Map<String, Object> detail,
             Map<String, BigDecimal> closeMap,
             boolean includeBrokerRows,
             boolean revalueFromClose) {
+        return applyPrices(detail, mergeStockRows(detail, includeBrokerRows), closeMap, revalueFromClose, Clock.systemUTC());
+    }
+
+    /** 僅合併原始持股，等已核對即時資料身分後再決定可用的收盤備援。 */
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> mergeStockRows(Map<String, Object> detail, boolean includeBrokerRows) {
         Object stocksObj = detail.get("stocks");
         if (!(stocksObj instanceof List<?> list) || list.isEmpty()) {
             return Collections.emptyList();
@@ -388,6 +398,12 @@ public class SnapshotEnricher {
             }
         }
 
+        return new ArrayList<>(grouped.values());
+    }
+
+    static List<Map<String, Object>> applyPrices(Map<String, Object> detail, List<Map<String, Object>> result,
+                                                  Map<String, BigDecimal> closeMap, boolean revalueFromClose, Clock clock) {
+        if (result.isEmpty()) return result;
         BigDecimal fxRate = toBigDecimal(detail.get("usdExchangeRate"));
         // 收盤價重算只在「基準日 == 該市場時區今日」時套用（per-market）。過去日期的快照其儲存
         // currentValue 已是該日定案收盤值（且 revalue 在缺收盤/匯率時不可靠），一律保留 stored，
@@ -397,7 +413,6 @@ public class SnapshotEnricher {
         if (basedateObj != null) {
             try { basedate = LocalDate.parse(basedateObj.toString()); } catch (Exception ignored) {}
         }
-        List<Map<String, Object>> result = new ArrayList<>(grouped.values());
         for (Map<String, Object> g : result) {
             String market = asString(g.get("market"));
             String key = market + "_" + g.get("stockCode");
@@ -412,7 +427,7 @@ public class SnapshotEnricher {
             // 僅在「基準日 == 該市場時區今日」時重算（per-market 閘門，Task 122）：過去日期的快照
             // currentValue 已是定案收盤值，保留 stored 與「歷年資產管理」同源。
             // revalueFromClose=false（編輯頁）時略過，維持儲存值供 broker row 以 unitPriceTwd 反推存檔。
-            if (revalueFromClose && isCurrentBasedate(basedate, market)
+            if (revalueFromClose && isCurrentBasedate(basedate, market, clock)
                     && closePrice != null && sh != null && sh.signum() > 0) {
                 BigDecimal priceTwd = ("美股".equals(market) || "英股".equals(market))
                         ? (fxRate != null ? closePrice.multiply(fxRate) : null)

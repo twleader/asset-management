@@ -696,6 +696,50 @@ function openPriceStream() {
   })
 }
 
+// 部分市場仍在前一交易日時，realtime 不含凍結值。只比對估值輸入，完整摘要由原面板提供。
+// 同一批資料若已嘗試重讀，失敗時也保留舊畫面，直到輸入改變或使用者重試。
+const summaryRefreshInputs = { kpis: new WeakMap(), allocation: new WeakMap() }
+function eligibleSummaryMarkets(snapshot, assets) {
+  return ['台股', '美股', '英股'].filter(market => shouldApplyLive(market, snapshot, assets))
+}
+function summaryInputs(markets, assets) {
+  return JSON.stringify([markets, (assets.stocks ?? [])
+    .filter(row => markets.includes(row.market))
+    .map(row => [row.holdingId, row.market, row.stockCode, row.liveValue, row.currentPrice, row.quoteStatus, row.tradingDate])])
+}
+// 頁面在英國換日前載入、換日後才恢復可見時，前後都是 MIXED，但合格市場已變。
+function trackMixedSummary(panel) {
+  return watch(() => panelData(panel)?.cashSummary, summary => {
+    if (summary?.basis !== 'MIXED') return
+    const { snapshot, liveAssets } = panelData(panel)
+    summaryRefreshInputs[panel].set(summary, summaryInputs(eligibleSummaryMarkets(snapshot, liveAssets), liveAssets))
+  }, { flush: 'sync' })
+}
+for (const panel of Object.keys(summaryRefreshInputs)) trackMixedSummary(panel)
+
+function applyRealtimeSummary(panel, next, data) {
+  const summary = next.cashSummary
+  if (!summary) return true
+  const markets = eligibleSummaryMarkets(next.snapshot, data.liveAssets)
+  const realtime = data.cashSummary
+  if (markets.length === 3 && realtime?.basis === 'LIVE'
+      && [realtime.totalAssets, realtime.totalStockValue, realtime.totalTwStockValue,
+        realtime.totalUsStockValue, realtime.totalUkStockValue].every(value => value != null)) {
+    // 只換現股摘要，出借快照由面板的 lentAdjustment 優先顯示。
+    next.cashSummary = realtime
+    return true
+  }
+
+  const incoming = summaryInputs(markets, data.liveAssets)
+  const previous = summaryRefreshInputs[panel].get(summary)
+  if (previous === incoming) return false
+  summaryRefreshInputs[panel].set(summary, incoming)
+  const expected = markets.length === 3 ? 'LIVE' : markets.length ? 'MIXED' : 'CLOSE'
+  if (previous == null && summary.basis === expected && incoming === summaryInputs(markets, next.liveAssets)) return true
+  panelLoader.run(panel, { context: panels[panel].context, preserve: true })
+  return false
+}
+
 async function refreshMarketStatus() {
   if (statusInFlight || !isMounted || !livePriceStream.visible()) return
   statusInFlight = true
@@ -703,17 +747,20 @@ async function refreshMarketStatus() {
   statusController = controller
   const selectedId = selectedSnapshotId.value
   const latestId = snapshots.value[0]?.id
-  const generations = Object.fromEntries(Object.keys(livePrices).map(panel => [panel, panels[panel].generation]))
+  const generations = Object.fromEntries(Object.keys(livePrices)
+    .filter(panel => panels[panel].data && !panels[panel].loading)
+    .map(panel => [panel, panels[panel].generation]))
   try {
     const data = await bffApi.dashboard.realtime({ signal: controller.signal })
-    if (!isMounted || !livePriceStream.visible() || controller.signal.aborted || selectedSnapshotId.value !== selectedId) return
+    if (!isMounted || !livePriceStream.visible() || controller.signal.aborted
+        || selectedSnapshotId.value !== selectedId || snapshots.value[0]?.id !== latestId) return
     const rolloverSnapshot = [latest.value, ...Object.keys(livePrices).map(panel => panelData(panel)?.snapshot)]
       .find(snapshot => isDashboardSnapshotRollover(snapshot, data?.liveAssets, selectedId, latestId))
     if (rolloverSnapshot) {
       refreshLatestSnapshotForRollover(selectedId, data.liveAssets.snapshotDate)
       return
     }
-    for (const panel of Object.keys(livePrices)) {
+    for (const panel of Object.keys(generations)) {
       panelLoader.update(panel, generations[panel], payload => {
         const next = { ...payload.data }
         // Look-through allocation tabs have no stockPrices/liveAssets and must retain
@@ -732,6 +779,7 @@ async function refreshMarketStatus() {
             refreshPanelForLive(panel, selectedId, data.liveAssets.snapshotDate)
             return payload
           }
+          if ((panel === 'kpis' || panel === 'allocation') && !applyRealtimeSummary(panel, next, data)) return payload
         }
         // 資產分類/穿透 tab 不需要 stockPrices 與 liveAssets。
         if (liveMatches && Array.isArray(next.stockPrices) && data?.stockPrices?.length) {
@@ -915,14 +963,11 @@ const filteredHistory = computed(() => {
 const categoryHistory = computed(() => allocationPayload.value?.history ?? [])
 
 const kpiCards = computed(() => {
-  // 整個 dashboard（含 KPI）由 selectedSnapshotId 驅動；liveLatest = 選中快照（含盤中 live overlay）。
-  // 點趨勢圖某點＝onSnapshotChange 換 selectedSnapshotId，與右上下拉同一路徑、一次切換全部。
-  const s = liveLatest.value
+  const s = kpiPayload.value?.snapshot
   if (!s) return []
-  // Use the BFF's matched close-basis total. The live total can change
-  // independently of the verified loan projection during background refresh.
+  const cash = kpiPayload.value.cashSummary
   const lentTotal = kpiPayload.value?.lentAdjustment?.totalAssets
-  const total = Number(lentTotal ?? s.totalAssets ?? 0)
+  const total = Number(lentTotal ?? cash?.totalAssets ?? s.totalAssets ?? 0)
   // 在過濾後的 history 中找選中快照的前一筆
   const h = filteredHistory.value
   const idx = h.findIndex(r => r.snapshotDate === s.snapshotDate)
@@ -971,7 +1016,7 @@ const kpiCards = computed(() => {
       // 殖利率分母用「會生配息／利息的資產」（股票 + 基金現值 + 存款本金）。
       // 分子 estimatedAnnualDividend 已含存款預估年利息（Task 77），分母同步納入存款本金才口徑一致。
       sub: (() => {
-        const yieldBase = Number(s.totalStockValue || 0) + Number(s.totalFundValue || 0) + Number(s.totalDeposit || 0)
+        const yieldBase = Number(cash?.totalStockValue ?? s.totalStockValue ?? 0) + Number(s.totalFundValue || 0) + Number(s.totalDeposit || 0)
         const rate = yieldBase > 0 ? (Number(s.estimatedAnnualDividend || 0) / yieldBase * 100) : 0
         return `殖利率 ${rate.toFixed(2)}%`
       })(),
@@ -1045,11 +1090,10 @@ const pieOption = computed(() => {
   const useLentClose = loan?.twStockValue != null && selected?.selectedAssetClass != null
   const basis = useLentClose ? selected.selectedAssetClass : history
   if (!basis) return {}
-  const live = allocationLiveLatest.value
-  const useLive = !useLentClose && !hoveredHistoryDate.value && live && targetDate === live.snapshotDate
-  const twStock = useLentClose ? loan.twStockValue : (useLive ? live.totalTwStockValue : null) ?? basis.totalTwStockValue
-  const usStock = useLentClose ? loan.usStockValue : (useLive ? live.totalUsStockValue : null) ?? basis.totalUsStockValue
-  const ukStock = useLentClose ? loan.ukStockValue : (useLive ? live.totalUkStockValue : null) ?? basis.totalUkStockValue
+  const cash = !hoveredHistoryDate.value && targetDate === selected?.snapshot?.snapshotDate ? selected.cashSummary : null
+  const twStock = useLentClose ? loan.twStockValue : cash?.totalTwStockValue ?? basis.totalTwStockValue
+  const usStock = useLentClose ? loan.usStockValue : cash?.totalUsStockValue ?? basis.totalUsStockValue
+  const ukStock = useLentClose ? loan.ukStockValue : cash?.totalUkStockValue ?? basis.totalUkStockValue
   const segments = [
     { value: basis.totalTwdDeposit, name: '台幣存款', color: '#3b82f6' },
     { value: basis.totalUsdDeposit, name: '美元存款', color: '#60a5fa' },
@@ -1437,7 +1481,6 @@ function normalizeMergedStocks(stocks) {
 }
 const mergedStocks = computed(() => normalizeMergedStocks(holdingPayload.value?.mergedStocks))
 const stockValueMergedStocks = computed(() => normalizeMergedStocks(stockValuesPayload.value?.mergedStocks))
-const kpiMergedStocks = computed(() => normalizeMergedStocks(kpiPayload.value?.mergedStocks))
 
 const stockMarketTab = ref('台股')
 
@@ -1503,75 +1546,6 @@ function overlayLivePrice(row, snapshot, sourceLiveAssets, sourcePrices) {
     ...(live ? { stockPrice: Number(live.price) } : {})
   }
 }
-
-/**
- * 將 latest snapshot 的總額（totalStockValue / stockProfit / totalAssets）依 per-market 基準日閘門重算。
- * basedate==該市場當地今日的市場才套 live（customTableData × overlayLivePrice，隨 SSE 推播（及每分鐘 realtime 輪詢）更新）；
- * 非今日市場（含昨日快照、今日尚未建檔、跨午夜）維持快照凍結收盤值（= 該基準日收盤）。
- *
- * 「資產總計」僅在三市場皆為今日時採 liveAssets.liveTotalAssets（與「歷年資產管理」最新列同值），
- * 否則一律 per-market 加總，避免把較新交易日收盤洩漏進一個過去基準日的估值。
- * 「預估配息」一律讀 snapshot 凍結值 s.estimatedAnnualDividend（含基金），不前端重算 — 與歷年資產管理同源。
- */
-function withPanelLiveOverlay(s, stocks, live, prices) {
-  if (!s) return null
-  // per-market 基準日閘門：basedate == 該市場當地今日才套 live；非今日市場（含昨日快照、今日尚未
-  // 建檔、週末）一律維持快照凍結收盤值（= 該基準日收盤）。三市場皆非今日 → 走下方 sumOf 全 frozen 分支，
-  // 顯示基準日收盤，與「歷年資產管理」per-market overlay 同源同值。
-  const twLive = shouldApplyLive('台股', s, live)
-  const usLive = shouldApplyLive('美股', s, live)
-  const ukLive = shouldApplyLive('英股', s, live)
-
-  const tw = stocks.filter(row => row.market === '台股')
-  const us = stocks.filter(row => row.market === '美股')
-  const uk = stocks.filter(row => row.market === '英股')
-  const sumOf = (rows, applyLive) => rows.reduce((a, row) => {
-    const r = applyLive ? overlayLivePrice(row, s, live, prices) : row
-    a.value += Number(r.currentValue || 0)
-    a.cost  += Number(r.investmentCost || 0)
-    return a
-  }, { value: 0, cost: 0 })
-
-  const t = sumOf(tw, twLive)
-  const u = sumOf(us, usLive)
-  const k = sumOf(uk, ukLive)
-  const totalStockValue = t.value + u.value + k.value
-  const totalStockCost = t.cost + u.cost + k.cost
-  const stockProfit = totalStockValue - totalStockCost
-  const totalDeposit = Number(s.totalDeposit || 0)
-  const totalFundValue = Number(s.totalFundValue || 0)
-  // 「資產總計」：唯有三市場皆為「基準日==當地今日」時，liveAssets.liveTotalAssets（全 live 口徑）才與
-  // per-market 加總相等，可採用以與「歷年資產管理」最新列同值；只要有任一市場非今日（昨日快照、今日尚未
-  // 建檔、跨午夜），一律用 per-market 加總（非今日市場為基準日凍結收盤），避免把較新收盤洩漏進基準日估值。
-  const allLive = twLive && usLive && ukLive
-  const liveMatchesLatest = dashboardLiveIdentityMatches(s, live,
-    selectedSnapshotId.value, snapshots.value[0]?.id)
-  const totalAssets = allLive && liveMatchesLatest && live.liveTotalAssets != null
-        ? Number(live.liveTotalAssets)
-        : totalDeposit + totalFundValue + totalStockValue
-  const totalTwStockValue = t.value
-  const totalUsStockValue = u.value
-  const totalUkStockValue = k.value
-
-  return {
-    ...s,
-    totalStockValue, totalStockCost, stockProfit,
-    totalAssets, totalTwStockValue, totalUsStockValue, totalUkStockValue
-  }
-}
-
-const liveLatest = computed(() => withPanelLiveOverlay(
-  kpiPayload.value?.snapshot,
-  kpiMergedStocks.value,
-  kpiPayload.value?.liveAssets,
-  livePrices.kpis
-))
-const allocationLiveLatest = computed(() => withPanelLiveOverlay(
-  allocationPayload.value?.snapshot,
-  normalizeMergedStocks(allocationPayload.value?.mergedStocks),
-  allocationPayload.value?.liveAssets,
-  livePrices.allocation
-))
 
 const holdingsLentTotal = computed(() =>
   stockMarketTab.value === '台股' ? holdingPayload.value?.lentAdjustment?.twStockValue : null

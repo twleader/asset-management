@@ -22,7 +22,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 
 class DashboardBffControllerTest {
@@ -58,8 +57,7 @@ class DashboardBffControllerTest {
     @Test
     void realtimeKeepsPerStockTimestampInsteadOfReplacingItWithRootMaximumTimestamp() {
         List<String> requests = new CopyOnWriteArrayList<>();
-        DashboardBffController controller = new DashboardBffController(client(requests), mock(SnapshotEnricher.class),
-                mock(DashboardLookthroughService.class), mock(DashboardPanelService.class));
+        DashboardBffController controller = summaryController(client(requests));
 
         ResponseEntity<Map<String, Object>> response = controller.getRealtime().block();
 

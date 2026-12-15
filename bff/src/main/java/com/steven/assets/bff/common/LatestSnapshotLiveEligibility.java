@@ -25,15 +25,25 @@ public final class LatestSnapshotLiveEligibility {
         return isCurrentDate(date, market, clock);
     }
 
-    /** 僅判斷日期，用於同一基準日歷史查詢的 display fallback，不授權 live overlay。 */
-    public static boolean isCurrentDate(Object date, String market, Clock clock) {
-        if (date == null || clock == null) return false;
-        ZoneId zone = switch (market == null ? "" : market) {
+    private static ZoneId marketZone(String market) {
+        return switch (market == null ? "" : market) {
             case "台股" -> TAIPEI;
             case "美股" -> ZoneId.of("America/New_York");
             case "英股" -> ZoneId.of("Europe/London");
             default -> null;
         };
+    }
+
+    /** 單一報價的交易日必須是市場當地今天，不能用台北日期代替。 */
+    public static boolean isMarketToday(Object date, String market, Clock clock) {
+        ZoneId zone = marketZone(market);
+        return zone != null && LocalDate.now(clock.withZone(zone)).toString().equals(date);
+    }
+
+    /** 僅判斷日期，用於同一基準日歷史查詢的 display fallback，不授權 live overlay。 */
+    public static boolean isCurrentDate(Object date, String market, Clock clock) {
+        if (date == null || clock == null) return false;
+        ZoneId zone = marketZone(market);
         if (zone == null) return false;
         try {
             LocalDate basedate = LocalDate.parse(date.toString());

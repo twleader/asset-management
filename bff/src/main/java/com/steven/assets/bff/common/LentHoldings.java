@@ -81,7 +81,11 @@ public final class LentHoldings {
     /** 表單只輸出唯讀欄位，不把出借登錄混入可編輯的持股。 */
     public static List<Map<String, Object>> formPositions(Map<String, Object> loans, Map<String, Object> detail) {
         if (!hasPositions(loans, detail)) return List.of();
-        return reconcile(loans, detail).stream().map(position -> {
+        return formPositions(reconcile(loans, detail));
+    }
+
+    private static List<Map<String, Object>> formPositions(List<Checked> checked) {
+        return checked.stream().map(position -> {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("stockCode", position.code());
             row.put("stockName", position.source().get("stockName"));
@@ -131,6 +135,26 @@ public final class LentHoldings {
         }
         adjustment.replaceAll((key, value) -> BigDecimal.ZERO);
         return new Valuation(adjustment, Map.of(), List.of(), !positions.isEmpty());
+    }
+
+    /** 原登錄供草稿核對。已存摘要只展示與儀表板總額同一批實際認列的逐檔金額。 */
+    public record FormProjection(List<Map<String, Object>> positions, Map<String, BigDecimal> adjustment,
+                                 Map<String, BigDecimal> included, BigDecimal deposit, BigDecimal fund) {
+        public static final FormProjection EMPTY = new FormProjection(List.of(), Map.of(), Map.of(), null, null);
+    }
+
+    public static FormProjection forForm(Map<String, Object> loans, Map<String, Object> detail) {
+        if (!hasPositions(loans, detail)) return FormProjection.EMPTY;
+        var checked = reconcile(loans, detail);
+        var value = valuation(loans, checked);
+        var included = new LinkedHashMap<String, BigDecimal>();
+        for (var row : value.classified()) {
+            included.put((String) row.get("code"), (BigDecimal) row.get("currentValue"));
+        }
+        BigDecimal deposit = loans.get("assetClassBasis") instanceof Map<?, ?> basis
+                ? decimal(basis.get("totalDeposit")) : null;
+        return new FormProjection(formPositions(checked), value.adjustment(), included,
+                deposit != null ? deposit : value.selectedClass().get("cashValue"), value.selectedClass().get("totalFundValue"));
     }
 
     /** 僅在最新列、detail、出借三者同批時替換歷史列，避免拿即時總額加快照估值。 */

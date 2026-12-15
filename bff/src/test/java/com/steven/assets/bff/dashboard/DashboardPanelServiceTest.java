@@ -55,7 +55,7 @@ class DashboardPanelServiceTest {
             assertThat(result.snapshotId()).isEqualTo(ID);
             assertThat(result.warnings()).isEmpty();
             assertThat(result.data()).containsOnlyKeys("snapshot", "history", "mergedStocks", "stockPrices", "liveAssets",
-                    "lentHoldings", "lentAdjustment");
+                    "cashSummary", "lentHoldings", "lentAdjustment");
             assertNoChildren(result);
             assertThat(rows(result, "history")).extracting(row -> row.get("id")).containsExactly(14, 15);
             assertThat(rows(result, "mergedStocks")).hasSize(4).allSatisfy(row ->
