@@ -12,9 +12,9 @@ import java.util.*;
  */
 @Component
 public final class UsReportCalendar {
-    public static final ZoneId NY=ZoneId.of("America/New_York"),TPE=ZoneId.of("Asia/Taipei");
+    public static final ZoneId NY=UsSessionTimes.NY,TPE=ZoneId.of("Asia/Taipei");
     public static final String VERSION="NYSE_CASH_2026_2028_V1";
-    public static final Set<LocalDate> EARLY_CLOSE=Set.of(LocalDate.of(2026,11,27),LocalDate.of(2026,12,24),LocalDate.of(2027,11,26),LocalDate.of(2028,7,3),LocalDate.of(2028,11,24));
+    public static final Set<LocalDate> EARLY_CLOSE=UsSessionTimes.EARLY_CLOSE;
     private final MarketDataService market;
     public UsReportCalendar(MarketDataService market){this.market=market;}
     public record Session(LocalDate date,Instant open,Instant close){
@@ -27,7 +27,11 @@ public final class UsReportCalendar {
         try{known=market.isTradingDayCachedOnly("美股",date);}catch(RuntimeException unavailable){throw new UsReportProblem("CALENDAR_UNAVAILABLE");}
         if(known==null||known.isEmpty())throw new UsReportProblem("CALENDAR_UNAVAILABLE");return known.get();
     }
-    public Session session(LocalDate date){if(!trading(date))throw new UsReportProblem("NON_TRADING_DAY");return new Session(date,date.atTime(9,30).atZone(NY).toInstant(),date.atTime(EARLY_CLOSE.contains(date)?LocalTime.of(13,0):LocalTime.of(16,0)).atZone(NY).toInstant());}
+    public Session session(LocalDate date){if(!trading(date))throw new UsReportProblem("NON_TRADING_DAY");return new Session(date,date.atTime(9,30).atZone(NY).toInstant(),scheduledClose(date));}
+    /** Wall-clock boundary only. A trading day must be independently established. */
+    public static Instant scheduledClose(LocalDate date) {
+        return UsSessionTimes.scheduledClose(date);
+    }
     public boolean producerWindow(Instant at){ZonedDateTime ny=at.atZone(NY);LocalTime t=ny.toLocalTime();return !t.isBefore(LocalTime.of(9,35))&&t.isBefore(LocalTime.of(10,45))&&session(ny.toLocalDate()).contains(at);}
     public boolean reportWindow(Instant at){ZonedDateTime ny=at.atZone(NY);LocalTime t=ny.toLocalTime();return !t.isBefore(LocalTime.of(9,35))&&t.isBefore(LocalTime.of(10,45))&&session(ny.toLocalDate()).contains(at);}
     public String displayTime(LocalDate session){return session.atTime(9,45).atZone(NY).withZoneSameInstant(TPE).toLocalTime().toString();}

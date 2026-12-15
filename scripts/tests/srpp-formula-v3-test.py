@@ -55,7 +55,12 @@ class FormulaV3Test(unittest.TestCase):
                 value = json.loads(before)
                 self.assertEqual("ASSET_MGMT_SRPP_V3", value["formulaVersion"])
                 self.assertEqual({
+                    "asset-management/backend/src/main/java/com/steven/assets/service/UsCompletedAssetValuation.java",
+                    "asset-management/backend/src/main/java/com/steven/assets/service/StockPriceService.java",
+                    "asset-management/backend/src/main/java/com/steven/assets/service/srpp/us/UsReportCalendar.java",
+                    "asset-management/backend/src/main/java/com/steven/assets/service/srpp/us/UsSessionTimes.java",
                     "asset-management/backend/src/main/java/com/steven/assets/service/LatestAssetsSnapshotService.java",
+
                     "asset-management/backend/src/main/java/com/steven/assets/service/LatestAssetsService.java",
                 }, set(value["calculations"]["assets"]["sourceSha256"]))
                 expected_dividend_sources = {"asset-management/" + source for source in GEN.JAVA_SOURCES}
@@ -67,7 +72,11 @@ class FormulaV3Test(unittest.TestCase):
                 planning = value["calculations"]["cathayUsFundingPlanning"]
                 self.assertEqual("CATHAY_US_FUNDING_PLANNING", planning["calculationId"])
                 self.assertEqual({"asset-management/" + source for source in GEN.CATHAY_PLANNING_JAVA_SOURCES}
-                                 | {"SRPP/" + GEN.CATHAY_PLANNING_PYTHON_SOURCE}, set(planning["sourceSha256"]))
+                                 | {"SRPP/" + GEN.CATHAY_PLANNING_PYTHON_SOURCE,
+                                    "SRPP/scripts/trade_blocker_policy.py",
+                                    "SRPP/scripts/verify_srpp_report_calculations.py",
+                                    "SRPP/scripts/verify_srpp_us_report_calculations.py"},
+                                 set(planning["sourceSha256"]))
                 python_source.write_text("# changed isolated source\n")
                 with self.assertRaisesRegex(ValueError, "FORMULA_V3_SOURCE_OR_ARTIFACT_DRIFT"):
                     GEN.generate(srpp, True)

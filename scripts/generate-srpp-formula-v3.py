@@ -13,6 +13,10 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = "ASSET_MGMT_SRPP_V3"
 CALCULATION_ID = "DIVIDEND_TOPUP_D218_COMPLETED_TWO_SESSIONS_FIXED_WAVE_CUMULATIVE_BUDGET"
 ASSET_JAVA_SOURCES = (
+    "backend/src/main/java/com/steven/assets/service/StockPriceService.java",
+    "backend/src/main/java/com/steven/assets/service/UsCompletedAssetValuation.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportCalendar.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/us/UsSessionTimes.java",
     "backend/src/main/java/com/steven/assets/service/LatestAssetsSnapshotService.java",
     "backend/src/main/java/com/steven/assets/service/LatestAssetsService.java",
 )
@@ -26,6 +30,9 @@ JAVA_SOURCES = (
     "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportFubonOverlay.java",
 )
 ZERO_TARGET_JAVA_SOURCES = (
+    "backend/src/main/java/com/steven/assets/repository/SrppReportRepository.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/report/SrppStrategyAccountCapture.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/report/SrppStrategyAccountRules.java",
     "backend/src/main/java/com/steven/assets/service/srpp/report/SrppZeroTargetExitContext.java",
     "backend/src/main/java/com/steven/assets/service/srpp/report/SrppZeroTargetHighZoneExitCalculator.java",
     "backend/src/main/java/com/steven/assets/service/srpp/report/SrppZeroTargetPortfolioFloor.java",
@@ -35,6 +42,7 @@ ZERO_TARGET_JAVA_SOURCES = (
     "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportExtraCaptureAdapter.java",
     "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportPublisher.java",
     "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportCalendar.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/us/UsSessionTimes.java",
     "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportCaptureAdapter.java",
     "backend/src/main/java/com/steven/assets/service/srpp/us/UsCoreSellCalculator.java",
     # Task 664 adds completed US price evidence to D-236. The existing D-222 source list
@@ -62,6 +70,8 @@ ZERO_TARGET_JAVA_SOURCES = (
 ZERO_TARGET_PYTHON_SOURCES = ("scripts/zero_target_high_zone_exit.py", "scripts/correction_dip.py",
                               "scripts/execution_policy.py", "scripts/reserve_allocation.py")
 CATHAY_PLANNING_JAVA_SOURCES = (
+    "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportReservationCapture.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportPublisher.java",
     "backend/src/main/java/com/steven/assets/service/srpp/report/CathayUsFundingPlanning.java",
     "backend/src/main/java/com/steven/assets/service/srpp/report/SrppPooledFunding.java",
     "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportCaptureAdapter.java",
@@ -98,6 +108,7 @@ def expected(srpp_root: Path) -> str:
     legacy["calculations"]["dividendStabilization"] = {
         "calculationId": CALCULATION_ID, "sourceSha256": hashes}
     reserve_java = (
+        "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/UsCompletedEvidenceRetry.java",
         "backend/src/main/java/com/steven/assets/srpp/SrppReserveAllocation.java",
         "backend/src/main/java/com/steven/assets/srpp/SrppPolicyDocument.java",
         "backend/src/main/java/com/steven/assets/srpp/SrppModuleCalculator.java",
@@ -126,6 +137,10 @@ def expected(srpp_root: Path) -> str:
     reserve_hashes["SRPP/scripts/reserve_allocation.py"] = hashlib.sha256((srpp_root / "scripts/reserve_allocation.py").read_bytes()).hexdigest()
     legacy["calculations"]["reserveAllocation"] = {"calculationId": "REAL_TWD_RESERVE_ALLOCATION_D222", "sourceSha256": reserve_hashes}
     named_java = (
+        "backend/src/main/java/com/steven/assets/service/srpp/report/SrppStrategyAccountCapture.java",
+        "backend/src/main/java/com/steven/assets/service/srpp/report/SrppStrategyAccountRules.java",
+        "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportMediumDipCalculator.java",
+        "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportExtraCaptureAdapter.java",
         "backend/src/main/java/com/steven/assets/srpp/SrppNamedCashRotation.java",
         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportModuleCalculator.java",
         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppNamedRadarSellCalculator.java",
@@ -173,6 +188,9 @@ def expected(srpp_root: Path) -> str:
                        for path in CATHAY_PLANNING_JAVA_SOURCES}
     planning_hashes["SRPP/" + CATHAY_PLANNING_PYTHON_SOURCE] = hashlib.sha256(
         (srpp_root / CATHAY_PLANNING_PYTHON_SOURCE).read_bytes()).hexdigest()
+    for path in ("scripts/trade_blocker_policy.py", "scripts/verify_srpp_report_calculations.py",
+                 "scripts/verify_srpp_us_report_calculations.py"):
+        planning_hashes["SRPP/" + path] = hashlib.sha256((srpp_root / path).read_bytes()).hexdigest()
     legacy["calculations"]["cathayUsFundingPlanning"] = {
         "calculationId": "CATHAY_US_FUNDING_PLANNING", "sourceSha256": planning_hashes}
     return canonical(legacy)

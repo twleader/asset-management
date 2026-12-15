@@ -47,6 +47,7 @@ public class StockPriceService {
     private final StockRepository stockMasterRepo;
     private final PriceQueryService priceQuery;
     private final MarketDataService marketDataService;
+    private final UsCompletedAssetValuation usValuation;
 
     // 「市場是否開盤」單一入口：MarketDataService.isMarketOpenNow（MarketZones 時段 + 交易日含國定假日），
     // 使 getMarketStatus / 交易日曆 / Dashboard 在國定假日顯示「休市」而非「開盤中」。
@@ -120,6 +121,15 @@ public class StockPriceService {
      */
     @Transactional(readOnly = true)
     public LiveAssetsResponse getLiveAssets(AssetSnapshot snapshot) {
+        return getLiveAssets(snapshot, false);
+    }
+
+    /** LatestAssetsService already pins the owner and snapshot in its read-only transaction. */
+    LiveAssetsResponse getLatestAssets(AssetSnapshot snapshot) {
+        return getLiveAssets(snapshot, true);
+    }
+
+    private LiveAssetsResponse getLiveAssets(AssetSnapshot snapshot, boolean useUsValuation) {
         Set<PriceQueryService.PriceKey> holdingKeys = snapshot.getStocks().stream()
                 .map(row -> new PriceQueryService.PriceKey(row.getStockCode(), row.getMarket()))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -135,11 +145,23 @@ public class StockPriceService {
         List<LiveStockItem> stockItems = new ArrayList<>();
         BigDecimal liveStockValue = BigDecimal.ZERO;
         Instant latestUpdate = null;
+        Instant cutoff = Instant.now();
+        Map<String, Optional<PriceQueryService.LivePrice>> usPrices = new HashMap<>();
+        PriceQueryService.DisplaySession usSession = null;
 
         for (StockHolding sh : snapshot.getStocks()) {
-            LocalDate targetTradingDate = priceQuery.displaySession(sh.getMarket()).targetTradingDate();
-            Optional<PriceQueryService.LivePrice> liveOpt =
-                    priceQuery.getDisplayPrice(sh.getStockCode(), sh.getMarket());
+            LocalDate targetTradingDate;
+            Optional<PriceQueryService.LivePrice> liveOpt;
+            if (useUsValuation && "美股".equals(sh.getMarket())) {
+                if (usSession == null) usSession = priceQuery.displaySession("美股");
+                var session = usSession;
+                targetTradingDate = session.targetTradingDate();
+                liveOpt = usPrices.computeIfAbsent(sh.getStockCode(), code ->
+                        usValuation.resolve(code, session, cutoff, priceQuery.getDisplayPrice(code, "美股")));
+            } else {
+                targetTradingDate = priceQuery.displaySession(sh.getMarket()).targetTradingDate();
+                liveOpt = priceQuery.getDisplayPrice(sh.getStockCode(), sh.getMarket());
+            }
             BigDecimal price = null;
             Boolean closed = null;
             String tradingDate = null;

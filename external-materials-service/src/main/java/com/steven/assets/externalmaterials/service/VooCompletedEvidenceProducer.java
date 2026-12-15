@@ -41,10 +41,19 @@ class VooCompletedEvidenceProducer {
     }
 
     void requestCapture() {
+        requestCapture(false);
+    }
+
+    void requestRetry() {
+        requestCapture(true);
+    }
+
+    private void requestCapture(boolean missingOnly) {
         if (!capturing.compareAndSet(false, true)) return;
         Thread.startVirtualThread(() -> {
             try {
-                captureLatest(clock.instant());
+                if (missingOnly) retryLatest(clock.instant());
+                else captureLatest(clock.instant());
             } catch (RuntimeException failed) {
                 log.warn("VOO completion evidence could not be saved (VOO_RECEIPT_STORE_UNAVAILABLE)");
             } finally {
@@ -75,6 +84,10 @@ class VooCompletedEvidenceProducer {
 
     void captureLatest(Instant cutoff) {
         latestEligible(cutoff).ifPresent(this::capture);
+    }
+
+    void retryLatest(Instant cutoff) {
+        latestEligible(cutoff).filter(day -> !store.verified(day, cutoff)).ifPresent(this::capture);
     }
 
     private void capture(LocalDate target) {

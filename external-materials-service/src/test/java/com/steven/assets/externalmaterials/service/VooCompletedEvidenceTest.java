@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessException;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
@@ -28,6 +29,8 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class VooCompletedEvidenceTest {
@@ -45,6 +48,20 @@ class VooCompletedEvidenceTest {
     private final MarketClock clock = new MarketClock(calendar, Clock.fixed(CAPTURE_AT, ZoneOffset.UTC));
     private final VooCompletedEvidenceProducer producer = new VooCompletedEvidenceProducer(calendar, clock, client, null);
     private final List<LocalDate> days = producer.sessions(D);
+
+    @Test
+    void boundedTaipeiRetryRequestsBothIndependentProducers() throws Exception {
+        var voo = mock(VooCompletedEvidenceProducer.class);
+        var holdings = mock(UsPriceBasisProducer.class);
+        var retry = new UsCompletedEvidenceRetry(voo, holdings);
+        retry.retryMissing();
+        verify(voo).requestRetry();
+        verify(holdings).requestCapture();
+        var schedules = UsCompletedEvidenceRetry.class.getDeclaredMethod("retryMissing")
+                .getAnnotationsByType(Scheduled.class);
+        assertThat(schedules).allMatch(s -> "Asia/Taipei".equals(s.zone()))
+                .extracting(Scheduled::cron).containsExactly("0 40 8,11 * * MON-FRI", "0 15 13 * * MON-FRI");
+    }
 
     @Test
     void marketClockUsesNewYorkCompletionEvenOnShortSessionAndHoliday() {
@@ -155,6 +172,8 @@ class VooCompletedEvidenceTest {
             assertThat(read(jdbc, "status", CAPTURE_AT)).isEqualTo("VERIFIED");
             assertThat(read(jdbc, "status", later)).isEqualTo("UNAVAILABLE");
             assertThat(read(jdbc, "reason", later)).isEqualTo("VOO_SOURCE_UNAVAILABLE");
+            assertThat(store.verified(D, CAPTURE_AT)).isTrue();
+            assertThat(store.verified(D, later)).isFalse();
             String partialSources = read(jdbc, "raw_sources_json", later);
             assertThat(JSON.readTree(partialSources)).hasSize(5);
             assertThat(partialSources).doesNotContain("sensitive source response");
@@ -168,7 +187,44 @@ class VooCompletedEvidenceTest {
                     + "(schema_version,symbol,completed_date,captured_at,status,evidence_json,evidence_sha256,raw_sources_json,raw_sources_sha256)"
                     + " VALUES(1,'VOO','2026-12-04',now(),'VERIFIED','{}','wrong','{}','wrong')"))
                     .isInstanceOf(DataAccessException.class).hasMessageContaining("check constraint");
+            if (historical == null) assertDelayedDecember14Publication(jdbc, store);
         }
+    }
+
+    private void assertDelayedDecember14Publication(JdbcTemplate jdbc, VooCompletedEvidenceStore store)
+            throws Exception {
+        LocalDate target = LocalDate.parse("2026-12-14");
+        Instant first = Instant.parse("2026-12-14T23:00:00Z");
+        Instant morning = Instant.parse("2026-12-15T00:40:00Z");
+        Instant noon = Instant.parse("2026-12-15T03:40:00Z");
+        Instant afternoon = Instant.parse("2026-12-15T05:15:00Z");
+        var days = producer.sessions(target);
+        var window = new VooCompletedSourceWindow(days.getFirst(), target);
+        var raw = synthetic(days);
+        var shortNasdaq = synthetic(days.subList(0, 319)).get("nasdaq");
+        var emptyFinmind = "{\"status\":200,\"data\":[]}".getBytes(StandardCharsets.UTF_8);
+        var sources = mock(VooCompletedSourcePort.class);
+        for (var vendor : window.urls().keySet()) {
+            byte[] full = raw.get(vendor);
+            if ("nasdaq".equals(vendor)) when(sources.fetch(vendor, window)).thenReturn(shortNasdaq, full);
+            else if ("finmind".equals(vendor)) when(sources.fetch(vendor, window)).thenReturn(emptyFinmind, emptyFinmind, full);
+            else when(sources.fetch(vendor, window)).thenReturn(full);
+        }
+        for (var at : List.of(first, morning, noon, afternoon)) {
+            var fixed = new MarketClock(calendar, Clock.fixed(at, ZoneOffset.UTC));
+            var capture = new VooCompletedEvidenceProducer(calendar, fixed, sources, store);
+            if (at.equals(first)) capture.captureLatest(at);
+            else capture.retryLatest(at);
+        }
+        assertThat(jdbc.queryForList("""
+                SELECT coalesce(reason,status) FROM srpp_voo_completed_evidence
+                 WHERE completed_date=? ORDER BY captured_at,sequence_id
+                """, String.class, target)).containsExactly("VOO_NASDAQ_IDENTITY_OR_COUNT_INVALID",
+                        "VOO_FINMIND_SOURCE_COUNT_INVALID", "VERIFIED");
+        assertThat(store.verified(target, morning)).isFalse();
+        assertThat(store.verified(target, noon.minusNanos(1))).isFalse();
+        assertThat(store.verified(target, noon)).isTrue();
+        for (var vendor : window.urls().keySet()) verify(sources, times(3)).fetch(vendor, window);
     }
 
     private void assertRejected(Map<String, byte[]> raw, List<VooCompletedEvidenceProof.CashRow> cash, String reason) {
@@ -233,9 +289,9 @@ class VooCompletedEvidenceTest {
         put(raw, "yahoo", yahoo.toString());
         put(raw, "nasdaq", nasdaq.toString());
         put(raw, "finmind", """
-                {"status":200,"data":[{"date":"2026-12-04","stock_id":"VOO","Open":100,"High":105.01,
+                {"status":200,"data":[{"date":"%s","stock_id":"VOO","Open":100,"High":105.01,
                 "Low":99,"Close":103.13,"Volume":103}]}
-                """);
+                """.formatted(days.getLast()));
         put(raw, "vanguardIdentity", "{\"portId\":\"0968\",\"fundIdentifier\":\"VOO\",\"isETF\":true}");
         put(raw, "vanguardProfile", "{\"cusip\":\"922908363\",\"iovTicker\":\"VOO.IV\",\"isETF\":true,\"fundSplits\":[]}");
         put(raw, "vanguardDistributions", """

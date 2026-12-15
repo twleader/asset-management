@@ -10,13 +10,13 @@ import java.util.List;
  * ScheduleListView 專屬 BFF（「公開資訊」分組，Requirement 36）。
  *
  * <p>回傳系統所有自動排程的**人工維護靜態清單**。排程分屬三個服務：
- * {@code business-services}（34 個）、{@code external-materials-service}（43 個）與
+ * {@code business-services}（37 個）、{@code external-materials-service}（45 個）與
  * {@code bff}（1 個；Requirement 143／Task 421 新增的 {@code NginxGatewayFailureLogTailer}，
  * 是 bff 服務有史以來第一個 {@code @Scheduled} 元件）。
  * 此頁為唯讀資訊展示，故不做跨服務反射探索、不入 DB、不設管理端點。
  *
- * <p><b>計數慣例：以 {@code @Scheduled} 方法計，一法一筆。</b>external 43 筆對應 46 個標註
- * （{@code TwClosurePoller} 與台股官方收盤對帳各為一法兩標、各併為一筆；富邦股利同步也是一法兩標；Task 228 直接以 {@code grep '@Scheduled'} 逐檔核對重新校正此數，
+ * <p><b>計數慣例：以 {@code @Scheduled} 方法計，一法一筆。</b>
+ * （{@code TwClosurePoller}、台股官方收盤對帳、富邦股利同步與美股完成日資料補抓各為一法兩標、各併為一筆；Task 228 直接以 {@code grep '@Scheduled'} 逐檔核對重新校正此數，
  * 修正了 Task 228 之前既已存在、與此清單無關的計數漂移；Task 337 新增 {@code CommodityPricePoller} 的
  * 每分鐘即時報價與收盤後校正兩筆，各一法一筆，不套用一法兩標的合併規則）。
  *
@@ -45,7 +45,7 @@ import java.util.List;
 
  *   <li>external-materials-service：TwseIndexPoller、PricePoller、TaiexIndexPoller、TwClosurePoller、
  *       FundDividendPoller、NewsPoller、StockFundamentalPoller、KrStockPoller、FundNavPoller、DividendPersister、
- *       IntradayTickRefresher、HistoricalBackfillService、ExchangeRatePoller、ClosePersister、
+ *       IntradayTickRefresher、HistoricalBackfillService、ExchangeRatePoller、ClosePersister、UsCompletedEvidenceRetry、
  *       UsValuationDerivationScheduler、CommodityPricePoller、EtfNavPoller、FubonIntradayPriceVolumeSyncService、
  *       FubonHistoricalDailyCandleSyncService、FubonIntradayTechnicalSyncService</li>
  *   <li>bff：NginxGatewayFailureLogTailer（Requirement 143／Task 421）</li>
@@ -66,7 +66,7 @@ public class SchedulePublicBffController {
     private static final String NYC = "America/New_York";
     private static final String LON = "Europe/London";
 
-    /** 全系統排程清單（82 筆）。順序刻意先業務服務、再外部行情服務、再 BFF 閘道觀測服務，前端再依 category 分組。 */
+    /** 全系統排程清單（83 筆）。順序刻意先業務服務、再外部行情服務、再 BFF 閘道觀測服務，前端再依 category 分組。 */
     private static final List<ScheduledJobDto> JOBS = List.of(
             new ScheduledJobDto(BUSINESS, "資產快照", "每日台美股庫存歷史保存",
                     "每分鐘檢查權威交易日曆；各市場一般交易收盤六小時後保存每位使用者的系統庫存一次，台股19:30、美股紐約22:00（提前收盤日19:00），依市場交易日期歸檔，最多保留3.5年（42個曆月），過期每分鐘清理；清理不限交易日，無日曆或跨當地午夜不補造歷史",
@@ -254,6 +254,9 @@ public class SchedulePublicBffController {
             new ScheduledJobDto(EXTERNAL, "收盤落庫", "美股收盤價校正",
                     "用 FinMind 校正並覆寫美股當日收盤價",
                     "交易日 18:00", "0 0 18 * * MON-FRI", NYC),
+            new ScheduledJobDto(EXTERNAL, "收盤落庫", "美股完成日資料補抓",
+                    "依美東 18:00 與交易日曆選取最近完成日，僅補尚未通過核對的 VOO 六來源與美股持倉價基（每輪最多 32 檔），不改寫即時行情",
+                    "台北週一至週五 08:40、11:40、13:15", "0 40 8,11 * * MON-FRI；0 15 13 * * MON-FRI", TPE),
             new ScheduledJobDto(EXTERNAL, "收盤落庫", "英股收盤價落庫",
                     "把 Redis 英股收盤價 dump 進 DB",
                     "交易日 16:32", "0 32 16 * * MON-FRI", LON),
@@ -338,7 +341,7 @@ public class SchedulePublicBffController {
                     "每 15 秒", "fixedDelay=15000ms", "")
     );
 
-    /** GET /api/bff/schedule-list —— 回傳全系統排程清單（82 筆靜態資料）。 */
+    /** GET /api/bff/schedule-list —— 回傳全系統排程清單（83 筆靜態資料）。 */
     @GetMapping
     public List<ScheduledJobDto> list() {
         return JOBS;

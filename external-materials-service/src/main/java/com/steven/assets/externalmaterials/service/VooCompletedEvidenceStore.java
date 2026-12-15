@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -13,6 +14,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Repository
 class VooCompletedEvidenceStore {
+    // Never filter on status here. A newer failure supersedes an older success.
+    private static final String LATEST = """
+            SELECT status, reason, evidence_sha256, raw_sources_sha256 FROM srpp_voo_completed_evidence
+             WHERE symbol = 'VOO' AND schema_version = 1 AND completed_date = ? AND captured_at <= ?
+             ORDER BY captured_at DESC, sequence_id DESC LIMIT 1
+            """;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
 
@@ -56,6 +63,12 @@ class VooCompletedEvidenceStore {
             first.getYear(), target.getYear());
     }
 
+    boolean verified(LocalDate day, Instant cutoff) {
+        var asOf = OffsetDateTime.ofInstant(cutoff.truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
+        return Boolean.TRUE.equals(jdbc.query(LATEST,
+                rs -> rs.next() && "VERIFIED".equals(rs.getString(1)), day, asOf));
+    }
+
     void append(LocalDate day, Instant capturedAt, String reason, String body, String raw) {
         String status = reason == null ? "VERIFIED" : "UNAVAILABLE";
         String bodyHash = VooCompletedEvidenceProof.hash(body);
@@ -63,11 +76,8 @@ class VooCompletedEvidenceStore {
         var captureTime = OffsetDateTime.ofInstant(capturedAt, ZoneOffset.UTC);
         transactions.executeWithoutResult(tx -> {
             jdbc.query("SELECT pg_advisory_xact_lock(652, ?)", rs -> null, Math.toIntExact(day.toEpochDay()));
-            boolean repeat = jdbc.query("""
-                SELECT status, reason, evidence_sha256, raw_sources_sha256 FROM srpp_voo_completed_evidence
-                 WHERE symbol = 'VOO' AND schema_version = 1 AND completed_date = ? AND captured_at <= ?
-                 ORDER BY captured_at DESC, sequence_id DESC LIMIT 1
-                """, rs -> rs.next() && status.equals(rs.getString(1)) && Objects.equals(reason, rs.getString(2))
+            boolean repeat = jdbc.query(LATEST,
+                rs -> rs.next() && status.equals(rs.getString(1)) && Objects.equals(reason, rs.getString(2))
                     && bodyHash.equals(rs.getString(3)) && rawHash.equals(rs.getString(4)), day, captureTime);
             if (!repeat) {
                 jdbc.update("""

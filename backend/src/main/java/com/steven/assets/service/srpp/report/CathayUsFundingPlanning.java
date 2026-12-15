@@ -36,6 +36,14 @@ public final class CathayUsFundingPlanning {
         return enabled.isBoolean() && enabled.booleanValue();
     }
 
+    /** Historical packages keep their original dual-currency reconciliation and reservation semantics. */
+    public static boolean twdSettlement(JsonNode model) {
+        JsonNode policy = model.path("execution_policy").path("cathay_us_funding_planning");
+        JsonNode reserveCandidates = policy.path("report_candidates_are_reservations");
+        return enabled(model) && "TWD".equals(policy.path("settlement_currency").textValue())
+                && reserveCandidates.isBoolean() && !reserveCandidates.booleanValue();
+    }
+
     public static ObjectNode evaluate(long owner, LocalDate session, Instant cutoff, JsonNode assets, JsonNode model,
                                       JsonNode bankRate) {
         LocalDate valuationDate = cutoff.atZone(TAIPEI).toLocalDate();

@@ -24,10 +24,17 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
     private final VooCompletedEvidenceReader vooEvidence;
     private final DistributionAdjustedPriceService priceAdjustment;
 
-    @Autowired
+    private final SrppStrategyAccountCapture strategy;
     public SrppReportExtraCaptureAdapter(PriceQueryService prices,MarketDataService market,TradingRadarService radar,
             StockPriceHistoryRepository history,StockDividendHistoryRepository dividends,TechnicalIndicatorService indicators,ObjectMapper mapper,ExchangeRateHistoryRepository fxHistory,
             VooCompletedEvidenceReader vooEvidence, DistributionAdjustedPriceService priceAdjustment){
+        this(prices,market,radar,history,dividends,indicators,mapper,fxHistory,vooEvidence,priceAdjustment,null);
+    }
+    @Autowired
+    public SrppReportExtraCaptureAdapter(PriceQueryService prices,MarketDataService market,TradingRadarService radar,
+            StockPriceHistoryRepository history,StockDividendHistoryRepository dividends,TechnicalIndicatorService indicators,ObjectMapper mapper,ExchangeRateHistoryRepository fxHistory,
+            VooCompletedEvidenceReader vooEvidence, DistributionAdjustedPriceService priceAdjustment, SrppStrategyAccountCapture strategy){
+        this.strategy = strategy;
         this.prices=prices;this.market=market;this.radar=radar;this.history=history;this.dividends=dividends;this.indicators=indicators;this.mapper=mapper;this.fxHistory=fxHistory;
         this.vooEvidence=vooEvidence;this.priceAdjustment=priceAdjustment;
     }
@@ -137,8 +144,23 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
             }
             String sourceId="market:"+key;sources.set(sourceId,body);SourceQuality quality=assess(body,date,Instant.now());source(vector,sourceId,body,at,quality.coverage(),quality.validation());
         }
-        for(String id:List.of("payroll","tax","core-state","global-pace","regime","short-sleeve","us-tactical","dca-identity","topup-state","report-reservations")){if(frozenSources.has(id))continue;ObjectNode unavailable=sources.putObject(id);unavailable.put("status","UNAVAILABLE");unavailable.put("reason",id.toUpperCase(Locale.ROOT).replace('-','_')+"_CANONICAL_SOURCE_UNAVAILABLE");source(vector,id,unavailable,at,"NONE","UNAVAILABLE");}
-        if(SrppZeroTargetHighZoneExitCalculator.current(model)&&!frozenSources.has(SrppZeroTargetHighZoneExitCalculator.STATE)){
+        String exitKey = SrppZeroTargetHighZoneExitCalculator.STATE;
+        if (strategy != null && SrppStrategyAccountRules.enabled(model)) {
+            String policyHash = frozenSources.path("policy").path("bundleHash").asText();
+            if (!frozenSources.has("topup-state")) {
+                ObjectNode topup = strategy.topup(ownerId, date, assets, policyHash);
+                sources.set("topup-state", topup);
+                String coverage = topup.path("coverage").asText();
+                source(vector,"topup-state",topup,at,coverage,"NONE".equals(coverage) ? "UNAVAILABLE" : "VERIFIED");
+            }
+            if (SrppZeroTargetHighZoneExitCalculator.current(model) && !frozenSources.has(exitKey)) {
+                ObjectNode exits = strategy.exitState(ownerId, date, model, assets, policyHash);
+                sources.set(exitKey, exits);
+                source(vector,exitKey,exits,at,exits.path("coverage").asText(),"UNAVAILABLE");
+            }
+        }
+        for(String id:List.of("payroll","tax","core-state","global-pace","regime","short-sleeve","us-tactical","dca-identity","topup-state","report-reservations")){if(frozenSources.has(id)||sources.has(id))continue;ObjectNode unavailable=sources.putObject(id);unavailable.put("status","UNAVAILABLE");unavailable.put("reason",id.toUpperCase(Locale.ROOT).replace('-','_')+"_CANONICAL_SOURCE_UNAVAILABLE");source(vector,id,unavailable,at,"NONE","UNAVAILABLE");}
+        if(SrppZeroTargetHighZoneExitCalculator.current(model)&&!frozenSources.has(exitKey)&&!sources.has(exitKey)){
             ObjectNode unavailable=JsonNodeFactory.instance.objectNode().put("verified",false).put("coverage","NONE").put("status","UNAVAILABLE").put("ownerUserId",ownerId).put("tradingDate",date.toString()).put("policyBundleSha256",frozenSources.path("policy").path("bundleHash").asText()).put("source_ref","CANONICAL_SOURCE_UNAVAILABLE").put("reason","D236_ZERO_TARGET_EXIT_STATE_CANONICAL_SOURCE_UNAVAILABLE");sources.set(SrppZeroTargetHighZoneExitCalculator.STATE,unavailable);source(vector,SrppZeroTargetHighZoneExitCalculator.STATE,unavailable,at,"NONE","UNAVAILABLE");
         }
         Instant completedAt=Instant.now();vector.forEach(v->((ObjectNode)v).put("capturedAt",completedAt.toString()));return new ExtraCapture(sources,vector);

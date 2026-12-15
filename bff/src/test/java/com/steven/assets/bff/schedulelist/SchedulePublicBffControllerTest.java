@@ -24,12 +24,21 @@ class SchedulePublicBffControllerTest {
     }
 
     @Test
-    @DisplayName("排程清單完整列出 37 個業務、44 個外部行情與 1 個 BFF 閘道觀測工作")
+    @DisplayName("排程清單完整列出 37 個業務、45 個外部行情與 1 個 BFF 閘道觀測工作")
     void 項目數正確() {
-        assertThat(jobs()).hasSize(82);
+        assertThat(jobs()).hasSize(83);
         assertThat(jobs()).filteredOn(j -> "業務服務".equals(j.service())).hasSize(37);
-        assertThat(jobs()).filteredOn(j -> "外部行情服務".equals(j.service())).hasSize(44);
+        assertThat(jobs()).filteredOn(j -> "外部行情服務".equals(j.service())).hasSize(45);
         assertThat(jobs()).filteredOn(j -> "BFF 閘道觀測服務".equals(j.service())).hasSize(1);
+    }
+
+    @Test void usCompletedRetryShowsAllTaipeiTimesAsOneJob() {
+        assertThat(jobs()).filteredOn(j -> "美股完成日資料補抓".equals(j.name())).singleElement().satisfies(job -> {
+            assertThat(job.service()).isEqualTo("外部行情服務");
+            assertThat(job.zone()).isEqualTo("Asia/Taipei");
+            assertThat(job.cron()).isEqualTo("0 40 8,11 * * MON-FRI；0 15 13 * * MON-FRI");
+            assertThat(job.description()).contains("美東 18:00", "VOO", "32 檔", "不改寫即時行情");
+        });
     }
 
     @Test void dailyInventoryDescribesMarketClosePlusSixHoursAndBoundedHistory() {

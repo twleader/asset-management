@@ -7,6 +7,7 @@ import com.steven.assets.repository.SrppReportRepository.ReservationRef;
 import com.steven.assets.srpp.SrppJcs;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,6 +44,11 @@ public class SrppReportReservationCapture {
         });
         logCache(owner);
         return List.copyOf(out);
+    }
+    /** The NY session uses both Taiwan report slots. Isolate a failed read from US publication. */
+    @Transactional(readOnly=true, propagation=Propagation.REQUIRES_NEW)
+    public ObjectNode readUsReportSource(long owner, LocalDate sessionDate, String currentPolicy) {
+        return readReportSource(owner,sessionDate,"22:00",currentPolicy);
     }
     @Transactional(readOnly=true)
     public ObjectNode readReportSource(long owner,LocalDate date,String slot,String currentPolicy){
@@ -91,6 +97,7 @@ public class SrppReportReservationCapture {
                 ||!ref.inputHash().equals(snapshot.path("inputSnapshotSha256").asText())||!ref.contentHash().equals(report.path("contentSha256").asText())
                 ||!ref.stateHash().equals(snapshot.path("sourceVector").path("core-state").path("sha256").asText()))throw new SrppReportProblem("UPSTREAM_INVALID");
         ObjectNode summary=JsonNodeFactory.instance.objectNode();ArrayNode candidates=summary.putArray("bondCandidates"),rows=summary.putArray("reportRows");
+        Boolean skipCandidates=null;
         for(JsonNode module:report.path("modules")){int index=0;for(JsonNode leg:module.path("data").path("legs")){
             int legIndex=index++;
             if("BOND_D130_D195".equals(module.path("moduleId").asText())){
@@ -99,12 +106,37 @@ public class SrppReportReservationCapture {
             if(!"ACTIONABLE_FOR_REPORT".equals(leg.path("status").asText()))continue;
             JsonNode quantity=leg.path("units").isNull()?leg.path("lots"):leg.path("units");
             if(quantity.isMissingNode()||new BigDecimal(quantity.asText()).signum()<=0||SATELLITE_STRATEGIES.contains(leg.path("strategy").asText()))continue;
+            if(namedCapacity(module,leg)){
+                if(skipCandidates==null)skipCandidates=nonReservingPolicy(snapshot,scope.policy());
+                if(skipCandidates)continue;
+            }
             String key=report.path("sharedCalculationId").asText()+"/"+module.path("moduleId").asText()+"/"+legIndex;
             ObjectNode row=rows.addObject();row.put("origin","REPORT");row.putNull("decisionRunId");row.put("reservationId",SrppJcs.sha256Hex("REPORT/"+key));row.set("calculationRunId",report.path("calculationRunId"));row.set("sharedCalculationId",report.path("sharedCalculationId"));row.set("tradingDate",identity.path("tradingDate"));row.set("reportSlot",identity.path("reportSlot"));row.set("policyBundleSha256",identity.path("policyBundleSha256"));row.set("moduleId",module.path("moduleId"));row.put("legIndex",legIndex);
             for(String field:List.of("symbol","market","strategy","action","lots","units","amount","currency","fees"))row.set(field,leg.path(field));
             row.put("status","ACTIVE");row.putNull("linkedOrderId");row.putNull("linkedFillId");
         }}
         return summary;
+    }
+    static boolean namedCapacity(JsonNode module,JsonNode leg){
+        if(!"STRATEGIC_BUY_GATES".equals(module.path("moduleId").textValue())
+                ||!"BUY".equals(leg.path("action").textValue())||!"台股".equals(leg.path("market").textValue())
+                ||!"TWD".equals(leg.path("currency").textValue()))return false;
+        String symbol=leg.path("symbol").asText(),strategy=leg.path("strategy").asText();
+        return (SrppReportMediumDipCalculator.STRATEGY.equals(strategy)&&Set.of("0050","00881").contains(symbol))
+                ||(SrppReportMediumDipCalculator.PLAN_STRATEGY.equals(strategy)&&"00881".equals(symbol));
+    }
+    // Only the exact policy frozen with this historical package can exempt its sizing candidates.
+    static boolean nonReservingPolicy(JsonNode snapshot,String bundle){
+        JsonNode policy=SrppJcs.parseStrict(snapshot.path("inputBundleJcs").asText()).at("/sources/policy");
+        String rawModel=policy.path("rawModelBytes").asText();
+        if(!CathayUsFundingPlanning.twdSettlement(SrppJcs.parseStrict(rawModel)))return false;
+        ObjectNode manifest=(ObjectNode)SrppJcs.parseStrict(policy.path("rawManifestBytes").asText());
+        if(!bundle.equals(policy.path("bundleHash").asText())||!bundle.equals(manifest.path("POLICY_BUNDLE_SHA256").asText())
+                ||!SrppJcs.sha256Hex(rawModel).equals(manifest.path("files").path("assumptions/model_inputs.json").asText()))
+            throw new SrppReportProblem("UPSTREAM_INVALID");
+        manifest.remove("POLICY_BUNDLE_SHA256");
+        if(!bundle.equals(SrppJcs.hash(manifest)))throw new SrppReportProblem("UPSTREAM_INVALID");
+        return true;
     }
     private static ObjectNode identity(ReservationRef ref){
         var s=ref.scope();ObjectNode identity=JsonNodeFactory.instance.objectNode();identity.put("ownerUserId",s.owner()).put("consumer",ref.consumer()).put("tradingDate",s.date().toString()).put("reportSlot",s.slot()).put("policyBundleSha256",s.policy()).put("swaggerSha256",s.swagger());

@@ -5,6 +5,9 @@ import com.fasterxml.jackson.databind.node.*;
 import com.steven.assets.repository.UsReportRepository;
 import com.steven.assets.service.srpp.report.*;
 import com.steven.assets.srpp.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.*;
@@ -15,16 +18,54 @@ import static com.steven.assets.service.srpp.us.UsReportReadPort.*;
 @Service
 public class UsReportPublisher {
     public static final String VERSION="US_REPORT_CALCULATOR_V1";
+    private static final Logger LOG=LoggerFactory.getLogger(UsReportPublisher.class);
     private static final JsonNodeFactory J=JsonNodeFactory.instance;
     private final UsReportRepository repository;private final UsReportCapturePort capture;private final SrppReportAuthority authority;private final UsReportCalendar calendar;
-    public UsReportPublisher(UsReportRepository repository,UsReportCapturePort capture,SrppReportAuthority authority,UsReportCalendar calendar){this.repository=repository;this.capture=capture;this.authority=authority;this.calendar=calendar;}
+    private final SrppReportReservationCapture reservations;
+    private final SrppStrategyAccountCapture accounts;
+    @Autowired
+    public UsReportPublisher(UsReportRepository repository,UsReportCapturePort capture,SrppReportAuthority authority,
+                             UsReportCalendar calendar,SrppReportReservationCapture reservations,SrppStrategyAccountCapture accounts){
+        this.repository=repository;this.capture=capture;this.authority=authority;this.calendar=calendar;
+        this.reservations=reservations;this.accounts=accounts;
+    }
+    public UsReportPublisher(UsReportRepository repository,UsReportCapturePort capture,SrppReportAuthority authority,UsReportCalendar calendar){
+        this(repository,capture,authority,calendar,null,null);
+    }
     @Transactional
     public List<Saved> publishOwner(long owner,LocalDate date,SupportedPolicy policy,String swagger){
         if(!authority.matches(policy)||!policy.bundleHash().equals(authority.decision().policy().bundleHash()))throw new UsReportProblem("POLICY_UNSUPPORTED");
         repository.lockOwner(owner);Map<String,UsReportRepository.State> states=new LinkedHashMap<>();Set<String> watched=new TreeSet<>();LocalDate earliest=null;
         for(String consumer:List.of("Codex","Claude")){var state=repository.state(owner,consumer);states.put(consumer,state);for(JsonNode n:state.wrapper().path("ledger").path("states")){watched.add(n.path("stock_code").asText());try{LocalDate basis=LocalDate.parse(n.path("basis_date").asText());if(earliest==null||basis.isBefore(earliest))earliest=basis;}catch(RuntimeException invalid){throw new UsReportProblem("UPSTREAM_INVALID");}}}
+        // Read history once before the time-sensitive asset and bank quote capture. Both consumers see the same evidence.
+        JsonNode model=authority.model();
+        boolean twd=CathayUsFundingPlanning.twdSettlement(model)&&SrppZeroTargetHighZoneExitCalculator.current(model);
+        ObjectNode reserved=null;
+        if(twd&&reservations!=null)try{
+            reserved=reservations.readUsReportSource(owner,date,policy.bundleHash());
+        }catch(RuntimeException unavailable){
+            LOG.warn("US report reservation source unavailable for session {}, keeping the unavailable receipt",date);
+        }
         var frozen=capture.capture(owner,date,watched,earliest);if(!date.equals(frozen.capturedAt().atZone(UsReportCalendar.NY).toLocalDate())||!calendar.producerWindow(frozen.capturedAt()))throw new UsReportProblem("OUTSIDE_REPORT_WINDOW");
+        if(twd)frozen=withOwnerEvidence(frozen,owner,date,model,policy.bundleHash(),reserved);
         List<Saved> saved=new ArrayList<>();for(String consumer:List.of("Codex","Claude"))saved.add(publish(new Scope(owner,consumer,"US",date,UsReportRequest.SLOT,policy.bundleHash(),swagger,VERSION),frozen,states.get(consumer),Instant.now()));return List.copyOf(saved);
+    }
+    private UsReportCapturePort.Frozen withOwnerEvidence(UsReportCapturePort.Frozen frozen,long owner,LocalDate date,
+                                                        JsonNode model,String policy,ObjectNode reserved){
+        ObjectNode sources=frozen.sources().deepCopy(),vector=frozen.sourceVector().deepCopy();
+        Instant at=frozen.capturedAt();
+        if(reserved!=null)UsReportCaptureAdapter.source(sources,vector,"report-reservations",reserved,at,
+                reserved.path("coverage").asText(),reserved.path("status").asText());
+        JsonNode fx=sources.path(CathayUsFundingPlanning.SOURCE).path("bankFx");
+        if(fx.isObject())UsReportCaptureAdapter.source(sources,vector,"fx",fx,at,"COMPLETE","VERIFIED");
+        if(accounts!=null&&sources.path("assets").isObject())try{
+            ObjectNode state=accounts.exitState(owner,date,model,SrppReportModuleCalculator.normalize(sources.path("assets")),policy);
+            if(state!=null)UsReportCaptureAdapter.source(sources,vector,"zero-target-exit-state",state,at,
+                    state.path("coverage").asText(),"UNAVAILABLE");
+        }catch(RuntimeException unavailable){
+            LOG.warn("US report exit state unavailable for session {}, keeping the unavailable receipt",date);
+        }
+        return new UsReportCapturePort.Frozen(sources,vector,at);
     }
     /** Package-private deterministic seam; production always enters through publishOwner's transaction/fence. */
     Saved publish(Scope scope,UsReportCapturePort.Frozen frozen,UsReportRepository.State state,Instant at){
