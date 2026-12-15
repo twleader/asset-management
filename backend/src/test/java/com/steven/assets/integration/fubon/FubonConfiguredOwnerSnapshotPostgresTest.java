@@ -312,8 +312,10 @@ class FubonConfiguredOwnerSnapshotPostgresTest {
         assertThat(inventoryService.syncManual(false).outcome()).isEqualTo(FubonOutcome.ROLLED_BACK);
         org.mockito.Mockito.verify(holdingCostCache, org.mockito.Mockito.never()).publish(any());
         tx(() -> { em.clear(); var snapshot = snapshots.findById(snapshotId).orElseThrow();
-            assertThat(snapshot.getStocks().stream().filter(s -> s.getBroker().getCode().equals("fubon"))
-                    .findFirst().orElseThrow().getShares()).isEqualByComparingTo("1");
+            var stock = snapshot.getStocks().stream().filter(s -> s.getBroker().getCode().equals("fubon"))
+                    .findFirst().orElseThrow();
+            assertThat(stock.getShares()).isEqualByComparingTo("1");
+            assertThat(stock.getTransactionDate()).isNull();
             assertThat(snapshot.getTotalStockValue()).isEqualByComparingTo("70");
             assertThat(snapshot.getTotalAssets()).isEqualByComparingTo("190"); });
     }
@@ -325,19 +327,19 @@ class FubonConfiguredOwnerSnapshotPostgresTest {
         assertThat(result.reason()).isEqualTo("DB_COMMITTED_CACHE_UPDATE_FAILED");
         assertThat(result.replaceCount()).isEqualTo(1);
         assertThat(result.snapshotId()).isEqualTo(snapshotId);
-        tx(() -> {
-            em.clear();
-            assertThat(snapshots.findById(snapshotId).orElseThrow().getStocks().stream()
-                    .filter(stock -> stock.getBroker().getCode().equals("fubon")).findFirst().orElseThrow().getInvestmentCost())
-                    .isEqualByComparingTo("37.04");
-        });
+        assertCommittedInventoryCostAndDate();
         org.mockito.Mockito.doReturn(true).when(holdingCostCache).publish(any());
         assertThat(inventoryService.syncManual(false).outcome()).isEqualTo(FubonOutcome.SUCCESS);
+        assertCommittedInventoryCostAndDate();
+    }
+
+    private void assertCommittedInventoryCostAndDate() {
         tx(() -> {
             em.clear();
-            assertThat(snapshots.findById(snapshotId).orElseThrow().getStocks().stream()
-                    .filter(stock -> stock.getBroker().getCode().equals("fubon")).findFirst().orElseThrow().getInvestmentCost())
-                    .isEqualByComparingTo("37.04");
+            var persisted = snapshots.findById(snapshotId).orElseThrow().getStocks().stream()
+                    .filter(stock -> stock.getBroker().getCode().equals("fubon")).findFirst().orElseThrow();
+            assertThat(persisted.getInvestmentCost()).isEqualByComparingTo("37.04");
+            assertThat(persisted.getTransactionDate()).isEqualTo(DATE);
         });
     }
 

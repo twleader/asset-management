@@ -312,10 +312,33 @@ class FubonSnapshotLockPostgresTest {
     }
 
     @Test
+    void inventoryDatePersistsWithChangedSharesAndRespectsManualDatesOnReplay() {
+        replaceFubon();
+        assertFubonDate(TODAY);
+        manualFullUpdate(TODAY, "2330", "3", "37.04", "60", "買", TODAY.minusDays(1));
+        replaceFubon();
+        assertFubonDate(TODAY.minusDays(1));
+        manualFullUpdate(TODAY, "2330", "3", "37.04", "60", "買", null);
+        replaceFubon();
+        assertFubonDate(null);
+    }
+
+    private void assertFubonDate(LocalDate expectedDate) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            entityManager.clear();
+            StockHolding persisted = holdingForBroker(snapshotRepository.findById(snapshotId).orElseThrow(), "fubon");
+            assertThat(persisted.getShares()).isEqualByComparingTo("3");
+            assertThat(persisted.getTransactionDate()).isEqualTo(expectedDate);
+        });
+    }
+
+    @Test
     void precisionOverflowRollsBackTheWholePartialReplacement() {
         assertThatThrownBy(() -> writer.replace(9L, snapshotId, TODAY, List.of(
                 new FubonInventoryWriter.PreparedPosition(
                         "1111", 1, new BigDecimal("12.345"), new BigDecimal("20"), "第一筆"),
+                new FubonInventoryWriter.PreparedPosition(
+                        "2330", 3, new BigDecimal("12.345"), new BigDecimal("20"), "台積電"),
                 new FubonInventoryWriter.PreparedPosition(
                         "9999", 9_999_999_999L, new BigDecimal("1000000000"),
                         new BigDecimal("1000000000"), "溢位筆")), false))
@@ -328,6 +351,8 @@ class FubonSnapshotLockPostgresTest {
             assertThat(unchanged.getStocks()).extracting(StockHolding::getStockCode)
                     .containsExactlyInAnyOrder("2330", "0050");
             assertThat(unchanged.getStocks()).noneMatch(row -> "1111".equals(row.getStockCode()));
+            assertThat(holdingForBroker(unchanged, "fubon").getTransactionDate()).isEqualTo(TODAY.minusDays(90));
+            assertThat(holdingForBroker(unchanged, "fubon").getShares()).isEqualByComparingTo("1");
             assertThat(unchanged.getTotalStockValue()).isEqualByComparingTo("60");
             assertThat(unchanged.getTotalAssets()).isEqualByComparingTo("60");
         });

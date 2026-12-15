@@ -27,6 +27,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** Atomic replacement of the Fubon Taiwan stock scope; adapter I/O is completed before entry. */
 @Service
@@ -131,10 +132,9 @@ public class FubonInventoryWriter {
             BigDecimal dividendRate = null;
             BigDecimal estimatedDividend = null;
             Integer displayOrder = null;
-            java.time.LocalDate previousTransactionDate = null;
+            LocalDate transactionDate = inventoryTransactionDate(old, shares, queryDate);
             if (old.size() == 1) {
                 StockHolding previous = old.getFirst();
-                previousTransactionDate = previous.getTransactionDate();
                 displayOrder = previous.getDisplayOrder();
                 if (isPositiveRate(previous.getDividendRate())) {
                     dividendRate = previous.getDividendRate();
@@ -169,7 +169,7 @@ public class FubonInventoryWriter {
             replacement.setCurrency("TWD");
             replacement.setOriginalCurrencyValue(null);
             replacement.setTransactionType(null);
-            replacement.setTransactionDate(previousTransactionDate);
+            replacement.setTransactionDate(transactionDate);
             replacement.setTransactionExchangeRate(null);
             replacement.setDisplayOrder(displayOrder);
             if (old.size() != 1) snapshot.getStocks().add(replacement);
@@ -186,6 +186,16 @@ public class FubonInventoryWriter {
             });
         }
         return new CommitResult(snapshot.getId(), sorted.size(), emptyConfirmed, HoldingCostSnapshot.capture(snapshot));
+    }
+
+    // Inventory identifies the trading day we observed a quantity change, not an individual fill.
+    private static LocalDate inventoryTransactionDate(List<StockHolding> old, BigDecimal shares, LocalDate queryDate) {
+        if (old.isEmpty()) return queryDate;
+        BigDecimal previousShares = old.stream().map(StockHolding::getShares).reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (previousShares.compareTo(shares) != 0) return queryDate;
+
+        LocalDate previousDate = old.getFirst().getTransactionDate();
+        return old.stream().allMatch(row -> Objects.equals(previousDate, row.getTransactionDate())) ? previousDate : null;
     }
 
     private void requireCurrentDate(LocalDate queryDate) {
