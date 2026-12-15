@@ -41,4 +41,21 @@ class SrppD238TopupTest {
     @Test void bestLevelLimitCannotConsumeWorseAskDepth()throws Exception{
         ObjectNode sizing=SrppReportStateTopupCalculatorTest.sizingInput();for(JsonNode level:sizing.path("levels"))((ObjectNode)level).put("askVolumeLots",1);sizing.put("bestLevelOnly",true);JsonNode out=SrppReportTopupSizing.calculate(sizing);assertThat(new BigDecimal(out.path("limitPrice").asText())).isEqualByComparingTo(sizing.path("levels").get(0).path("askPrice").asText());assertThat(out.path("lots").asInt()).isEqualTo(1);
     }
+
+    @Test void onlyVerifiedBearAliasesReplaceOrdinaryTopups() throws Exception {
+        for (String alias : List.of("BEAR", "REBALANCE_BEAR_WINDOW")) {
+            var f = frame();
+            ObjectNode input = f.frozen().input(), vector = f.frozen().sourceVector();
+            ObjectNode source = input.withObject("sources").putObject("regime").put("verified",true)
+                    .put("ownerUserId",7).put("tradingDate",f.frozen().facts().date().toString())
+                    .put("policyBundleSha256",f.policy().bundleHash()).put("coverage","COMPLETE").put("mode",alias);
+            ObjectNode proof = vector.putObject("regime").put("validation","VERIFIED").put("coverage","COMPLETE")
+                    .put("sha256",SrppJcs.hash(source));
+            var modules = calculate(rebuild(f,input,vector),model());
+            assertThat(topup(modules).toString()).contains("BEAR_SEQUENCE_REPLACES_TOPUP").doesNotContain("ACTIONABLE_FOR_REPORT");
+            assertThat(modules.get(9).toString()).contains("BEAR_ROTATION_PAUSED");
+            proof.put("validation","UNAVAILABLE");
+            assertThat(actionable(topup(calculate(rebuild(f,input,vector),model()))).path("lots").asInt()).isPositive();
+        }
+    }
 }

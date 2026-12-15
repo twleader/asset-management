@@ -197,14 +197,14 @@ public final class SrppReportModuleCalculator {
                 if(self){
                     if(current.compareTo(target)>=0)throw new Gap("TOPUP_TARGET_REACHED");
                     JsonNode regime=extra.path("regime");
-                    if(ownerSource(regime,f,p.bundleHash())&&"VERIFIED".equals(f.sourceVector().path("regime").path("validation").asText())){
-                        String mode=regime.path("mode").asText();if("DEFENSIVE".equals(mode))throw new Gap("DEFENSIVE_MODE_BLOCK");if("REBALANCE_BEAR_WINDOW".equals(mode))throw new Gap("BEAR_SEQUENCE_REPLACES_TOPUP");
+                    if(verifiedRegime(regime,f,p)){
+                        String mode=regimeMode(regime);if("DEFENSIVE".equals(mode))throw new Gap("DEFENSIVE_MODE_BLOCK");if("BEAR".equals(mode))throw new Gap("BEAR_SEQUENCE_REPLACES_TOPUP");
                     }
                     JsonNode tradability=f.input().path("sources").path("tradability:"+code);
                     if("VERIFIED".equals(f.sourceVector().path("tradability:"+code).path("validation").asText())){
                         if(!"PASS".equals(tradability.path("status").asText()))throw new Gap("TOPUP_TRADABILITY_UNAVAILABLE_OR_BLOCK");
                     }else bestOnly=true;
-                }else{JsonNode account=state.path("executionAccount");if(!account.path("verified").asBoolean()||account.path("ownerUserId").asLong(-1)!=f.input().path("ownerUserId").asLong(-2)||!"國泰證券".equals(account.path("broker").asText())||!"HIGH_DIVIDEND_TOPUP".equals(account.path("subaccount").asText()))throw new Gap("TOPUP_EXECUTION_ACCOUNT_UNAVAILABLE");if(!state.path("stopState").path("verified").asBoolean()||!state.path("stopState").path("symbols").path(code).isBoolean())throw new Gap("TOPUP_STOP_HISTORY_UNAVAILABLE");if(state.path("stopState").path("symbols").path(code).asBoolean())throw new Gap("INDIVIDUAL_TOPUP_STOPPED_RESTART_REQUIRES_ACCEPTED_DECISION");String mode=state.path("mode").asText();if(!Set.of("NORMAL","DEFENSIVE","REBALANCE_BEAR_WINDOW").contains(mode))throw new Gap("EXACT_REGIME_UNAVAILABLE");if(!"NORMAL".equals(mode))throw new Gap(mode.equals("DEFENSIVE")?"DEFENSIVE_MODE_BLOCK":"BEAR_SEQUENCE_REPLACES_TOPUP");if(!state.path("tradability").path(code).path("verified").asBoolean()||!"PASS".equals(state.path("tradability").path(code).path("status").asText()))throw new Gap("TOPUP_TRADABILITY_UNAVAILABLE_OR_BLOCK");JsonNode scheduled=state.path("scheduledUnfilled");if(!scheduled.path("verified").asBoolean()||!scheduled.path("items").isArray())throw new Gap("SCHEDULED_UNFILLED_DCA_UNAVAILABLE");for(JsonNode row:scheduled.path("items"))if(code.equals(row.path("symbol").asText())){ObjectNode proof=scheduledDcaExemption(model,((ObjectNode)state.deepCopy()).put("coverage","COMPLETE").put("tradingDate",row.path("scheduledDate").asText()).set("items",F.arrayNode().add(row)),f.input().path("ownerUserId").asLong(),LocalDate.parse(row.path("scheduledDate").asText()),code);BigDecimal nominal=required(row.get("amountTwd"));if(!YearMonth.from(LocalDate.parse(row.path("scheduledDate").asText())).equals(YearMonth.from(f.facts().date())))throw new Gap("SCHEDULED_DCA_CURRENT_MONTH_UNVERIFIED");if(!proof.path("exempt").asBoolean()||nominal.signum()<0||nominal.compareTo(required(row.get("amount")))>0)throw new Gap("SCHEDULED_DCA_IDENTITY_UNVERIFIED");dca=dca.add(nominal);}}
+                }else{JsonNode account=state.path("executionAccount");if(!account.path("verified").asBoolean()||account.path("ownerUserId").asLong(-1)!=f.input().path("ownerUserId").asLong(-2)||!"國泰證券".equals(account.path("broker").asText())||!"HIGH_DIVIDEND_TOPUP".equals(account.path("subaccount").asText()))throw new Gap("TOPUP_EXECUTION_ACCOUNT_UNAVAILABLE");if(!state.path("stopState").path("verified").asBoolean()||!state.path("stopState").path("symbols").path(code).isBoolean())throw new Gap("TOPUP_STOP_HISTORY_UNAVAILABLE");if(state.path("stopState").path("symbols").path(code).asBoolean())throw new Gap("INDIVIDUAL_TOPUP_STOPPED_RESTART_REQUIRES_ACCEPTED_DECISION");String mode=regimeMode(state);if(!Set.of("NORMAL","DEFENSIVE","BEAR").contains(mode))throw new Gap("EXACT_REGIME_UNAVAILABLE");if(!"NORMAL".equals(mode))throw new Gap(mode.equals("DEFENSIVE")?"DEFENSIVE_MODE_BLOCK":"BEAR_SEQUENCE_REPLACES_TOPUP");if(!state.path("tradability").path(code).path("verified").asBoolean()||!"PASS".equals(state.path("tradability").path(code).path("status").asText()))throw new Gap("TOPUP_TRADABILITY_UNAVAILABLE_OR_BLOCK");JsonNode scheduled=state.path("scheduledUnfilled");if(!scheduled.path("verified").asBoolean()||!scheduled.path("items").isArray())throw new Gap("SCHEDULED_UNFILLED_DCA_UNAVAILABLE");for(JsonNode row:scheduled.path("items"))if(code.equals(row.path("symbol").asText())){ObjectNode proof=scheduledDcaExemption(model,((ObjectNode)state.deepCopy()).put("coverage","COMPLETE").put("tradingDate",row.path("scheduledDate").asText()).set("items",F.arrayNode().add(row)),f.input().path("ownerUserId").asLong(),LocalDate.parse(row.path("scheduledDate").asText()),code);BigDecimal nominal=required(row.get("amountTwd"));if(!YearMonth.from(LocalDate.parse(row.path("scheduledDate").asText())).equals(YearMonth.from(f.facts().date())))throw new Gap("SCHEDULED_DCA_CURRENT_MONTH_UNVERIFIED");if(!proof.path("exempt").asBoolean()||nominal.signum()<0||nominal.compareTo(required(row.get("amount")))>0)throw new Gap("SCHEDULED_DCA_IDENTITY_UNVERIFIED");dca=dca.add(nominal);}}
                 verifyTopupBook(body,f,p.acquisitionMinutes());ObjectNode input=F.objectNode();input.put("tierLots",tier.path("tierLots").asInt());input.put("remainingDailyLots",remainingDay);input.put("remainingWeeklyLots",remainingWeek);amount(input,"total",f.facts().totalAssets());amount(input,"current",current);amount(input,"group",group);amount(input,"equity",equity);input.set("targetWeight",model.path("detailed_target_allocation_2027").get(code));input.set("groupCap",high.path("aggregate_hard_cap"));input.set("equityCap",model.path("execution_policy").path("dynamic_allocation_policy_d141").path("normal_equity_cap"));amount(input,"settledTwd",settled);amount(input,"payableTwd",payable);amount(input,"reservedFunds",reservedFunds.add(pendingFunds));amount(input,"reservedFees",reservedFees.add(pendingFees));amount(input,"reservedSymbolValue",reservedSymbols.getOrDefault(code,ZERO).add(pendingSymbols.getOrDefault(code,ZERO)));amount(input,"reservedGroupValue",reservedGroup.add(pendingGroup));amount(input,"reservedEquityValue",reservedEquity.add(pendingEquity));amount(input,"unfilledDca",dca);amount(input,"termTwd",f.facts().termDeposits());amount(input,"termFloor",p.termFloor().multiply(DailyDecisionCalculator.inflation(p,f.facts().date())));amount(input,"totalFloor",p.totalFloor().multiply(DailyDecisionCalculator.inflation(p,f.facts().date())));amount(input,"feeRate",p.feeRate());input.set("levels",body.path("book").path("levels"));if(bestOnly)input.put("bestLevelOnly",true);if(d218!=null&&!self)input.set("maximumDebitTwd",d218.path("budget_ceiling_twd"));ObjectNode sizing=SrppReportTopupSizing.calculate(input,aggregateEquityHardCapEnabled);m.receipt("D198_FULL:"+code,sizing.path("lots").asInt()>0?"PASS":"BLOCK",sizing.path("reason").asText(),(self?List.of(ref,"policy","report-reservations","assets","ledger"):List.of(ref,"policy","report-reservations","topup-state","assets","ledger")));if(sizing.path("lots").asInt()>0)options.add(new TopupOption(code,normalized,leg,sizing));else ((ArrayNode)leg.path("blockingReasons")).add(sizing.path("reason").asText());m.receipt("D175:"+code,"PASS",fresh,List.of(ref));}catch(IllegalArgumentException failure){String reason=failure.getMessage();((ArrayNode)leg.path("blockingReasons")).add(reason);if(reason.contains("UNAVAILABLE")||reason.contains("UNVERIFIED")||reason.contains("STALE"))m.missing(reason+":"+code);m.receipt("TOPUP_GATES:"+code,reason.contains("UNAVAILABLE")||reason.contains("UNVERIFIED")?"UNAVAILABLE":"BLOCK",reason,(self?List.of(ref,"policy"):List.of(ref,"policy","topup-state")));}m.legs.add(leg);}
         options.sort(Comparator.comparing(TopupOption::normalized).reversed().thenComparing(TopupOption::code));for(int index=0;index<options.size();index++){TopupOption option=options.get(index);m.ranking.add(option.code());ObjectNode leg=option.leg();if(index==0){leg.put("status","ACTIONABLE_FOR_REPORT");leg.put("action","BUY");leg.put("broker","國泰證券");leg.put("subaccount","HIGH_DIVIDEND_TOPUP");leg.put("lots",option.sizing().path("lots").asInt());for(String key:List.of("limitPrice","amount","fees"))leg.set(key,option.sizing().path(key));leg.put("rankingReason","LARGEST_NORMALIZED_REMAINING_TARGET_GAP");for(String rule:TOPUP_REQUIRED_RECEIPTS){
                     String status="PASS",reason="QUALIFIED_D198_FULL_CAPTURED_HARD_GATES";
@@ -427,7 +427,7 @@ public final class SrppReportModuleCalculator {
         m.legs.add(leg);
     }
     /** D152/156 capacity arithmetic with formally verified live regime input, no monthly proxy. */
-    public static ObjectNode regimeCapacity(JsonNode live,JsonNode dynamic,JsonNode funding,BigDecimal total,BigDecimal cash,BigDecimal bonds,BigDecimal equity,BigDecimal inflation){if(!live.path("verified").asBoolean())throw new Gap("LIVE_REGIME_UNVERIFIED");String mode=live.path("mode").asText();if(!Set.of("BULL","BEAR","NEUTRAL").contains(mode))throw new Gap("LIVE_REGIME_UNVERIFIED");ObjectNode out=F.objectNode();BigDecimal termFloor=required(funding.get("twd_term_deposit_floor_twd")).multiply(inflation),livingFloor=required(funding.get("twd_living_reserve_floor_twd")).multiply(inflation),livingCeiling=required(funding.get("twd_living_reserve_ceiling_twd")).multiply(inflation),living=cash.subtract(termFloor).max(ZERO);out.put("livingRefill",dec(livingCeiling.subtract(living).max(ZERO)));out.put("deployableLiving",dec(mode.equals("BEAR")?living.subtract(livingFloor).max(ZERO).min(required(funding.get("bear_max_living_reserve_deployment_twd")).multiply(inflation)):ZERO));BigDecimal equityFloor=required(dynamic.get("normal_equity_floor")),bondFloor=required(dynamic.get("total_bond_floor"));out.put("equityFloor",dec(total.multiply(equityFloor)));out.put("bondFloor",dec(total.multiply(bondFloor)));out.put("rotationCapacity",dec(equity.subtract(total.multiply(live.path("preRetirementRotation").asBoolean()?required(dynamic.get("pre_retirement_rotation_equity_floor")):equityFloor)).max(ZERO)));out.put("bearBondCapacity",dec(mode.equals("BEAR")?bonds.multiply(required(dynamic.get("bear_bond_sale_max_share"))).min(bonds.subtract(total.multiply(bondFloor)).max(ZERO)):ZERO));
+    public static ObjectNode regimeCapacity(JsonNode live,JsonNode dynamic,JsonNode funding,BigDecimal total,BigDecimal cash,BigDecimal bonds,BigDecimal equity,BigDecimal inflation){if(!live.path("verified").asBoolean())throw new Gap("LIVE_REGIME_UNVERIFIED");String mode=regimeMode(live);if(!Set.of("BULL","BEAR","NEUTRAL").contains(mode))throw new Gap("LIVE_REGIME_UNVERIFIED");ObjectNode out=F.objectNode();BigDecimal termFloor=required(funding.get("twd_term_deposit_floor_twd")).multiply(inflation),livingFloor=required(funding.get("twd_living_reserve_floor_twd")).multiply(inflation),livingCeiling=required(funding.get("twd_living_reserve_ceiling_twd")).multiply(inflation),living=cash.subtract(termFloor).max(ZERO);out.put("livingRefill",dec(livingCeiling.subtract(living).max(ZERO)));out.put("deployableLiving",dec(mode.equals("BEAR")?living.subtract(livingFloor).max(ZERO).min(required(funding.get("bear_max_living_reserve_deployment_twd")).multiply(inflation)):ZERO));BigDecimal equityFloor=required(dynamic.get("normal_equity_floor")),bondFloor=required(dynamic.get("total_bond_floor"));out.put("equityFloor",dec(total.multiply(equityFloor)));out.put("bondFloor",dec(total.multiply(bondFloor)));out.put("rotationCapacity",dec(equity.subtract(total.multiply(live.path("preRetirementRotation").asBoolean()?required(dynamic.get("pre_retirement_rotation_equity_floor")):equityFloor)).max(ZERO)));out.put("bearBondCapacity",dec(mode.equals("BEAR")?bonds.multiply(required(dynamic.get("bear_bond_sale_max_share"))).min(bonds.subtract(total.multiply(bondFloor)).max(ZERO)):ZERO));
         if(mode.equals("BULL")&&!live.path("fullStateEvolution").asBoolean()){BigDecimal anchor=required(live.get("anchor")),high=required(live.get("highWater")),price=required(live.get("price"));if(anchor.signum()<=0||high.signum()<=0||price.signum()<=0||high.compareTo(price)<0)throw new Gap("BULL_STATE_UNVERIFIED");BigDecimal gain=div(high,anchor).subtract(ONE),pullback=ONE.subtract(div(price,high));out.put("gainAboveAnchor",dec(gain));out.put("pullback",dec(pullback));int next=live.path("nextBatch").asInt(-1);JsonNode rung=dynamic.path("bull_ladder_d156").path(next);if(next<0||rung.isMissingNode())throw new Gap("BULL_STATE_UNVERIFIED");BigDecimal budget=required(live.get("lockedBudget"));boolean eligible=gain.compareTo(required(rung.get("gain_above_anchor")))>=0&&pullback.compareTo(required(rung.get("pullback_from_high_watermark")))>=0&&live.path("cooldownVerified").asBoolean();out.put("ladderAmount",dec(eligible?budget.multiply(required(rung.get("share_of_window_budget"))).min(required(out.get("rotationCapacity"))).min(dynamic.has("daily_core_retention_d216")?SrppReportStateCalculator.bullSaleCapacity(dynamic,total,equity):required(out.get("rotationCapacity"))):ZERO));}return out;}
     /** An aggregate deposit value cannot certify the remaining D-224 reserve allowances. */
     private static boolean usesD224BearReserves(JsonNode execution, boolean reserveAllocationEnabled) {
@@ -445,23 +445,139 @@ public final class SrppReportModuleCalculator {
         return true;
     }
 
-    static ObjectNode regime(DecisionInputCapturePort.Frozen f,Policy p,JsonNode model,JsonNode extra){
-        M m=new M("ROTATION_AND_REGIME_CAPACITY","D152_SETTLED_RESERVE_AGE_AND_D156_BULL_BEAR_ACTUAL_SESSION_LADDERS",List.of("policy","assets","regime","classifications","calendar"));JsonNode source=extra.path("regime"),e=model.path("execution_policy"),rotation=model.path("execution_policy_overrides").path("rotation_equity_floor_d141");
-        try{if(!ownerSource(source,f,p.bundleHash())||!"COMPLETE".equals(source.path("coverage").asText()))throw new Gap("OWNER_BOUND_LIVE_REGIME_AND_STATE_UNAVAILABLE");boolean d222=SrppReserveAllocation.enabled(model);
-            boolean d224Bear=usesD224BearReserves(e,d222)&&"BEAR".equals(source.path("mode").asText());
-            BigDecimal equity=classifiedValue(f,"STOCK"),bonds=d222?nonEmergencyBondEtfs(f):classifiedValue(f,"BOND");ObjectNode dynamic=e.path("dynamic_allocation_policy_d141").deepCopy();dynamic.set("pre_retirement_rotation_equity_floor",rotation.get("pre_retirement_rotation_equity_floor"));ObjectNode live=source.deepCopy();live.put("verified",true);live.put("fullStateEvolution",true);if(!source.path("rotationCompleted").isBoolean())throw new Gap("RECONCILED_ROTATION_COMPLETION_STATE_UNAVAILABLE");boolean early=!f.facts().date().isAfter(LocalDate.parse(rotation.path("active_end").asText("2028-06-30")))&&(!f.facts().date().isAfter(LocalDate.parse(rotation.path("pre_retirement_end").asText("2027-06-30")))||!source.path("rotationCompleted").asBoolean());live.put("preRetirementRotation",early);ObjectNode result=regimeCapacity(live,dynamic,e.path("stock_purchase_funding_policy_d150"),f.facts().totalAssets(),f.facts().totalDeposits(),bonds,equity,DailyDecisionCalculator.inflation(p,f.facts().date()));if(d224Bear){
-                // Report only the independent non-emergency ETF floor/capacity from the reconciled sleeve.
-                result.putNull("deployableLiving");
-                result.putNull("livingRefill");
-            }else if(d222){BigDecimal factor=DailyDecisionCalculator.inflation(p,f.facts().date()),termRoom=f.facts().termDeposits().subtract(p.termFloor().multiply(factor)).max(ZERO),cashRoom=f.facts().totalDeposits().subtract(p.totalFloor().multiply(factor)).max(ZERO);BigDecimal living=termRoom.min(cashRoom).min(required(e.path("reserve_allocation_d222").get("living_term_deposit_twd_2026_real")).multiply(factor));result.put("deployableLiving",dec(source.path("mode").asText().equals("BEAR")?living:ZERO));}result.remove(List.of("ladderAmount","gainAboveAnchor","pullback"));result.fields().forEachRemaining(v->m.fact(v.getKey(),null,num(v.getValue()),"TWD"));
-            String mode=source.path("mode").asText();
-            if(d224Bear){
-                m.fact("ladderAmount",mode,null,"TWD");
-                m.missing("D224_BEAR_RESERVE_USAGE_AND_COMMITMENTS_UNAVAILABLE");
-                m.receipt("ACTUAL_SESSION_FULL_LADDER","UNAVAILABLE",
-                        "D224_BEAR_RESERVE_USAGE_AND_COMMITMENTS_UNAVAILABLE",List.of("regime","policy"));
-            }else if(Set.of("BULL","BEAR").contains(mode)){JsonNode event=source.path("ladderEvent");if(d222&&mode.equals("BEAR")){if(required(event.get("totalBonds")).compareTo(bonds)!=0||required(event.get("eligibleBonds")).compareTo(bonds)>0||required(event.get("availableCash")).compareTo(required(result.get("deployableLiving")))>0)throw new Gap("D222_BEAR_EVENT_FUNDING_NOT_RECONCILED");}if(!source.path("actualSessionCalendarVerified").asBoolean())throw new Gap("ACTUAL_SESSION_LADDER_CALENDAR_UNAVAILABLE");ObjectNode proposal=SrppReportStateCalculator.ladderAdvance(dynamic,mode,source.path("ladderStateBefore"),event,model.path("simulation_contract").path("transition_cooldown_sessions").asInt());BigDecimal amount=required(proposal.get("ladderAmount"));if(mode.equals("BULL")){amount=amount.min(required(result.get("rotationCapacity")));if(dynamic.has("daily_core_retention_d216"))amount=amount.min(SrppReportStateCalculator.bullSaleCapacity(dynamic,f.facts().totalAssets(),equity));}else amount=amount.min(required(result.get("deployableLiving")).add(required(result.get("bearBondCapacity"))));if(!proposal.path("growingFill").asBoolean())amount=ZERO;m.fact("ladderAmount",mode,amount,"TWD");m.fact("nextBatch",mode,num(proposal.get("nextBatch")),"COUNT");for(String key:List.of("gainAboveAnchor","pullback"))if(proposal.has(key))m.fact(key,null,num(proposal.get(key)),"RATIO");if(mode.equals("BEAR"))m.fact("drawdown",null,num(event.get("drawdown")),"RATIO");m.receipt("ACTUAL_SESSION_FULL_LADDER","PASS","LOCKED_BUDGET_CONFIRMED_FILL_SEQUENCE_COOLDOWN_AND_GROWING_CAPACITY",List.of("regime","policy","calendar"));}
-            if(!source.path("reserveCalendarVerified").asBoolean())throw new Gap("ROTATION_RESERVE_SESSION_CALENDAR_UNAVAILABLE");ObjectNode reserve=SrppReportStateCalculator.reserveAdvance(source.path("reserveStateBefore"),source.path("completedReserveSessions"),source.path("confirmedReserveFills"),f.facts().date(),rotation);for(String key:List.of("settledReserve","overdueReserve"))m.fact(key,null,num(reserve.get(key)),"TWD");m.receipt("SETTLED_RESERVE_FIFO_AND_AGE","PASS","COMPLETED_TW_SESSIONS_AFTER_SETTLEMENT_BEAR_PAUSE_AND_CONFIRMED_VOO_FILLS",List.of("regime","policy","calendar"));JsonNode deploy=source.path("reserveFunding");if(!deploy.path("verified").asBoolean()||!deploy.path("buyGatesVerified").asBoolean()||!deploy.path("buyGatesPass").isBoolean()||!deploy.path("bearPaused").isBoolean())throw new Gap("ROTATION_RESERVE_CURRENT_FUNDING_AND_BUY_GATES_UNAVAILABLE");if(d222&&model.path("detailed_target_allocation_2027").path("VOO").isNull())throw new Gap("D222_MARKET_ALLOCATION_REQUIRED");
+    private static boolean verifiedRegime(JsonNode source, DecisionInputCapturePort.Frozen f, Policy p) {
+        JsonNode ref = f.sourceVector().path("regime");
+        return ownerSource(source, f, p.bundleHash()) && "COMPLETE".equals(source.path("coverage").asText())
+                && "VERIFIED".equals(ref.path("validation").asText()) && "COMPLETE".equals(ref.path("coverage").asText())
+                && SrppJcs.hash(source).equals(ref.path("sha256").asText());
+    }
+
+    private static String regimeMode(JsonNode source) {
+        String mode = source.path("mode").asText();
+        return "REBALANCE_BEAR_WINDOW".equals(mode) ? "BEAR" : mode;
+    }
+
+    static boolean preRetirementFloor(LocalDate date, JsonNode rotation, JsonNode source) {
+        if (date.isAfter(LocalDate.parse(rotation.path("active_end").asText("2028-06-30")))) return false;
+        if (!date.isAfter(LocalDate.parse(rotation.path("pre_retirement_end").asText("2027-06-30")))) return true;
+        if (!source.path("rotationCompleted").isBoolean())
+            throw new Gap("RECONCILED_ROTATION_COMPLETION_STATE_UNAVAILABLE");
+        return !source.path("rotationCompleted").asBoolean();
+    }
+
+    static ObjectNode regime(DecisionInputCapturePort.Frozen f, Policy p, JsonNode model, JsonNode extra) {
+        M m = new M("ROTATION_AND_REGIME_CAPACITY","D152_SETTLED_RESERVE_AGE_AND_D156_BULL_BEAR_ACTUAL_SESSION_LADDERS",
+                List.of("policy","assets","regime","classifications","calendar"));
+        JsonNode source = extra.path("regime"), e = model.path("execution_policy");
+        JsonNode rotation = model.path("execution_policy_overrides").path("rotation_equity_floor_d141");
+        JsonNode dynamic = e.path("dynamic_allocation_policy_d141");
+        BigDecimal total = required(f.facts().totalAssets());
+        BigDecimal floor = total.multiply(required(dynamic.get("total_bond_floor")));
+        boolean d222 = SrppReserveAllocation.enabled(model);
+        boolean d224 = usesD224BearReserves(e, d222);
+        // The published policy floors are independent of a verified live window or its owner's ledger.
+        for (String id : List.of("assets", "policy")) {
+            if (!"VERIFIED".equals(f.sourceVector().path(id).path("validation").asText())) {
+                m.missing("OWNER_BOUND_LIVE_REGIME_AND_STATE_UNAVAILABLE");
+                return m.done();
+            }
+        }
+        m.fact("bondFloor",null,floor,"TWD");
+        m.fact("equityFloor",null,total.multiply(required(dynamic.get("normal_equity_floor"))),"TWD");
+        String mode = regimeMode(source);
+        if (!verifiedRegime(source,f,p) || !Set.of("BULL","NEUTRAL","BEAR").contains(mode)) {
+            String reason = "OWNER_BOUND_LIVE_REGIME_AND_STATE_UNAVAILABLE";
+            m.missing(reason);
+            m.receipt("ACTUAL_REGIME_STATE_EVOLUTION","UNAVAILABLE",reason,List.of("regime","policy","calendar"));
+            return m.done();
+        }
+        boolean bear = mode.equals("BEAR");
+        BigDecimal equity = null, bonds = null;
+        ObjectNode result = F.objectNode();
+        if (bear) {
+            m.fact("rotationCapacity",null,ZERO,"TWD");
+            m.receipt("ROTATION_RESERVE_PRIORITY_AMOUNT","BLOCK","BEAR_ROTATION_PAUSED",List.of("regime","policy"));
+            try {
+                bonds = d222 ? nonEmergencyBondEtfs(f) : classifiedValue(f,"BOND");
+                BigDecimal limit = bonds.multiply(required(dynamic.get("bear_bond_sale_max_share")))
+                        .min(bonds.subtract(floor).max(ZERO));
+                result.put("bearBondCapacity",dec(limit));
+                m.fact("bearBondCapacity",null,limit,"TWD");
+            } catch (Gap unavailable) {
+                m.fact("bearBondCapacity",null,null,"TWD",unavailable.getMessage());
+            }
+        } else {
+            m.fact("bearBondCapacity",null,ZERO,"TWD");
+            try {
+                boolean early = preRetirementFloor(f.facts().date(),rotation,source);
+                BigDecimal ratio = required(early ? rotation.get("pre_retirement_rotation_equity_floor")
+                        : dynamic.get("normal_equity_floor"));
+                equity = classifiedValue(f,"STOCK");
+                BigDecimal room = equity.subtract(total.multiply(ratio)).max(ZERO);
+                result.put("rotationCapacity",dec(room));
+                m.fact("rotationCapacity",null,room,"TWD");
+            } catch (Gap unavailable) {
+                m.fact("rotationCapacity",null,null,"TWD",unavailable.getMessage());
+            }
+        }
+        if (bear && d224) {
+            String reason = "D224_BEAR_RESERVE_USAGE_AND_COMMITMENTS_UNAVAILABLE";
+            m.fact("deployableLiving",null,null,"TWD",reason);
+            m.fact("livingRefill",null,null,"TWD",reason);
+            m.fact("ladderAmount",mode,null,"TWD",reason);
+            m.missing(reason);
+            m.receipt("ACTUAL_SESSION_FULL_LADDER","UNAVAILABLE",reason,List.of("regime","policy"));
+        } else {
+            try {
+                BigDecimal factor = DailyDecisionCalculator.inflation(p, f.facts().date());
+                JsonNode funding = e.path("stock_purchase_funding_policy_d150");
+                BigDecimal cash = required(f.facts().totalDeposits());
+                BigDecimal living = cash.subtract(required(funding.get("twd_term_deposit_floor_twd")).multiply(factor)).max(ZERO);
+                m.fact("livingRefill",null,required(funding.get("twd_living_reserve_ceiling_twd"))
+                        .multiply(factor).subtract(living).max(ZERO),"TWD");
+                BigDecimal available = ZERO;
+                if (bear && d222) {
+                    available = required(f.facts().termDeposits()).subtract(p.termFloor().multiply(factor)).max(ZERO)
+                            .min(cash.subtract(p.totalFloor().multiply(factor)).max(ZERO))
+                            .min(required(e.path("reserve_allocation_d222").get("living_term_deposit_twd_2026_real")).multiply(factor));
+                } else if (bear) {
+                    available = living.subtract(required(funding.get("twd_living_reserve_floor_twd")).multiply(factor)).max(ZERO)
+                            .min(required(funding.get("bear_max_living_reserve_deployment_twd")).multiply(factor));
+                }
+                m.fact("deployableLiving",null,available,"TWD");
+                if (Set.of("BULL","BEAR").contains(mode)) {
+                    JsonNode event = source.path("ladderEvent");
+                    if (d222 && bear && (bonds == null || required(event.get("totalBonds")).compareTo(bonds) != 0
+                            || required(event.get("eligibleBonds")).compareTo(bonds) > 0
+                            || required(event.get("availableCash")).compareTo(available) > 0))
+                        throw new Gap("D222_BEAR_EVENT_FUNDING_NOT_RECONCILED");
+                    if (!source.path("actualSessionCalendarVerified").asBoolean())
+                        throw new Gap("ACTUAL_SESSION_LADDER_CALENDAR_UNAVAILABLE");
+                    ObjectNode proposal = SrppReportStateCalculator.ladderAdvance(dynamic,mode,source.path("ladderStateBefore"),
+                            event,model.path("simulation_contract").path("transition_cooldown_sessions").asInt());
+                    BigDecimal amount = required(proposal.get("ladderAmount"));
+                    if (!bear) {
+                        amount = amount.min(required(result.get("rotationCapacity")));
+                        if (dynamic.has("daily_core_retention_d216"))
+                            amount = amount.min(SrppReportStateCalculator.bullSaleCapacity(dynamic,total,equity));
+                    } else amount = amount.min(available.add(required(result.get("bearBondCapacity"))));
+                    if (!proposal.path("growingFill").asBoolean()) amount = ZERO;
+                    m.fact("ladderAmount",mode,amount,"TWD");
+                    m.fact("nextBatch",mode,num(proposal.get("nextBatch")),"COUNT");
+                    for (String key : List.of("gainAboveAnchor","pullback"))
+                        if (proposal.has(key)) m.fact(key,null,num(proposal.get(key)),"RATIO");
+                    if (bear) m.fact("drawdown",null,num(event.get("drawdown")),"RATIO");
+                    m.receipt("ACTUAL_SESSION_FULL_LADDER","PASS",
+                            "LOCKED_BUDGET_CONFIRMED_FILL_SEQUENCE_COOLDOWN_AND_GROWING_CAPACITY",List.of("regime","policy","calendar"));
+                }
+            } catch (IllegalArgumentException unavailable) {
+                m.missing(unavailable.getMessage());
+                m.receipt("ACTUAL_SESSION_FULL_LADDER","UNAVAILABLE",unavailable.getMessage(),List.of("regime","policy","calendar"));
+            }
+        }
+        try {
+            if(!source.path("reserveCalendarVerified").asBoolean())throw new Gap("ROTATION_RESERVE_SESSION_CALENDAR_UNAVAILABLE");ObjectNode reserve=SrppReportStateCalculator.reserveAdvance(source.path("reserveStateBefore"),source.path("completedReserveSessions"),source.path("confirmedReserveFills"),f.facts().date(),rotation);for(String key:List.of("settledReserve","overdueReserve"))m.fact(key,null,num(reserve.get(key)),"TWD");m.receipt("SETTLED_RESERVE_FIFO_AND_AGE","PASS","COMPLETED_TW_SESSIONS_AFTER_SETTLEMENT_BEAR_PAUSE_AND_CONFIRMED_VOO_FILLS",List.of("regime","policy","calendar"));if (!bear) {
+            JsonNode deploy=source.path("reserveFunding");if(!deploy.path("verified").asBoolean()||!deploy.path("buyGatesVerified").asBoolean()||!deploy.path("buyGatesPass").isBoolean()||!deploy.path("bearPaused").isBoolean())throw new Gap("ROTATION_RESERVE_CURRENT_FUNDING_AND_BUY_GATES_UNAVAILABLE");if(d222&&model.path("detailed_target_allocation_2027").path("VOO").isNull())throw new Gap("D222_MARKET_ALLOCATION_REQUIRED");
             BigDecimal overdue = required(reserve.get("overdueReserve"));
             BigDecimal physical = required(deploy.get("physicalCash"));
             BigDecimal individualRoom = required(deploy.get("individualRoom"));
@@ -476,8 +592,21 @@ public final class SrppReportModuleCalculator {
                     : SrppReportStateCalculator.reserveDeployment(overdue, physical, individualRoom, groupRoom,
                             monthlyRoom, priceLevel, p.feeRate(), bearPaused, buyGatesPass);
             m.fact("forcedDeploymentCapacity", "VOO",forced,"TWD");m.receipt("ROTATION_RESERVE_PRIORITY_AMOUNT","PASS","OLDEST_SETTLED_OVERDUE_FUNDS_KEEP_ALL_BUY_GATES_AND_MONTHLY_AMOUNT_CAP_NO_FABRICATED_FILL",List.of("regime","policy"));
-            if(source.path("birthDateVerified").asBoolean()){LocalDate birth=LocalDate.parse(source.path("birthDate").asText());if(birth.isAfter(f.facts().date()))throw new Gap("OWNER_BIRTH_DATE_INVALID");m.fact("age",null,new BigDecimal(Period.between(birth,f.facts().date()).getYears()),"YEARS");}else{m.fact("age",null,null,"YEARS");m.missing("OWNER_VERIFIED_BIRTH_DATE");}
-        }catch(IllegalArgumentException absent){m.missing(absent.getMessage());m.receipt("ACTUAL_REGIME_STATE_EVOLUTION","UNAVAILABLE",absent.getMessage(),List.of("regime","policy","calendar"));}return m.done();}
+            }
+        } catch (IllegalArgumentException unavailable) {
+            m.missing(unavailable.getMessage());
+            m.receipt("ACTUAL_REGIME_STATE_EVOLUTION","UNAVAILABLE",unavailable.getMessage(),List.of("regime","policy","calendar"));
+        }
+        if (source.path("birthDateVerified").asBoolean()) {
+            LocalDate birth = LocalDate.parse(source.path("birthDate").asText());
+            if (birth.isAfter(f.facts().date())) m.missing("OWNER_BIRTH_DATE_INVALID");
+            else m.fact("age",null,BigDecimal.valueOf(Period.between(birth,f.facts().date()).getYears()),"YEARS");
+        } else {
+            m.fact("age",null,null,"YEARS");
+            m.missing("OWNER_VERIFIED_BIRTH_DATE");
+        }
+        return m.done();
+    }
     /** Short-sleeve full round-trip costs; support/pressure are observed facts, never forecasts. */
     public static ObjectNode shortScenario(BigDecimal price,BigDecimal support,BigDecimal pressure,BigDecimal shares,JsonNode costs){if(price.signum()<=0||support.signum()<=0||pressure.compareTo(support)<0||shares.signum()<=0)throw new Gap("SHORT_REFERENCE_UNVERIFIED");BigDecimal slip=required(costs.get("slippage_each_side")),fee=required(costs.get("brokerage_each_side")),tax=required(costs.get("sell_tax")),minimum=required(costs.get("minimum_fee_twd"));BigDecimal buy=price.multiply(shares).multiply(ONE.add(slip));buy=buy.add(buy.multiply(fee).max(minimum));BigDecimal upside=proceeds(pressure,shares,slip,fee,tax,minimum).subtract(buy),downside=buy.subtract(proceeds(support,shares,slip,fee,tax,minimum));ObjectNode out=F.objectNode();out.put("support",dec(support));out.put("pressure",dec(pressure));out.put("reboundPct",dec(div(price,support).subtract(ONE).multiply(HUNDRED).setScale(4,RoundingMode.HALF_EVEN)));out.put("netUpsidePct",dec(div(upside,buy).multiply(HUNDRED).setScale(4,RoundingMode.HALF_EVEN)));out.put("netDownsidePct",dec(div(downside,buy).multiply(HUNDRED).setScale(4,RoundingMode.HALF_EVEN)));amount(out,"rewardRisk",upside.signum()>0&&downside.signum()>0?div(upside,downside).setScale(4,RoundingMode.HALF_EVEN):null);return out;}
     private static BigDecimal proceeds(BigDecimal price,BigDecimal shares,BigDecimal slip,BigDecimal fee,BigDecimal tax,BigDecimal minimum){BigDecimal gross=price.multiply(shares).multiply(ONE.subtract(slip));return gross.subtract(gross.multiply(fee).max(minimum)).subtract(gross.multiply(tax));}

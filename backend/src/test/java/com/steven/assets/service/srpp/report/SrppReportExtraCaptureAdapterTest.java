@@ -159,4 +159,44 @@ class SrppReportExtraCaptureAdapterTest {
         verifyNoInteractions(prices, history, dividends, indicators);
     }
 
+
+    @Test void optionalReadFailureStaysWithItsSymbolAndSecurityFailuresPropagate() {
+        var mapper = new ObjectMapper().findAndRegisterModules();
+        var prices = mock(PriceQueryService.class);
+        var market = mock(MarketDataService.class);
+        var history = mock(StockPriceHistoryRepository.class);
+        var dividends = mock(StockDividendHistoryRepository.class);
+        var date = LocalDate.parse("2026-10-08");
+        var model = mapper.createObjectNode();
+        model.putObject("detailed_target_allocation_2027").put("1001",1).put("1002",1).put("1003",1).put("1004",1);
+        model.putObject("execution_policy").putObject("core_sell_guard_d174").putArray("non_distributing_symbols")
+                .add("1001").add("1002").add("1003").add("1004");
+        var adapter = new SrppReportExtraCaptureAdapter(prices,market,mock(TradingRadarService.class),history,dividends,
+                mock(TechnicalIndicatorService.class),mapper);
+        when(market.isTwReportTradingDayCachedOnly(any(),eq(date))).thenReturn(Optional.of(true));
+        when(history.findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc(any(),eq("台股"),any(),any()))
+                .thenAnswer(call -> {
+                    String symbol = call.getArgument(0);
+                    if ("1001".equals(symbol)) throw new org.springframework.dao.DataRetrievalFailureException("bad bar");
+                    return List.of(StockPriceHistory.builder().stockCode(symbol).market("台股").tradingDate(date.minusDays(1))
+                            .closePrice(BigDecimal.TEN).build());
+                });
+        when(prices.isTrustedClose(any())).thenAnswer(call -> {
+            StockPriceHistory row = call.getArgument(0);
+            if ("1003".equals(row.getStockCode())) throw new IllegalStateException("source offline");
+            return true;
+        });
+        when(dividends.findByStockSinceYear(eq("1002"),any(),anyInt()))
+                .thenThrow(new org.springframework.dao.DataRetrievalFailureException("bad dividend"));
+        var capture = adapter.capture(7,date,"12:00",Instant.now(),model,mapper.createObjectNode(),mapper.createObjectNode());
+        var sources = capture.sources();
+        assertThat(sources.path("market:台股:1001").path("daily")).isEmpty();
+        assertThat(sources.path("market:台股:1002").path("dividends").isNull()).isTrue();
+        assertThat(sources.path("market:台股:1003").path("daily").get(0).path("trusted").asBoolean()).isFalse();
+        assertThat(sources.path("market:台股:1004").path("daily").get(0).path("trusted").asBoolean()).isTrue();
+        assertThat(sources.path("market:台股:1004").path("dividends").isArray()).isTrue();
+        doThrow(new SecurityException("denied")).when(dividends).findByStockSinceYear(eq("1002"),any(),anyInt());
+        assertThatThrownBy(() -> adapter.capture(7,date,"12:00",Instant.now(),model,mapper.createObjectNode(),mapper.createObjectNode()))
+                .isInstanceOf(SecurityException.class);
+    }
 }

@@ -163,4 +163,26 @@ class DecisionInputCaptureAdapterTest {
         stock.put("asOfDate",date.toString()).put("quoteStatus","VERIFIED_CLOSE");when(radar.getStockDetailForOwner(7,"00719B","台股")).thenReturn(mapper.treeToValue(raw,TradingRadarDto.StockDetailResponse.class));assertThat(adapter.capture(7,request(),List.of()).facts().symbols().get("00719B").radar().verified()).isFalse();
     }
 
+
+    @Test void individualReadsHaveIndependentTransactionsAndCannotEraseTheLedger() {
+        var manager = mock(org.springframework.transaction.PlatformTransactionManager.class);
+        when(manager.getTransaction(any())).thenAnswer(call -> {
+            org.springframework.transaction.TransactionDefinition def = call.getArgument(0);
+            assertThat(def.getPropagationBehavior()).isEqualTo(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            assertThat(def.isReadOnly()).isTrue();
+            return new org.springframework.transaction.support.SimpleTransactionStatus();
+        });
+        adapter.isolateOptionalReads(manager);
+        when(histories.findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc(eq("00865B"),any(),any(),any()))
+                .thenThrow(new org.springframework.dao.DataRetrievalFailureException("invalid row"));
+        when(dividends.findByStockSinceYear(eq("00719B"),any(),anyInt()))
+                .thenThrow(new org.springframework.dao.DataRetrievalFailureException("dividends"));
+        var frozen = adapter.capture(7,request(),List.of());
+        verify(manager,times(2)).rollback(any());
+        verify(manager,atLeastOnce()).commit(any());
+        for (String key : List.of("daily:00865B","dividends:00719B"))
+            assertThat(frozen.sourceVector().path(key).path("validation").asText()).isEqualTo("UNAVAILABLE");
+        assertThat(frozen.sourceVector().path("ledger").path("validation").asText()).isEqualTo("VERIFIED");
+        assertThat(frozen.facts().symbols()).containsKey("00697B");
+    }
 }
