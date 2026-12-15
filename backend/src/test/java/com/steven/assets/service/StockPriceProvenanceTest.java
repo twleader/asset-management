@@ -31,6 +31,7 @@ class StockPriceProvenanceTest {
     private static final LocalDate TARGET = LocalDate.of(2026, 8, 13);
 
     @Mock private AssetSnapshotRepository snapshots;
+    @Mock private UsCompletedAssetValuation usValuation;
     @Mock private ExchangeRateHistoryRepository rates;
     @Mock private StockRepository stocks;
     @Mock private PriceQueryService prices;
@@ -164,7 +165,7 @@ class StockPriceProvenanceTest {
     }
 
     private StockPriceService service() {
-        return new StockPriceService(snapshots, rates, stocks, prices, markets);
+        return new StockPriceService(snapshots, rates, stocks, prices, markets, usValuation);
     }
 
     private static PriceQueryService.DisplaySession session(LocalDate target) {

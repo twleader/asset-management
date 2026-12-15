@@ -16,6 +16,31 @@ class SrppReportMediumDipCalculatorTest {
     private static final Instant AT=Instant.parse("2026-11-19T04:25:00Z");
     private static BigDecimal n(String s){return new BigDecimal(s);}
     private static ObjectNode model(){return SrppReportFixtures.AUTHORITY.model().deepCopy();}
+    @Test void cathayReportAccountCanBeReplayedWhenOnlyPlanAttributionIsMissing() {
+        ObjectNode m = model();
+        m.withObject("execution_policy").withObject("cathay_us_funding_planning").put("enabled", true)
+                .put("settlement_currency", "TWD").put("report_candidates_are_reservations", false);
+        for (boolean tamper : List.of(false, true)) {
+            var f = frame(m, s -> {
+                for (JsonNode h : s.path("assets").path("snapshot").path("stocks"))
+                    ((ObjectNode) h).put("brokerId", 7).put("brokerDisplayName", "國泰證券").put("currency", "TWD");
+                ObjectNode accounts = SrppStrategyAccountRules.accounts(7, s.path("assets"));
+                if (tamper) accounts.withObject("CORE_D215").put("accountFingerprint", "wrong-owner");
+                ObjectNode state = s.withObject("topup-state");
+                state.remove(List.of("pending", "tradability", "namedCashRotation"));
+                state.put("scope", SrppStrategyAccountRules.SCOPE).put("coverage", "PARTIAL")
+                        .put("verified", false).put("status", "PARTIAL").set("executionAccounts", accounts);
+            });
+            ObjectNode vector = f.sourceVector();
+            vector.withObject("topup-state").put("coverage", "PARTIAL");
+            JsonNode module = run(m, new DecisionInputCapturePort.Frozen(f.facts(), f.input(), vector,
+                    f.assetSnapshotId(), f.assetGeneratedAt()));
+            JsonNode direct = leg(module, "00881");
+            if (tamper) assertThat(direct.path("blockingReasons").toString()).contains("D215_EXECUTION_ACCOUNT_UNAVAILABLE");
+            else assertThat(direct.path("lots").asInt()).as(direct.toString()).isPositive();
+            assertThat(planLeg(module).path("blockingReasons").toString()).contains("D223_BUDGET_PLAN_SOURCE_UNAVAILABLE");
+        }
+    }
     private static void seal(ObjectNode vector,String id,JsonNode body){vector.putObject(id).put("sourceId",id).put("revision",SrppJcs.hash(body)).put("capturedAt",AT.toString()).put("sha256",SrppJcs.hash(body)).put("coverage","COMPLETE").put("validation","VERIFIED");}
     private static DecisionInputCapturePort.Frozen frame(ObjectNode model,java.util.function.Consumer<ObjectNode> mutate){
         var policy=SrppReportFixtures.AUTHORITY.decision().policy();BigDecimal total=n("23000000");

@@ -2190,6 +2190,8 @@
       "currencies": ["TWD", "USD"],
       "deposit_basis": "ALL_BANKS_DEMAND_AND_TERM",
       "valuation_basis": "LIVE_BANK_SPOT_BUY_TWD_PER_USD",
+      "settlement_currency": "TWD",
+      "report_candidates_are_reservations": false,
       "domestic_tw_buy_funding": "TWD_ONLY",
       "planning_only": true,
       "requires_verified_settlement_route": true,

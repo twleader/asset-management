@@ -39,6 +39,34 @@ public final class SrppReportMediumDipCalculator {
     private static JsonNode source(Frozen f,String id){JsonNode raw=f.input().path("sources").path(id),v=f.sourceVector().path(id);require(raw.isObject()&&"VERIFIED".equals(v.path("validation").asText())&&id.equals(v.path("sourceId").asText())&&SrppJcs.hash(raw).equals(v.path("sha256").asText()),"D215_SOURCE_UNAVAILABLE:"+id);return raw;}
     private static JsonNode market(Frozen f,String code){return source(f,"market:"+(code.equals("VOO")?"美股":"台股")+":"+code);}
     private static JsonNode owner(Frozen f,String id,Policy p){JsonNode s=source(f,id);require(ownerSource(s,f,p.bundleHash())&&"COMPLETE".equals(s.path("coverage").asText()),"D215_OFFICIAL_SOURCE_UNAVAILABLE:"+id);return s;}
+    /** The account and plan are independent. Unrelated gates still require the full source. */
+    private static JsonNode strategySource(Frozen f, Policy policy, JsonNode model) {
+        JsonNode state = source(f, "topup-state");
+        if (!SrppStrategyAccountRules.enabled(model)
+                || !SrppStrategyAccountRules.SCOPE.equals(state.path("scope").asText()))
+            return owner(f, "topup-state", policy);
+        String coverage = state.path("coverage").asText();
+        require(Set.of("COMPLETE", "PARTIAL").contains(coverage)
+                && coverage.equals(f.sourceVector().path("topup-state").path("coverage").asText())
+                && state.path("ownerUserId").isIntegralNumber()
+                && state.path("ownerUserId").asLong(-1) == f.input().path("ownerUserId").asLong(-2)
+                && f.facts().date().toString().equals(state.path("tradingDate").asText())
+                && policy.bundleHash().equals(state.path("policyBundleSha256").asText()),
+                "D215_OFFICIAL_SOURCE_UNAVAILABLE:topup-state");
+        return state;
+    }
+    private static void account(Frozen f, Policy policy, JsonNode model, String name) {
+        JsonNode state = strategySource(f, policy, model);
+        JsonNode account = state.path("executionAccounts").path(name);
+        long owner = f.input().path("ownerUserId").asLong();
+        require(account.path("verified").asBoolean() && account.path("ownerUserId").asLong(-1) == owner
+                && "國泰證券".equals(account.path("broker").asText()) && name.equals(account.path("subaccount").asText())
+                && !account.path("accountFingerprint").asText().isBlank(), "D215_EXECUTION_ACCOUNT_UNAVAILABLE");
+        if (SrppStrategyAccountRules.SCOPE.equals(state.path("scope").asText())) {
+            JsonNode expected = SrppStrategyAccountRules.accounts(owner, source(f, "assets")).path(name);
+            require(SrppJcs.hash(expected).equals(SrppJcs.hash(account)), "D215_EXECUTION_ACCOUNT_UNAVAILABLE");
+        }
+    }
     private static Set<String> strings(JsonNode a){Set<String> out=new HashSet<>();for(JsonNode v:a)out.add(v.asText());return out;}
     public record Targets(SrppReserveAllocation.Projection projection,String reason,String selected,BigDecimal adjustment,Map<String,BigDecimal[]> ranges) { public boolean ready(){return "TARGETS_READY".equals(projection.status());} }
 
@@ -232,7 +260,7 @@ public final class SrppReportMediumDipCalculator {
         for(String code:plan?List.of("00881"):List.of("0050","00881")){
             ObjectNode leg=leg(code,"台股",plan?PLAN_STRATEGY:STRATEGY,"BLOCKED","BUY",0);leg.put("broker","國泰證券").put("subaccount",accountName);
             gate(module,leg,code,plan?"D226_BUY_PATH":"D215_NAMED_PATH",()->{if(plan){require(SrppNamedCashRotation.active(model,f.facts().date())&&SrppNamedCashRotation.radarEntry(model),"D226_BUY_PATH_INACTIVE");require("00881".equals(policy.path("buy_symbol").asText()),"D226_BUY_SYMBOL_MISMATCH");}else named(f,model,code);});
-            if(plan){gate(module,leg,code,"D223_PLAN_BUDGET",()->{owner(f,"topup-state",p);reservations(f,p);require("PASS".equals(budget.path("status").asText()),budget.path("reason").asText());});for(JsonNode receipt:leg.path("receipts"))if("D223_PLAN_BUDGET".equals(receipt.path("ruleId").asText())){ArrayNode values=(ArrayNode)receipt.path("values");for(String k:List.of("usedTwd","committedTwd","remainingTwd"))values.add(fact(k,"D223",budget.path(k).isNull()||budget.path(k).isMissingNode()?null:n(budget.path(k)),"TWD"));for(JsonNode e:budget.path("accountingEntries"))values.add(fact("planEntryDebitTwd",e.path("id").asText(),n(e.path("cash_debit_twd")),"TWD"));}}
+            if(plan){gate(module,leg,code,"D223_PLAN_BUDGET",()->{strategySource(f,p,model);reservations(f,p);require("PASS".equals(budget.path("status").asText()),budget.path("reason").asText());});for(JsonNode receipt:leg.path("receipts"))if("D223_PLAN_BUDGET".equals(receipt.path("ruleId").asText())){ArrayNode values=(ArrayNode)receipt.path("values");for(String k:List.of("usedTwd","committedTwd","remainingTwd"))values.add(fact(k,"D223",budget.path(k).isNull()||budget.path(k).isMissingNode()?null:n(budget.path(k)),"TWD"));for(JsonNode e:budget.path("accountingEntries"))values.add(fact("planEntryDebitTwd",e.path("id").asText(),n(e.path("cash_debit_twd")),"TWD"));}}
             gate(module,leg,code,"QUOTE",()->quote(f,model,code));
             gate(module,leg,code,"RADAR",()->{JsonNode body=market(f,code);verifyExactRadar(body,f);JsonNode stock=body.path("radar").path("stock");require(plan?"ADD_CANDIDATE".equals(stock.path("action").asText()):BUY.contains(stock.path("action").asText()),"D215_RADAR_DIRECTION_BLOCK");});
             gate(module,leg,code,"STRATEGIC_PRICE",()->{JsonNode original=model.path("execution_policy").path("strategic_buy_high_gate_d188");if(plan&&!strings(original.path("price_position_symbols")).contains(code)&&!strings(original.path("ex_dividend_symbols")).contains(code))return;JsonNode gate=strategicGate(adjustedBody(market(f,code)),f.facts().date(),adjustedPricePolicy(model,code));require(gate.path("eligible").asBoolean(),gate.path("reason").asText());});
@@ -242,7 +270,7 @@ public final class SrppReportMediumDipCalculator {
             gate(module,leg,code,"RESERVATIONS",()->reservations(f,p),d239);
             gate(module,leg,code,"DEDUPLICATION",()->{for(JsonNode r:d239?F.arrayNode():pending(f,p))require(!(code.equals(r.path("symbol").asText())&&"台股".equals(r.path("market").asText())&&"BUY".equals(r.path("side").asText())&&nonnegative(r.get("remainingShares")).signum()>0),"D215_PENDING_BUY_ALREADY_PRESENT");for(JsonNode r:reservations(f,p))require(!(code.equals(r.path("symbol").asText())&&"台股".equals(r.path("market").asText())&&"BUY".equals(r.path("action").asText())&&"ACTIVE".equals(r.path("status").asText())),"D215_PRIOR_REPORT_BUY_ALREADY_RESERVED");},d239);
             gate(module,leg,code,"DEPTH",()->{JsonNode body=market(f,code);verifyTopupBook(body,f,p.limitMinutes());require(body.path("book").path("levels").size()==5,"D215_BEST_FIVE_UNAVAILABLE");long lots=0;BigDecimal previous=Z;for(JsonNode level:body.path("book").path("levels")){BigDecimal ask=positive(level.get("askPrice"));require(ask.compareTo(previous)>0,"D215_BEST_FIVE_UNVERIFIED");lots+=nonnegative(level.get("askVolumeLots")).longValueExact();previous=ask;}require(lots>0&&lots<=Integer.MAX_VALUE,"D215_DEPTH_EMPTY_OR_TOO_LARGE");});
-            gate(module,leg,code,"EXECUTION_ACCOUNT",()->{JsonNode account=owner(f,"topup-state",p).path("executionAccounts").path(accountName);require(account.path("verified").asBoolean()&&account.path("ownerUserId").asLong(-1)==f.input().path("ownerUserId").asLong()&&"國泰證券".equals(account.path("broker").asText())&&accountName.equals(account.path("subaccount").asText())&&!account.path("accountFingerprint").asText().isBlank(),"D215_EXECUTION_ACCOUNT_UNAVAILABLE");});
+            gate(module,leg,code,"EXECUTION_ACCOUNT",()->account(f,p,model,accountName));
             gate(module,leg,code,"THESIS",()->{JsonNode body=market(f,code);source(f,"classifications");require("STOCK".equals(f.input().path("sources").path("classifications").path("resolvedStockClasses").path(code+":台股").asText())&&"EQUITY_ETF".equals(body.path("radar").path("stock").path("evidence").path("assetProfile").path("instrumentKind").asText()),"D215_NAMED_EQUITY_ETF_IDENTITY_UNAVAILABLE");});
             JsonNode tradability=f.input().path("sources").path("topup-state").path("tradability").path(code);
             if(tradability.path("verified").asBoolean()&&Set.of("BLOCKED","BLOCK","FAIL","DENIED").contains(tradability.path("status").asText()))gate(module,leg,code,"TRADABILITY",()->{throw new Gap("D144_OFFICIAL_TRADABILITY_BLOCK");});

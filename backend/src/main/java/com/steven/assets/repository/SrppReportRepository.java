@@ -33,6 +33,21 @@ public class SrppReportRepository {
     public Optional<Base> base(Scope s, String fingerprint) {
         return jdbc.query("SELECT * FROM srpp_report_calculation_base WHERE owner_user_id=? AND trading_date=? AND report_slot=? AND policy_bundle_sha256=? AND swagger_sha256=? AND calculator_version=? AND source_fingerprint_sha256=?", (r,n)->base(r), s.owner(), s.date(), s.slot(), s.policy(), s.swagger(), s.calculator(), fingerprint).stream().findFirst();
     }
+    /** Narrow selector first. Do not parse every full report on the D236 effective date. */
+    public record BaselineRef(long owner, LocalDate date, UUID id, String hash) {}
+    public Optional<BaselineRef> firstBase(long owner, LocalDate date) {
+        return jdbc.query("""
+                SELECT id, shared_content_sha256 FROM srpp_report_calculation_base
+                WHERE owner_user_id=? AND trading_date=? ORDER BY captured_at, id LIMIT 1
+                """, (r, n) -> new BaselineRef(owner, date, r.getObject(1, UUID.class), r.getString(2)),
+                owner, date).stream().findFirst();
+    }
+    public Optional<Base> baselineBody(BaselineRef ref) {
+        return jdbc.query("""
+                SELECT * FROM srpp_report_calculation_base
+                WHERE owner_user_id=? AND trading_date=? AND id=? AND shared_content_sha256=?
+                """, (r, n) -> base(r), ref.owner(), ref.date(), ref.id(), ref.hash()).stream().findFirst();
+    }
     public Optional<Package> packageForState(Base base, String consumer, String stateHash) {
         return jdbc.query("SELECT * FROM srpp_report_calculation_package WHERE owner_user_id=? AND shared_calculation_id=? AND consumer=? AND consumer_state_sha256=?", (r,n)->pkg(r), base.scope().owner(), base.id(), consumer, stateHash).stream().findFirst();
     }

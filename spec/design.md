@@ -14518,3 +14518,9 @@ SRPP 排程由 9090 exact POST /api/srpp/investment-reports 將已驗證的 HTML
 ### Task 664 美股完成日與現金配息
 
 沿用 external-materials 美股收盤及補缺入口，分檔進行 Nasdaq、FinMind 完成日收盤比對及 Yahoo 未含息日線、調整收盤比率、拆股與正典股利驗證。兩個只追加的稽核表依原文及證據 SHA-256 定址，按代號、交易日和截止時刻選取。business 經唯讀 port 及不可變快照共用既有現金配息調整因子。指定範圍、資料欄位、精度、錯誤與驗收見 spec/tasks/t664_us_price_basis.md。公開 API 形狀及正常交易條件不變。
+
+### Task 669 台美共用台幣與持股證據
+
+利用現有不可變包、sourceVector 與已驗證的同一資產快照。US publisher 在封存前依持有人及交易日讀取正式預留，台股與美股 consumer 各重播同一台幣公式。保留舊雙幣視圖作對帳。策略帳戶由自有快照的券商、股數、即時持股核對，歸屬由唯讀明細與按筆確認的主機唯讀檔取得，不新增交易寫入。D236 部位核對結果獨立於可賣性。外部服務背景補足美股完成日。休市美股估值只循既有 stock_price_history 讀取同代號、同市場、同目標完成日的未還原收盤，修正過期 LIVE 顯示。Task 664 收據用途維持不變。原端點、DB schema、歷史包維持相容。
+
+Task 669 補抓工作計為一筆，三個時點。SchedulePublicBffController.JOBS 自此共 83 筆，業務服務 37 筆、外部行情服務 45 筆、BFF 觀測工作 1 筆。

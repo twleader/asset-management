@@ -29,6 +29,21 @@ class SrppZeroTargetHighZoneExitCalculatorTest {
             String out=System.getProperty("srpp.d236.core.export");if(out!=null){Path dir=Path.of(out);Files.createDirectories(dir);ObjectNode wire=J.objectNode();wire.set("result",result);wire.set("sources",c.sources());wire.set("sourceVector",c.sourceVector());wire.set("model",SrppReportModuleCalculator.normalize(c.model()));wire.put("ownerUserId",c.ownerUserId()).put("tradingDate",c.date().toString()).put("capturedAt",c.capturedAt().toString()).put("market",c.market()).put("policyBundleSha256",c.policyHash()).put("synthetic",true);Files.writeString(dir.resolve(us?"core-us.json":"core-tw.json"),SrppJcs.canonicalize(wire)+"\n");}
         }
     }
+    @Test void taiwanLocalQuoteClockRetainsFutureAndStalenessChecks() throws Exception {
+        for (String time : List.of("12:00:00.000000000", "12:00:01", "09:00:00", "bad")) {
+            ObjectNode raw = fixture(false);
+            raw.withObject("sources").withObject("market:台股:2881").withObject("quote")
+                    .put("updatedAt", "2026-11-26T" + time);
+            JsonNode leg = SrppZeroTargetHighZoneExitCalculator.calculate(context(raw)).path("legs").get(0);
+            if (time.startsWith("12:00:00")) {
+                assertThat(leg.path("status").asText()).isEqualTo("ACTIONABLE_FOR_REPORT");
+            } else {
+                assertThat(leg.path("status").asText()).isEqualTo("BLOCKED");
+                assertThat(leg.path("blockingReasons").toString()).contains(
+                        time.startsWith("09:") ? "QUOTE_STALE" : "TIMESTAMP_UNVERIFIED");
+            }
+        }
+    }
     @Test void unavailableUsStateReportsOneBlockingReasonAndRetainsEveryGateReceipt()throws Exception{
         var context=context(fixture(true));
         ((ObjectNode)context.sourceVector().path("zero-target-exit-state"))

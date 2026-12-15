@@ -54,6 +54,50 @@ class SrppUsReportResponseValidatorTest {
   root.put("inputSnapshotSha256",SrppJcs.sha256Hex(SrppJcs.canonicalize(input)));seal(root);
  }
 
+ @Test void sharedTwdSourceCannotClaimMissingOrDuplicateReservationsAsVerified() throws Exception {
+  ObjectNode root=fixture(),input=root.withObject("inputBundle"),sources=input.withObject("sources"),vector=root.withObject("sourceVector");
+  ObjectNode policy=sources.withObject("policy"),model=(ObjectNode)M.readTree(policy.path("rawModelBytes").asText());
+  model.putObject("execution_policy").putObject("cathay_us_funding_planning").put("enabled",true)
+      .put("settlement_currency","TWD").put("report_candidates_are_reservations",false);
+  String rawModel=SrppJcs.canonicalize(model);
+  ObjectNode manifest=(ObjectNode)M.readTree(policy.path("rawManifestBytes").asText());
+  manifest.withObject("files").put("assumptions/model_inputs.json",SrppJcs.sha256Hex(rawModel));
+  manifest.remove("POLICY_BUNDLE_SHA256");String hash=SrppJcs.sha256Hex(SrppJcs.canonicalize(manifest));
+  manifest.put("POLICY_BUNDLE_SHA256",hash);String rawManifest=SrppJcs.canonicalize(manifest);
+  policy.put("bundleHash",hash).put("rawModelBytes",rawModel).put("rawManifestBytes",rawManifest)
+      .put("modelInputsSha256",SrppJcs.sha256Hex(rawModel)).put("policyManifestSha256",SrppJcs.sha256Hex(rawManifest));
+  root.withObject("identity").put("policyBundleSha256",hash);
+  sealPlanning(root,input,policy,vector.withObject("policy"));
+  var request=new SrppUsReportQuery(null,"Codex","US","2026-11-03","US_OPEN_0945",hash,"b".repeat(64),null);
+  String captured=root.path("capturedAt").asText(),id="cathay-funding-planning";
+  var plan=sources.putObject(id).put("ownerUserId",7).put("sessionDate","2026-11-03").put("broker","CATHAY_SECURITIES")
+      .put("scope","US_SUB_BROKERAGE_PLANNING").put("pendingAndReservationsVerified",false).put("tradeAuthorization",false)
+      .putNull("executableBuyCapacity").putNull("bankFx");
+  for(String key:java.util.List.of("settledTwd","settledUsd","knownPayablesTwd","knownPayablesUsd","termDepositsTwd","termFloorTwd",
+      "totalFloorTwd","twdUpperBoundBeforeCommitments","usdUpperBoundBeforeCommitments","combinedTwdUpperBoundBeforeCommitments"))plan.putNull(key);
+  plan.putArray("reasonCodes").add("CATHAY_PENDING_AND_RESERVATIONS_UNVERIFIED").add("CATHAY_PLANNING_ASSETS_UNAVAILABLE").add("CATHAY_PLANNING_BANK_FX_UNAVAILABLE");
+  sealPlanning(root,input,plan,vector.putObject(id).put("sourceId",id).put("capturedAt",captured).put("coverage","NONE").put("validation","UNAVAILABLE"));
+  var fx=sources.putObject("fx").put("ownerUserId",7).put("tradingDate","2026-11-03").put("policyBundleSha256",hash)
+      .put("status","UNAVAILABLE").put("verified",false).put("coverage","NONE").put("reason","NO_FX");
+  sealPlanning(root,input,fx,vector.putObject("fx").put("sourceId","fx").put("capturedAt",captured).put("coverage","NONE").put("validation","UNAVAILABLE"));
+  assertThatThrownBy(()->SrppUsReportResponseValidator.validate(request,7L,MediaType.APPLICATION_JSON,bytes(root))).isInstanceOf(RuntimeException.class);
+  String key="report-reservations";
+  var receipt=vector.putObject(key).put("sourceId",key).put("capturedAt",captured).put("coverage","COMPLETE").put("validation","VERIFIED");
+  var source=sources.putObject(key).put("ownerUserId",7).put("tradingDate","2026-11-03").put("policyBundleSha256",hash)
+      .put("status","VERIFIED").put("verified",true).put("coverage","COMPLETE");
+  source.putArray("missing");
+  var rows=source.putArray("rows");
+  var row=rows.addObject().put("reservationId","a".repeat(64)).put("policyBundleSha256","d".repeat(64))
+      .put("status","ACTIVE").put("action","BUY").put("reportSlot","12:00").put("tradingDate","2026-11-03")
+      .put("market","台股").put("currency","TWD").put("amount","100").put("fees","0.15");
+  sealPlanning(root,input,source,receipt);
+  SrppUsReportResponseValidator.validate(request,7L,MediaType.APPLICATION_JSON,bytes(root));
+  source.put("ownerUserId",8);sealPlanning(root,input,source,receipt);
+  assertThatThrownBy(()->SrppUsReportResponseValidator.validate(request,7L,MediaType.APPLICATION_JSON,bytes(root))).isInstanceOf(RuntimeException.class);
+  source.put("ownerUserId",7);rows.add(row.deepCopy());sealPlanning(root,input,source,receipt);
+  assertThatThrownBy(()->SrppUsReportResponseValidator.validate(request,7L,MediaType.APPLICATION_JSON,bytes(root))).isInstanceOf(RuntimeException.class);
+ }
+
  @Test void generatedPublisherEnvelopeCrossesTheIndependentBffBoundary() throws Exception{
   String path=System.getProperty("us.fixture");org.junit.jupiter.api.Assumptions.assumeTrue(path!=null,"publisher integration fixture supplied by isolated PG test");
   byte[] raw=java.nio.file.Files.readAllBytes(java.nio.file.Path.of(path));var r=M.readTree(raw);var i=r.get("identity");var query=new SrppUsReportQuery(null,i.path("consumer").asText(),"US",i.path("sessionDate").asText(),"US_OPEN_0945",i.path("policyBundleSha256").asText(),i.path("swaggerSha256").asText(),r.path("calculationRunId").asText());

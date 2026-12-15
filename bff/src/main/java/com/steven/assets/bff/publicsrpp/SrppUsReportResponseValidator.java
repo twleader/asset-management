@@ -3,7 +3,9 @@ package com.steven.assets.bff.publicsrpp;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.http.MediaType;
+import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.HashSet;
@@ -75,6 +77,50 @@ final class SrppUsReportResponseValidator {
    if(!valuationDate.toString().equals(text(fx,"date"))||polled.isAfter(captured)||Duration.between(polled,captured).compareTo(Duration.ofSeconds(6))>0)fail();
    if("BANK_OF_TAIWAN".equals(text(fx,"source"))){if(!fx.path("sourceUpdatedAt").isNull())fail();}
    else {var providerTime=time(fx,"sourceUpdatedAt");if(providerTime.isAfter(captured)||!valuationDate.equals(providerTime.atZoneSameInstant(taipei).toLocalDate()))fail();}
+  }
+  JsonNode config=model.path("execution_policy").path("cathay_us_funding_planning");
+  if("TWD".equals(config.path("settlement_currency").textValue())&&config.path("report_candidates_are_reservations").isBoolean()
+     &&!config.path("report_candidates_are_reservations").booleanValue()){
+   if(live&&(new BigDecimal(text(fx,"buyRate")).signum()<=0
+      ||new BigDecimal(text(fx,"sellRate")).compareTo(new BigDecimal(text(fx,"buyRate")))<0))fail();
+   validateTwdEvidence(sources,vector,identity,captured,fx);
+  }
+ }
+ private static void validateTwdEvidence(JsonNode sources,JsonNode vector,JsonNode identity,OffsetDateTime captured,JsonNode bankFx){
+  for(String id:Set.of("report-reservations","fx")){
+   JsonNode source=sources.path(id),receipt=vector.path(id);
+   String coverage=text(receipt,"coverage"),validation=text(receipt,"validation");
+   if(!time(receipt,"capturedAt").isEqual(captured)||!text(receipt,"revision").equals(text(receipt,"sha256")))fail();
+   if("fx".equals(id)&&bankFx.isObject()){
+    if(!source.equals(bankFx)||!"COMPLETE".equals(coverage)||!"VERIFIED".equals(validation))fail();
+    continue;
+   }
+   if(!source.path("ownerUserId").equals(identity.path("ownerUserId"))||!source.path("tradingDate").equals(identity.path("sessionDate"))
+      ||!source.path("policyBundleSha256").equals(identity.path("policyBundleSha256"))
+      ||!coverage.equals(text(source,"coverage"))||!validation.equals(text(source,"status"))
+      ||!source.path("verified").isBoolean()||source.path("verified").booleanValue()!="VERIFIED".equals(validation))fail();
+   if("NONE".equals(coverage)){
+    if(!"UNAVAILABLE".equals(validation)||text(source,"reason").isBlank()||source.has("rows"))fail();
+    continue;
+   }
+   boolean complete="COMPLETE".equals(coverage);
+   if(!"report-reservations".equals(id)||!source.path("rows").isArray()||!source.path("missing").isArray()
+      ||complete!="VERIFIED".equals(validation)||complete!=source.path("missing").isEmpty())fail();
+   Set<String> ids=new HashSet<>();
+   for(JsonNode row:source.path("rows")){
+    sha(row,"reservationId");sha(row,"policyBundleSha256");
+    if(!ids.add(text(row,"reservationId"))||!"ACTIVE".equals(text(row,"status"))||!Set.of("BUY","SELL").contains(text(row,"action"))
+       ||!Set.of("台股","美股").contains(text(row,"market"))
+       ||LocalDate.parse(text(row,"tradingDate")).isAfter(LocalDate.parse(text(identity,"sessionDate")))
+       ||!Set.of("09:05","12:00").contains(text(row,"reportSlot")))fail();
+    if(complete&&"BUY".equals(text(row,"action"))){
+     if(!"TWD".equals(text(row,"currency"))&&!("美股".equals(text(row,"market"))&&"USD".equals(text(row,"currency"))))fail();
+     for(String field:Set.of("amount","fees")){
+      String amount=text(row,field);
+      if(amount.length()>80||!amount.matches("(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?")||"amount".equals(field)&&"0".equals(amount))fail();
+     }
+    }
+   }
   }
  }
  private static void fields(JsonNode n,String...keys){if(n==null||!n.isObject()||n.size()!=keys.length)fail();for(String k:keys)if(!n.has(k))fail();}

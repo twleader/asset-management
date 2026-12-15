@@ -3,6 +3,7 @@ package com.steven.assets.service.srpp.us;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.steven.assets.srpp.SrppJcs;
+import com.steven.assets.srpp.SrppDecimal;
 import com.steven.assets.service.srpp.report.CathayUsFundingPlanning;
 import com.steven.assets.service.srpp.report.SrppZeroTargetHighZoneExitCalculator;
 import java.time.*;
@@ -36,6 +37,7 @@ public final class UsReportEnvelopeValidator {
             ObjectNode recomputed=CathayUsFundingPlanning.evaluate(identity.path("ownerUserId").longValue(),date,at,sources.path("assets"),model,actual.path("bankFx"));
             require(SrppJcs.hash(actual).equals(SrppJcs.hash(recomputed))&&CathayUsFundingPlanning.coverage(recomputed).equals(text(receipt,"coverage"))
                     &&CathayUsFundingPlanning.validation(recomputed).equals(text(receipt,"validation"))&&at.equals(Instant.parse(text(receipt,"capturedAt"))));
+            if(CathayUsFundingPlanning.twdSettlement(model))twdEvidence(sources,vector,identity,at,recomputed.path("bankFx"));
         }
         JsonNode state=sources.path("core-state");keys(state,Set.of("ownerUserId","consumer","market","status","reason","importLedgerSha256","watchPolicySha256","ledger","versionVector"));require(state.equals(input.path("stateBefore")));for(String k:List.of("ownerUserId","consumer","market"))require(state.path(k).equals(identity.path(k)));require(Set.of("VERIFIED","UNAVAILABLE").contains(text(state,"status"))&&state.path("versionVector").isObject());boolean stateAvailable="VERIFIED".equals(text(state,"status"));
         if(stateAvailable){hash(text(state,"importLedgerSha256"));require(text(state,"watchPolicySha256").equals(text(policy,"watchPolicySha256"))&&state.path("reason").isNull());JsonNode ledger=state.path("ledger");keys(ledger,Set.of("decision","consumer","states"));require("D-174".equals(text(ledger,"decision"))&&ledger.path("consumer").equals(identity.path("consumer"))&&ledger.path("states").isObject()&&names(ledger.path("states")).equals(names(state.path("versionVector"))));for(var item:ledger.path("states").properties()){JsonNode value=item.getValue();require(item.getKey().equals(value.path("stock_code").asText())&&"美股".equals(value.path("market").asText())&&text(policy,"watchPolicySha256").equals(value.path("policy_sha256").asText()));require(state.path("versionVector").path(item.getKey()).isIntegralNumber()&&state.path("versionVector").path(item.getKey()).asLong()>0);}}
@@ -49,6 +51,44 @@ public final class UsReportEnvelopeValidator {
         // Canonicalization rejects non-integer JSON numbers and unsafe integers anywhere in source or output.
         require(raw.equals(SrppJcs.canonicalize(out)));return out;
     }catch(RuntimeException invalid){if(invalid instanceof UsReportProblem p)throw p;UsReportProblem error=new UsReportProblem("UPSTREAM_INVALID");error.initCause(invalid);throw error;}}
+    private static void twdEvidence(JsonNode sources,JsonNode vector,JsonNode identity,Instant at,JsonNode bankFx){
+        for(String id:List.of("fx","report-reservations")){
+            JsonNode source=sources.path(id),receipt=vector.path(id);
+            require(at.equals(Instant.parse(text(receipt,"capturedAt"))));
+            String coverage=text(receipt,"coverage"),validation=text(receipt,"validation");
+            if("fx".equals(id)&&bankFx.isObject()){
+                require(source.equals(bankFx)&&"COMPLETE".equals(coverage)&&"VERIFIED".equals(validation));
+                continue;
+            }
+            require(source.path("ownerUserId").equals(identity.path("ownerUserId"))
+                    &&source.path("tradingDate").equals(identity.path("sessionDate"))
+                    &&source.path("policyBundleSha256").equals(identity.path("policyBundleSha256"))
+                    &&validation.equals(text(source,"status"))&&coverage.equals(text(source,"coverage"))
+                    &&source.path("verified").isBoolean()&&source.path("verified").booleanValue()=="VERIFIED".equals(validation));
+            if("NONE".equals(coverage)){
+                require("UNAVAILABLE".equals(validation)&&!text(source,"reason").isBlank()&&!source.has("rows"));
+                continue;
+            }
+            require("report-reservations".equals(id)&&source.path("rows").isArray()&&source.path("missing").isArray());
+            boolean complete="COMPLETE".equals(coverage);
+            require(complete=="VERIFIED".equals(validation)&&complete==source.path("missing").isEmpty());
+            Set<String> ids=new HashSet<>();
+            for(JsonNode row:source.path("rows")){
+                String key=text(row,"reservationId");hash(key);hash(text(row,"policyBundleSha256"));
+                require(ids.add(key)&&"ACTIVE".equals(text(row,"status"))&&Set.of("BUY","SELL").contains(text(row,"action"))
+                        &&Set.of("台股","美股").contains(text(row,"market"))
+                        &&!LocalDate.parse(text(row,"tradingDate")).isAfter(LocalDate.parse(text(identity,"sessionDate")))
+                        &&Set.of("09:05","12:00").contains(text(row,"reportSlot")));
+                if(complete&&"BUY".equals(text(row,"action"))){
+                    require("TWD".equals(text(row,"currency"))||("美股".equals(text(row,"market"))&&"USD".equals(text(row,"currency"))));
+                    for(String field:List.of("amount","fees")){
+                        String amount=text(row,field);
+                        require(SrppDecimal.isCanonical(amount)&&!amount.startsWith("-")&&(!"amount".equals(field)||!"0".equals(amount)));
+                    }
+                }
+            }
+        }
+    }
     public static Set<String> names(JsonNode n){Set<String> out=new HashSet<>();n.fieldNames().forEachRemaining(out::add);return out;}
     private static void universe(JsonNode sources,LocalDate date){
         JsonNode universe=sources.path("universe"),market=sources.path("market");keys(universe,Set.of("holdingSymbols","radarSymbols","watchSymbols","symbols","coverage","reasonCodes"));keys(market,Set.of("radarList","symbols"));

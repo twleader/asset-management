@@ -245,7 +245,21 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-placeholder-secret}
       APP_PUBLIC_BASE_URL: ${APP_PUBLIC_BASE_URL:-}
       SRPP_TW_CORE_WATCH_PROJECTION_DIR: /run/srpp/tw-core-watch
+      SRPP_STRATEGY_ATTRIBUTIONS_FILE: /run/srpp/strategy/attributions.json
     volumes:
+      - type: bind
+        source: ${SRPP_STRATEGY_DIR_HOST:-/Users/steven/.local/share/srpp-strategy}
+        target: /run/srpp/strategy
+        read_only: true
+        bind:
+          create_host_path: false
+      # Mask the alias under the writable export root. Only the read-only bind above is used.
+      - type: tmpfs
+        target: /home/steven/.local/share/srpp-strategy
+        read_only: true
+        tmpfs:
+          size: 4096
+          mode: 0
       # The source and its alias under the writable export root use the same relative path.
       - type: bind
         source: ${EXPORT_OUTPUT_DIR_HOST:-/Users/steven}/${SRPP_TW_CORE_WATCH_EXPORT_SUBPATH:-Project/SRPP/data/output/core_sell_watch/formal_projection}
@@ -371,6 +385,12 @@ services:
       # 其預設目的地已被本掛載涵蓋（host 落點不變），故移除以免同一目錄有兩個容器路徑。
       - ${EXPORT_OUTPUT_DIR_HOST:-/Users/steven}:/home/steven
       # Crawlers need the export root but have no use for financial watch observations.
+      - type: tmpfs
+        target: /home/steven/.local/share/srpp-strategy
+        read_only: true
+        tmpfs:
+          size: 4096
+          mode: 0
       - type: tmpfs
         target: /home/steven/${SRPP_TW_CORE_WATCH_EXPORT_SUBPATH:-Project/SRPP/data/output/core_sell_watch/formal_projection}
         read_only: true

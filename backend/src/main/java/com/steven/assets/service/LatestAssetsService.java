@@ -25,7 +25,7 @@ public class LatestAssetsService {
         AssetSnapshot latest = snapshots.findLatestWithStocks()
                 .orElseThrow(() -> new NoSuchElementException("尚無資產快照"));
         AssetSnapshotDto.SnapshotDetailResponse detail = assets.getSnapshotDetail(latest.getId());
-        StockPriceService.LiveAssetsResponse live = stockPrices.getLiveAssets();
+        StockPriceService.LiveAssetsResponse live = stockPrices.getLatestAssets(latest);
         return assemble(latest, detail, live);
     }
 
@@ -42,7 +42,7 @@ public class LatestAssetsService {
             throw new IllegalStateException("快照擁有者不一致");
         }
         AssetSnapshotDto.SnapshotDetailResponse detail = assets.getSnapshotDetail(latest);
-        StockPriceService.LiveAssetsResponse live = stockPrices.getLiveAssets(latest);
+        StockPriceService.LiveAssetsResponse live = stockPrices.getLatestAssets(latest);
         return assemble(latest, detail, live);
     }
 

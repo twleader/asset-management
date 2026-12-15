@@ -38,7 +38,7 @@ class LatestAssetsServiceTest {
                 .isInstanceOf(NoSuchElementException.class)
                 .hasMessageContaining("尚無資產快照");
         verify(assets, never()).getSnapshotDetail(org.mockito.ArgumentMatchers.anyLong());
-        verify(prices, never()).getLiveAssets();
+        verify(prices, never()).getLatestAssets(org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -51,7 +51,7 @@ class LatestAssetsServiceTest {
                 "ukTradingDate", "2026-08-13");
         when(snapshots.findLatestWithStocks()).thenReturn(Optional.of(snapshot(10L)));
         when(assets.getSnapshotDetail(10L)).thenReturn(detail);
-        when(prices.getLiveAssets()).thenReturn(live);
+        when(prices.getLatestAssets(org.mockito.ArgumentMatchers.any(AssetSnapshot.class))).thenReturn(live);
         when(prices.getMarketStatus()).thenReturn(marketStatus);
 
         var response = service().getLatest();
@@ -67,7 +67,7 @@ class LatestAssetsServiceTest {
     @Test
     void rejectsLiveAssetsFromDifferentSnapshot() {
         when(snapshots.findLatestWithStocks()).thenReturn(Optional.of(snapshot(10L)));
-        when(prices.getLiveAssets()).thenReturn(live(11L, "TARGET_SESSION_PRICE"));
+        when(prices.getLatestAssets(org.mockito.ArgumentMatchers.any(AssetSnapshot.class))).thenReturn(live(11L, "TARGET_SESSION_PRICE"));
 
         assertThatThrownBy(() -> service().getLatest())
                 .isInstanceOf(IllegalStateException.class)
@@ -78,7 +78,7 @@ class LatestAssetsServiceTest {
     void targetPriceCompleteRequiresEveryHoldingToBeTargetSession() {
         when(snapshots.findLatestWithStocks()).thenReturn(Optional.of(snapshot(10L)));
         when(assets.getSnapshotDetail(10L)).thenReturn(mock(AssetSnapshotDto.SnapshotDetailResponse.class));
-        when(prices.getLiveAssets()).thenReturn(live(10L, "TARGET_SESSION_PRICE", "PREVIOUS_SESSION_PRICE"));
+        when(prices.getLatestAssets(org.mockito.ArgumentMatchers.any(AssetSnapshot.class))).thenReturn(live(10L, "TARGET_SESSION_PRICE", "PREVIOUS_SESSION_PRICE"));
         when(prices.getMarketStatus()).thenReturn(Map.of("twTradingDate", "2026-08-13"));
 
         assertThat(service().getLatest().targetPriceComplete()).isFalse();
@@ -88,7 +88,7 @@ class LatestAssetsServiceTest {
     void targetPriceCompleteIsTrueOnlyWhenAllItemsAreTargetSession() {
         when(snapshots.findLatestWithStocks()).thenReturn(Optional.of(snapshot(10L)));
         when(assets.getSnapshotDetail(10L)).thenReturn(mock(AssetSnapshotDto.SnapshotDetailResponse.class));
-        when(prices.getLiveAssets()).thenReturn(live(10L, "TARGET_SESSION_PRICE", "TARGET_SESSION_PRICE"));
+        when(prices.getLatestAssets(org.mockito.ArgumentMatchers.any(AssetSnapshot.class))).thenReturn(live(10L, "TARGET_SESSION_PRICE", "TARGET_SESSION_PRICE"));
         when(prices.getMarketStatus()).thenReturn(Map.of("twTradingDate", "2026-08-13"));
 
         assertThat(service().getLatest().targetPriceComplete()).isTrue();
@@ -102,7 +102,7 @@ class LatestAssetsServiceTest {
         StockPriceService.LiveAssetsResponse live = live(10L, "TARGET_SESSION_PRICE");
         when(snapshots.findLatestWithStocksByOwnerUserId(7L)).thenReturn(Optional.of(latest));
         when(assets.getSnapshotDetail(latest)).thenReturn(detail);
-        when(prices.getLiveAssets(latest)).thenReturn(live);
+        when(prices.getLatestAssets(latest)).thenReturn(live);
         when(prices.getMarketStatus()).thenReturn(Map.of("twTradingDate", "2026-08-13"));
 
         var response = service().getLatestForOwner(7L);
@@ -124,7 +124,7 @@ class LatestAssetsServiceTest {
         AssetSnapshot latest = snapshot(10L);
         latest.setOwnerUserId(8L);
         when(snapshots.findLatestWithStocksByOwnerUserId(8L)).thenReturn(Optional.of(latest));
-        when(prices.getLiveAssets(latest)).thenReturn(live(11L, "TARGET_SESSION_PRICE"));
+        when(prices.getLatestAssets(latest)).thenReturn(live(11L, "TARGET_SESSION_PRICE"));
         assertThatThrownBy(() -> service().getLatestForOwner(8L))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("不一致");
         verify(snapshots, never()).findLatestWithStocks();

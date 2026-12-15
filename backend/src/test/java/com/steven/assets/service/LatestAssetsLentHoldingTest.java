@@ -89,8 +89,7 @@ class LatestAssetsLentHoldingTest {
         when(snapshots.findLatestWithStocksByOwnerUserId(7L)).thenReturn(Optional.of(entity));
         when(raw.getSnapshotDetail(42L)).thenReturn(snapshot);
         when(raw.getSnapshotDetail(entity)).thenReturn(snapshot);
-        when(prices.getLiveAssets()).thenReturn(live);
-        when(prices.getLiveAssets(entity)).thenReturn(live);
+        when(prices.getLatestAssets(entity)).thenReturn(live);
         try (var context = new AnnotationConfigApplicationContext()) {
             context.registerBean(AssetService.class, () -> raw);
             context.registerBean(StockPriceService.class, () -> prices);
@@ -176,7 +175,7 @@ class LatestAssetsLentHoldingTest {
         confirm();
         when(snapshots.findLatestWithStocks()).thenReturn(Optional.of(entity));
         when(raw.getSnapshotDetail(42L)).thenReturn(snapshot);
-        when(prices.getLiveAssets()).thenReturn(live(price(101, "200", null, "9800.01", "SNAPSHOT_VALUE"), other));
+        when(prices.getLatestAssets(entity)).thenReturn(live(price(101, "200", null, "9800.01", "SNAPSHOT_VALUE"), other));
         var response = service.getLatest();
         assertThat(response.targetPriceComplete()).isFalse();
         assertThat(response.liveAssets().stocks().getFirst().valuationSource()).isEqualTo("SNAPSHOT_VALUE");
