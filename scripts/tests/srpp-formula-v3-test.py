@@ -69,6 +69,13 @@ class FormulaV3Test(unittest.TestCase):
                                  set(value["calculations"]["dividendStabilization"]["sourceSha256"]))
                 self.assertEqual("ZERO_TARGET_HIGH_ZONE_EXIT_D236", value["calculations"]["zeroTargetHighZoneExit"]["calculationId"])
                 self.assertIn("SRPP/scripts/correction_dip.py", value["calculations"]["zeroTargetHighZoneExit"]["sourceSha256"])
+                external = "external-materials-service/src/main/java/com/steven/assets/externalmaterials/"
+                day_sources = (external + "service/port/UsDividendDaySource.java",
+                               external + "client/NasdaqDividendCalendarClient.java",
+                               external + "service/DividendPersister.java")
+                for name in day_sources:
+                    self.assertIn("asset-management/" + name,
+                                  value["calculations"]["zeroTargetHighZoneExit"]["sourceSha256"])
                 planning = value["calculations"]["cathayUsFundingPlanning"]
                 self.assertEqual("CATHAY_US_FUNDING_PLANNING", planning["calculationId"])
                 self.assertEqual({"asset-management/" + source for source in GEN.CATHAY_PLANNING_JAVA_SOURCES}
@@ -89,6 +96,7 @@ class FormulaV3Test(unittest.TestCase):
                         "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/VooCompletedEvidenceProof.java",
                         *GEN.ASSET_JAVA_SOURCES,
                         GEN.ZERO_TARGET_JAVA_SOURCES[0],
+                        *day_sources,
                         *GEN.CATHAY_PLANNING_JAVA_SOURCES,
                         "bff/src/main/java/com/steven/assets/bff/publicsrpp/SrppCompletionReserveAllocation.java"):
                     source = root / name
