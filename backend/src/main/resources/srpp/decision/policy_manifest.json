@@ -7,7 +7,7 @@
     "README.md": "318583b9080b8e15b70e44865d2cdbd0b32674d8ddebe7a344d015fd58e7b3b0",
     "assumptions/bond_forward_yields.json": "1cb1e2ae47f25c247bd796801c3390b5cdd5b0927593b7962c3411db62fa7ccd",
     "assumptions/core_sell_watch_legacy_policies.json": "9806bd6d5a84f3ecf07ebba6f84be6eb098e939382ff0ec756b495e15eea9da9",
-    "assumptions/daily_runtime_contract.json": "fe2627a233d7f978a887d7f2ec04e8a82da2d08cacaa15258fc777fd311b3df1",
+    "assumptions/daily_runtime_contract.json": "24c94b3a914739a4d83ac1d5ebbe48114952a895ae1a0cdf49f704d6ec130523",
     "assumptions/financial.md": "d92e984e420b3fa69286618648eed2c531bd35a473a0b271cc75e26bceec8778",
     "assumptions/market.md": "48942a68a9c1a1b3b50aa02fe22632bada67e63757c06127fdc08da73bb2836b",
     "assumptions/model_inputs.json": "f3562530a56af76fad1017850af5adfe509551a146a584a3eb398979f83dd083",
@@ -247,7 +247,7 @@
     "scripts/test_verify_srpp_daily_decision.py": "8f00ff43d3ae843931acfd879ac16e56327bdbc61e4609baaf1a0c19985be882",
     "scripts/test_verify_srpp_projection_api.py": "3ae2342b33e4a448b46506befa70cab6b6f60edb5e3455da86e06fce0459cf97",
     "scripts/test_verify_srpp_report_calculations.py": "99d41c6823f78b6e625ac294c6b7404a8737d3136c23a6fad3640f4e9f9f61f7",
-    "scripts/test_verify_srpp_us_report_calculations.py": "c4a87a102cb75af18333d3009440ef06b82923e33ea6840af371d478868d7fc0",
+    "scripts/test_verify_srpp_us_report_calculations.py": "b401f045c17b53d6330b6b79224598d2e2367395af9de668e9b48aca2925f51b",
     "scripts/test_verify_technical_series.py": "0e8ca2392024b95cbe3a04c06188006f6c2b9e46b528ee727eb31e1d9484c3c8",
     "scripts/test_verify_usd_asset_fx_source.py": "ce0d192ed519dcc18fa1b159ac6fa1590f77acef9d3dda89cc9ed28c9403da2a",
     "scripts/test_voo_bridge.py": "6b6138b06003cb4ef4276e574f0ba172339ea18dda469d7ca9cbc96f8851bfaf",
@@ -277,12 +277,12 @@
     "scripts/verify_srpp_daily_decision.py": "f1c27d8add78dac56fef883c04129bf3088199515f2abee899cbf7d5bc071e91",
     "scripts/verify_srpp_projection_api.py": "0539dff14a2c1e3eac80d739d310e066cab9b0591ccd88629d5175bcaccc8190",
     "scripts/verify_srpp_report_calculations.py": "ec2a64eb4c47dd7bd7c8cc88f1f2ec60b34100d1caef3e3e0248f0ced296e146",
-    "scripts/verify_srpp_us_report_calculations.py": "1eed1f64d7505e49018b9c558c2f321690525fc06fb06a86bbe4781ef73e87a2",
+    "scripts/verify_srpp_us_report_calculations.py": "8d62a2d7df9a2edda179afd82f53052d4a823df7d600ecc1940003a0f0d46bcc",
     "scripts/verify_technical_series.py": "abdfb4f9787e5bb8e1ba0982dd018899929282083a083aa1ae30ed9d6fed09e4",
     "scripts/verify_usd_asset_fx_source.py": "76acd725e1985e55fc4b9704087260b208c65d3395efae06d06b8788def106c4",
     "scripts/voo_bridge.py": "2a02fcb74b3edf96aefd164e21694ebfa65a5e2eaa68048d1456ab0fb7dc6071",
     "scripts/voo_bridge_proxy.py": "3a7bd68cc8202bbf039641afa13dac5a4b228cf04e7c63159cf1ffa9b2ddf590",
     "scripts/zero_target_high_zone_exit.py": "39788ee1a162a4d9ebc413ed0674510c54319adcee67d0b69265722dcffb3fd6"
   },
-  "POLICY_BUNDLE_SHA256": "3c9d764099df69268cd6fdac04ed584fb13fe0dfebdc1a0ee806b4e41a2ca2c5"
+  "POLICY_BUNDLE_SHA256": "425bc722b5a3e13429609e58243b454c8b0890adfa0a916e9382f1e0d35013f7"
 }
