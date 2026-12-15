@@ -15,6 +15,8 @@ import com.steven.assets.service.UserAdminService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -91,7 +93,7 @@ class FubonInventoryWriterTest {
     }
 
     @Test
-    void replacesOnlyFubonTwMapsNullMetadataAndRecalculatesDividendAndTotals() {
+    void increasedSharesSetTradeDateAndRecalculateDividendAndTotals() {
         StockHolding preserved = holding("0050", other, "100", "50", null, null, 4);
         StockHolding oldFubon = holding("2330", fubon, "37.04", "20", "99", "0.05", 2);
         snapshot.getStocks().addAll(List.of(preserved, oldFubon));
@@ -112,7 +114,7 @@ class FubonInventoryWriterTest {
         assertThat(mapped.getEstimatedDividend()).isEqualByComparingTo("3");
         assertThat(mapped.getOriginalCurrencyValue()).isNull();
         assertThat(mapped.getTransactionType()).isNull();
-        assertThat(mapped.getTransactionDate()).isNull();
+        assertThat(mapped.getTransactionDate()).isEqualTo(snapshot.getSnapshotDate());
         assertThat(mapped.getTransactionExchangeRate()).isNull();
         assertThat(mapped.getDisplayOrder()).isEqualTo(2);
         assertThat(mapped.getCurrency()).isEqualTo("TWD");
@@ -120,6 +122,52 @@ class FubonInventoryWriterTest {
         assertThat(snapshot.getTotalAssets()).isEqualByComparingTo("160.00");
         assertThat(snapshot.getEstimatedAnnualDividend()).isEqualByComparingTo("3");
         verify(snapshotRepository).saveAndFlush(snapshot);
+    }
+
+    @Test
+    void onlyChangedFubonTaiwanSharesAdvanceTheDateWithinOneBatch() {
+        LocalDate originalDate = snapshot.getSnapshotDate().minusDays(1);
+        StockHolding reduced = holding("0056", fubon, "90", "60", null, null, 1);
+        reduced.setShares(new BigDecimal("3.00000"));
+        StockHolding unchanged = holding("2330", fubon, "10", "10", null, null, 2);
+        unchanged.setShares(new BigDecimal("1.00000"));
+        StockHolding otherBroker = holding("2330", other, "10", "10", null, null, 2);
+        StockHolding otherMarket = holding("2330", fubon, "10", "10", null, null, 3);
+        otherMarket.setMarket("美股");
+        snapshot.getStocks().addAll(List.of(reduced, unchanged, otherBroker, otherMarket));
+        snapshot.getStocks().forEach(row -> row.setTransactionDate(originalDate));
+
+        writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(
+                new FubonInventoryWriter.PreparedPosition("0056", 2, new BigDecimal("30"), new BigDecimal("45"), "元大高股息"),
+                new FubonInventoryWriter.PreparedPosition("2330", 1, BigDecimal.TEN, new BigDecimal("15"), "台積電")), false);
+
+        assertThat(snapshot.getStocks()).containsExactlyInAnyOrder(reduced, unchanged, otherBroker, otherMarket);
+        assertThat(reduced.getTransactionDate()).isEqualTo(snapshot.getSnapshotDate());
+        assertThat(unchanged.getTransactionDate()).isEqualTo(originalDate);
+        assertThat(otherBroker.getTransactionDate()).isEqualTo(originalDate);
+        assertThat(otherMarket.getTransactionDate()).isEqualTo(originalDate);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "2, 2026-08-20, 2026-08-20",
+            "2, 2026-08-19, ",
+            "2, , ",
+            "3, 2026-08-20, 2026-08-21"
+    })
+    void mergedRowsCompareTotalSharesAndOnlyKeepAnUnambiguousDate(
+            long incomingShares, LocalDate secondDate, LocalDate expectedDate) {
+        StockHolding first = holding("2330", fubon, "20", "10", null, null, 1);
+        first.setTransactionDate(LocalDate.of(2026, 8, 20));
+        StockHolding second = holding("2330", fubon, "20", "10", null, null, 1);
+        second.setTransactionDate(secondDate);
+        snapshot.getStocks().addAll(List.of(first, second));
+
+        writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(new FubonInventoryWriter.PreparedPosition(
+                "2330", incomingShares, BigDecimal.TEN, new BigDecimal("20"), "台積電")), false);
+
+        assertThat(snapshot.getStocks()).singleElement()
+                .extracting(StockHolding::getTransactionDate).isEqualTo(expectedDate);
     }
 
     @Test
@@ -161,6 +209,7 @@ class FubonInventoryWriterTest {
                         "2330", 1, new BigDecimal("999999999999999999.99"), BigDecimal.ONE, "台積電")), false);
         assertThat(snapshot.getStocks().getFirst().getInvestmentCost())
                 .isEqualByComparingTo("999999999999999999.99");
+        assertThat(snapshot.getStocks().getFirst().getTransactionDate()).isEqualTo(snapshot.getSnapshotDate());
 
         snapshot.getStocks().clear();
         assertThatThrownBy(() -> writer.replace(9L, 7L, snapshot.getSnapshotDate(),
@@ -228,6 +277,7 @@ class FubonInventoryWriterTest {
         writer.replace(9L,7L,snapshot.getSnapshotDate(),List.of(original),false);
         assertThat(snapshot.getStocks()).containsExactly(previous);assertThat(snapshot.getStocks().getFirst()).isSameAs(previous);assertThat(previous.getId()).isEqualTo(91001L);
         writer.replace(9L,7L,snapshot.getSnapshotDate(),List.of(new FubonInventoryWriter.PreparedPosition("2330",1,new BigDecimal("90"),new BigDecimal("120"),"台積電")),false);
+        assertThat(previous.getTransactionDate()).isNull();
         assertThat(snapshot.getStocks().getFirst()).isSameAs(previous);assertThat(previous.getId()).isEqualTo(91001L);assertThat(previous.getCurrentValue()).isEqualByComparingTo("120");assertThat(previous.getEstimatedDividend()).isEqualByComparingTo("6");assertThat(snapshot.getTotalAssets()).isEqualByComparingTo("120");
     }
     @Test void duplicateIncomingIdentityIsRejectedBeforeMutatingOrPersistingTheCurrentScope() {
