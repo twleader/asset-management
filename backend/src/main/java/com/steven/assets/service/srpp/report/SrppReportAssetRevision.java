@@ -3,7 +3,7 @@ package com.steven.assets.service.srpp.report;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.steven.assets.repository.AssetSnapshotRepository;
-import com.steven.assets.service.AssetService;
+import com.steven.assets.service.LatestAssetsSnapshotService;
 import com.steven.assets.srpp.SrppAssetSnapshotIdentity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,10 +12,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class SrppReportAssetRevision {
     private final AssetSnapshotRepository snapshots;
-    private final AssetService assets;
+    private final LatestAssetsSnapshotService assets;
     private final ObjectMapper mapper;
 
-    public SrppReportAssetRevision(AssetSnapshotRepository snapshots, AssetService assets, ObjectMapper mapper) {
+    public SrppReportAssetRevision(AssetSnapshotRepository snapshots, LatestAssetsSnapshotService assets, ObjectMapper mapper) {
         this.snapshots = snapshots;
         this.assets = assets;
         this.mapper = mapper;

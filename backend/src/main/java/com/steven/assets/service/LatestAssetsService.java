@@ -6,6 +6,7 @@ import com.steven.assets.model.AssetSnapshot;
 import com.steven.assets.repository.AssetSnapshotRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -16,10 +17,10 @@ import java.util.NoSuchElementException;
 @RequiredArgsConstructor
 public class LatestAssetsService {
     private final AssetSnapshotRepository snapshots;
-    private final AssetService assets;
+    private final LatestAssetsSnapshotService assets;
     private final StockPriceService stockPrices;
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public LatestAssetsDto.Response getLatest() {
         AssetSnapshot latest = snapshots.findLatestWithStocks()
                 .orElseThrow(() -> new NoSuchElementException("尚無資產快照"));
@@ -33,10 +34,13 @@ public class LatestAssetsService {
      * 背景執行緒不會啟用 {@code ownerFilter}，因此絕不可呼叫無 owner 條件的 {@code findLatestWithStocks()}；
      * detail 與 live 皆由同一個已載入的 entity 導出，一致性檢查與 Response 組裝與 {@link #getLatest()} 共用。
      */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public LatestAssetsDto.Response getLatestForOwner(long ownerId) {
         AssetSnapshot latest = snapshots.findLatestWithStocksByOwnerUserId(ownerId)
                 .orElseThrow(() -> new NoSuchElementException("尚無資產快照"));
+        if (!Long.valueOf(ownerId).equals(latest.getOwnerUserId())) {
+            throw new IllegalStateException("快照擁有者不一致");
+        }
         AssetSnapshotDto.SnapshotDetailResponse detail = assets.getSnapshotDetail(latest);
         StockPriceService.LiveAssetsResponse live = stockPrices.getLiveAssets(latest);
         return assemble(latest, detail, live);
@@ -48,6 +52,7 @@ public class LatestAssetsService {
         if (live == null || live.snapshotId() == null || !latest.getId().equals(live.snapshotId())) {
             throw new IllegalStateException("最新快照與即時資產資料不一致");
         }
+        live = LatestAssetsSnapshotService.projectLive(detail, live);
         boolean targetComplete = live.stocks().stream()
                 .allMatch(item -> "TARGET_SESSION_PRICE".equals(item.valuationSource()));
         return new LatestAssetsDto.Response(

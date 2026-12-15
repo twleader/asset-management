@@ -89,6 +89,10 @@ public class DecisionInputCaptureAdapter implements DecisionInputCapturePort {
             else if(classifications.get(live.stockCode()+":"+live.market())==null)valuation=false;
             if(!"TARGET_SESSION_PRICE".equals(live.valuationSource()))valuation=false;
         }
+        // D-130 compares the Fubon strategy alone to its target. Keep both accounts in bond and total assets.
+        if (subaccounts.verified()) {
+            values.computeIfPresent("台股:00865B", (key, totalValue) -> totalValue.subtract(accountResult.emergencyValue()));
+        }
         for(var f:a.snapshot().funds()){
             if(!resolvedHoldingFunds.has(f.id().toString()))valuation=false;
             else if("BOND".equals(resolvedHoldingFunds.path(f.id().toString()).asText()))bond=bond.add(f.currentValue());

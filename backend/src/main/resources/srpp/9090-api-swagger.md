@@ -7,7 +7,7 @@
 | 項目 | 值 |
 | --- | --- |
 | OpenAPI | `3.1.0` |
-| 契約版本 | `1.32.0` |
+| 契約版本 | `1.33.0` |
 | AI 流程觀測契約版本 | `1.4.0` |
 | 對外路徑 | 29 條：23 個 `GET`、6 個 `POST` |
 | Servers | `http://127.0.0.1:9090`、`https://mac-mini-2.tailccc7be.ts.net:9090` |
@@ -1615,7 +1615,7 @@ canonical quote 時才可填入同一份既有 top-level quote fields；不符�
 
 ### 4. `GET /api/assets/latest`
 
-唯讀聚合完整快照、同源即時估值與三市場狀態。snapshot.id 必須等於 liveAssets.snapshotId； 不帶 `email` 時 owner 由 configured-admin bootstrap 決定；帶合法 `email` 時 owner 改由該帳號決定 （仍不接受 `ownerId`、cookie、`X-User-*`、Tailscale identity 作為額外的租戶選擇輸入）。 存款明細含唯讀 `updateMode` 與可空 `processingDate`；此 GET 只讀取已保存資料，不觸發在途款到期移除。 configured-admin 與 by-email owner lookup 均最多 5 秒；逾時取消查找，回該端點既有 503 ProblemDetail，不進入資料讀取。
+唯讀聚合完整快照、同源即時估值與三市場狀態。snapshot.id 必須等於 liveAssets.snapshotId； 不帶 `email` 時 owner 由 configured-admin bootstrap 決定；帶合法 `email` 時 owner 改由該帳號決定 （仍不接受 `ownerId`、cookie、`X-User-*`、Tailscale identity 作為額外的租戶選擇輸入）。 存款明細含唯讀 `updateMode` 與可空 `processingDate`；此 GET 只讀取已保存資料，不觸發在途款到期移除。 同一快照中富邦證券台股 00865B 有已核對的部分出借時，快照與即時的持股、市值、股票總值及總資產均已計入出借一次。 國泰證券的緊急部位另列。出借不增加可賣股數。沒有出借紀錄或餘額為零時維持原有欄位與金額。 configured-admin 與 by-email owner lookup 均最多 5 秒；逾時取消查找，回該端點既有 503 ProblemDetail，不進入資料讀取。
 
 #### 授權
 
@@ -1638,7 +1638,7 @@ canonical quote 時才可填入同一份既有 top-level quote fields；不符�
 | `200` | application/json: LatestAssetsResponse | 自洽且保留原始 BigDecimal JSON 精度的最新資產。 |
 | `400` | application/problem+json: ProblemDetail | email 參數格式不合法（缺 `@`、缺網域或超過 254 字元）；不會呼叫 by-email 或 business。 |
 | `404` | application/problem+json: ProblemDetail | 主要管理者尚無資產快照；business 的 ProblemDetail 原樣 relay。 |
-| `500` | application/problem+json: ProblemDetail | Business 聚合發生未預期錯誤，例如 snapshot identity 不一致。 |
+| `500` | application/problem+json: ProblemDetail | 快照身分不一致或富邦 00865B 出借正餘額無法核對，例如現股變動待重核、缺唯一現股列或缺估值基礎。 |
 | `502` | application/problem+json: ProblemDetail; text/html: NginxErrorHtml | BFF 驗證到空、malformed 或 identity 不一致的成功 payload，或 Nginx 無法連上 upstream。 |
 | `503` | application/problem+json: ProblemDetail | Configured admin 不存在、未啟用或不可用；帶 `email` 時，查無、非 ACTIVE、by-email 的 HTTP、 transport、decode 或五秒 timeout 都回同一個 email lookup unavailable body，避免帳號列舉與上游細節外洩。 configured-admin lookup 超過 5 秒亦回既有 owner unavailable 503，保留該端點既有 title 與 detail。 |
 | `504` | text/html: NginxErrorHtml | HTTP 504 Gateway Time-out response class；Nginx upstream timeout 時回傳，gateway 的 connect/send/read timeout 分別為 5 秒／30 秒／60 秒。body 是 `text/html` 的 `NginxErrorHtml` item，不是 RFC 7807 JSON。 |
@@ -1697,7 +1697,7 @@ canonical quote 時才可填入同一份既有 top-level quote fields；不符�
     }
   },
   "500": {
-    "description": "Business 聚合發生未預期錯誤，例如 snapshot identity 不一致。",
+    "description": "快照身分不一致或富邦 00865B 出借正餘額無法核對，例如現股變動待重核、缺唯一現股列或缺估值基礎。",
     "content": {
       "application/problem+json": {
         "schema": {
@@ -19635,13 +19635,21 @@ Java LocalDateTime 的 ISO 字串，沒有 UTC offset；刻意不使用 date-tim
 
 ### `StockSnapshot`
 
-單筆股票部位的快照成本、收益、股利與原始交易參考。
+單筆股票部位。部分出借時 currentValue 按現股原市值乘以合計股數再除以現股股數，四捨五入至分。 成本、損益、報酬率、股利及交易欄位仍為現股資料，不得以合計市值減去現股成本推算損益。
 
 完整 schema（含閉合、required、oneOf／條件與巢狀限制）：
 
 ```json
 {
   "type": "object",
+  "dependentRequired": {
+    "cashShares": [
+      "lentShares"
+    ],
+    "lentShares": [
+      "cashShares"
+    ]
+  },
   "required": [
     "id",
     "stockCode",
@@ -19699,7 +19707,23 @@ Java LocalDateTime 的 ISO 字串，沒有 UTC offset；刻意不使用 date-tim
     },
     "shares": {
       "type": "number",
-      "description": "快照中該股票部位的持有股數。"
+      "description": "持有股數。有出借拆分時為 cashShares 加 lentShares 的合計，不能視為可賣股數。"
+    },
+    "cashShares": {
+      "type": "integer",
+      "format": "int64",
+      "minimum": 1,
+      "maximum": 9999999999,
+      "readOnly": true,
+      "description": "富邦台股 00865B 經核對的現股股數，僅於有效部分出借時與 lentShares 一併提供。"
+    },
+    "lentShares": {
+      "type": "integer",
+      "format": "int64",
+      "minimum": 1,
+      "maximum": 9999999999,
+      "readOnly": true,
+      "description": "同快照已確認出借未還的股數，僅與 cashShares 一併提供。已包含在 shares，不可重複加總或作為賣出依據。"
     },
     "investmentCost": {
       "type": "number",
@@ -19781,7 +19805,7 @@ Java LocalDateTime 的 ISO 字串，沒有 UTC offset；刻意不使用 date-tim
     }
   },
   "additionalProperties": false,
-  "description": "單筆股票部位的快照成本、收益、股利與原始交易參考。"
+  "description": "單筆股票部位。部分出借時 currentValue 按現股原市值乘以合計股數再除以現股股數，四捨五入至分。 成本、損益、報酬率、股利及交易欄位仍為現股資料，不得以合計市值減去現股成本推算損益。"
 }
 ```
 
@@ -19793,7 +19817,9 @@ Java LocalDateTime 的 ISO 字串，沒有 UTC offset；刻意不使用 date-tim
 | `market` | 是 | `string` | 否 |  | DB 驅動的市場字串，不在 HTTP schema 寫死 enum。 |
 | `brokerId` | 是 | `integer | null (int64)` | 是 | format: int64 | 券商或帳務來源的穩定識別碼。 |
 | `brokerDisplayName` | 是 | `string | null` | 是 |  | 供呈現的券商或帳務來源名稱。 |
-| `shares` | 是 | `number` | 否 |  | 快照中該股票部位的持有股數。 |
+| `shares` | 是 | `number` | 否 |  | 持有股數。有出借拆分時為 cashShares 加 lentShares 的合計，不能視為可賣股數。 |
+| `cashShares` | 否 | `integer (int64)` | 否 | format: int64<br>minimum: 1<br>maximum: 9999999999 | 富邦台股 00865B 經核對的現股股數，僅於有效部分出借時與 lentShares 一併提供。 |
+| `lentShares` | 否 | `integer (int64)` | 否 | format: int64<br>minimum: 1<br>maximum: 9999999999 | 同快照已確認出借未還的股數，僅與 cashShares 一併提供。已包含在 shares，不可重複加總或作為賣出依據。 |
 | `investmentCost` | 是 | `number` | 否 |  | 原始幣別成本。 |
 | `investmentCostTwd` | 是 | `number` | 否 |  | 股票部位以新台幣計的投入成本。 |
 | `currentValue` | 是 | `number` | 否 |  | 台幣現值。 |
@@ -19953,7 +19979,7 @@ Java LocalDateTime 的 ISO 字串，沒有 UTC offset；刻意不使用 date-tim
     },
     "shares": {
       "type": "number",
-      "description": "configured-admin 範圍內該股票部位的持有股數。"
+      "description": "與 holdingId 對應快照列的 shares 相等，富邦 00865B 已核對的出借股數已含在內。"
     },
     "currentPrice": {
       "type": [
@@ -19967,7 +19993,7 @@ Java LocalDateTime 的 ISO 字串，沒有 UTC offset；刻意不使用 date-tim
         "number",
         "null"
       ],
-      "description": "台幣估值；無 quote 時可沿用 snapshot currentValue。"
+      "description": "台幣估值。富邦 00865B 部分出借時以合計持有股數乘即時價四捨五入至元，無報價時依 SNAPSHOT_VALUE 沿用補計後的快照市值。"
     },
     "closed": {
       "type": [
@@ -20049,9 +20075,9 @@ Java LocalDateTime 的 ISO 字串，沒有 UTC offset；刻意不使用 date-tim
 | `stockCode` | 是 | `string` | 否 |  | 交易所或來源使用的標的代號。 |
 | `stockName` | 是 | `string` | 否 |  | 供畫面與批次辨識的標的名稱。 |
 | `market` | 是 | `string` | 否 |  | 標的所屬市場或交易所範圍。 |
-| `shares` | 是 | `number` | 否 |  | configured-admin 範圍內該股票部位的持有股數。 |
+| `shares` | 是 | `number` | 否 |  | 與 holdingId 對應快照列的 shares 相等，富邦 00865B 已核對的出借股數已含在內。 |
 | `currentPrice` | 是 | `number | null` | 是 |  | 即時估值採用的目前報價。 |
-| `liveValue` | 是 | `number | null` | 是 |  | 台幣估值；無 quote 時可沿用 snapshot currentValue。 |
+| `liveValue` | 是 | `number | null` | 是 |  | 台幣估值。富邦 00865B 部分出借時以合計持有股數乘即時價四捨五入至元，無報價時依 SNAPSHOT_VALUE 沿用補計後的快照市值。 |
 | `closed` | 是 | `boolean | null` | 是 |  | 所屬市場是否已收盤。 |
 | `tradingDate` | 是 | `string | null` | 是 |  | Quote 原始交易日字串；缺失、malformed 或晚於 target 時照實保留並以 valuationSource 標示。 |
 | `previousClose` | 是 | `number | null` | 是 |  | 前一交易日或前一時間框架的收盤價。 |

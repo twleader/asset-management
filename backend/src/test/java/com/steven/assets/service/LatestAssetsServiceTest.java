@@ -27,7 +27,7 @@ import static org.mockito.Mockito.when;
 class LatestAssetsServiceTest {
 
     @Mock private AssetSnapshotRepository snapshots;
-    @Mock private AssetService assets;
+    @Mock private LatestAssetsSnapshotService assets;
     @Mock private StockPriceService prices;
 
     @Test
@@ -77,6 +77,7 @@ class LatestAssetsServiceTest {
     @Test
     void targetPriceCompleteRequiresEveryHoldingToBeTargetSession() {
         when(snapshots.findLatestWithStocks()).thenReturn(Optional.of(snapshot(10L)));
+        when(assets.getSnapshotDetail(10L)).thenReturn(mock(AssetSnapshotDto.SnapshotDetailResponse.class));
         when(prices.getLiveAssets()).thenReturn(live(10L, "TARGET_SESSION_PRICE", "PREVIOUS_SESSION_PRICE"));
         when(prices.getMarketStatus()).thenReturn(Map.of("twTradingDate", "2026-08-13"));
 
@@ -86,6 +87,7 @@ class LatestAssetsServiceTest {
     @Test
     void targetPriceCompleteIsTrueOnlyWhenAllItemsAreTargetSession() {
         when(snapshots.findLatestWithStocks()).thenReturn(Optional.of(snapshot(10L)));
+        when(assets.getSnapshotDetail(10L)).thenReturn(mock(AssetSnapshotDto.SnapshotDetailResponse.class));
         when(prices.getLiveAssets()).thenReturn(live(10L, "TARGET_SESSION_PRICE", "TARGET_SESSION_PRICE"));
         when(prices.getMarketStatus()).thenReturn(Map.of("twTradingDate", "2026-08-13"));
 
@@ -120,6 +122,7 @@ class LatestAssetsServiceTest {
         assertThatThrownBy(() -> service().getLatestForOwner(7L)).isInstanceOf(NoSuchElementException.class);
 
         AssetSnapshot latest = snapshot(10L);
+        latest.setOwnerUserId(8L);
         when(snapshots.findLatestWithStocksByOwnerUserId(8L)).thenReturn(Optional.of(latest));
         when(prices.getLiveAssets(latest)).thenReturn(live(11L, "TARGET_SESSION_PRICE"));
         assertThatThrownBy(() -> service().getLatestForOwner(8L))
@@ -132,7 +135,7 @@ class LatestAssetsServiceTest {
     }
 
     private static AssetSnapshot snapshot(long id) {
-        return AssetSnapshot.builder().id(id).snapshotDate(LocalDate.of(2026, 8, 13)).build();
+        return AssetSnapshot.builder().id(id).ownerUserId(7L).snapshotDate(LocalDate.of(2026, 8, 13)).build();
     }
 
     private static StockPriceService.LiveAssetsResponse live(long id, String... sources) {
