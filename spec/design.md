@@ -14528,3 +14528,7 @@ Task 669 補抓工作計為一筆，三個時點。SchedulePublicBffController.J
 ### Task 670 美股當日證據隔離
 
 external-materials 沿 DividendPersister 既有啟動、定時同步的背景美股流程，獨立讀取 Nasdaq 紐約當日配息日曆。僅在原有展望取數不完整時補證。獨立日期快取共用經驗證的整日列，按代號隔離現金解析失敗。透過既有 DividendSnapshotStore 追加同日起訖的觀測，沿用 V2 正規化與既有正典消費流程，不寫 current-state。單日快照不取代 45 日查詢，不改 GET、排程、手動同步、資料庫結構或 API。SRPP 先驗證身分、凍結來源與零量阻擋，只有需要正向證明的可執行腿才讀取完整雷達。規則包、V3 來源指紋、兩份 golden 及 insert-only SQL 使用同一版來源。
+
+### Task 671 美股凍結行情時區
+
+PriceCacheWriter 以 MarketClock.TW_ZONE 輸出含九位小數秒的本地更新時間，PriceQueryService 與 UsReportCaptureAdapter 沿用其值。跨庫消費端 SRPP 僅在美股包逐檔時效檢查解析此已知欄位為 Asia/Taipei。原有明示時區格式沿用原解析，所有來源向量與原文保持不變。資產端僅以生成工具同步 V3 消費者程式指紋、bundle、golden、正式登錄 SQL 與鏡像。服務端計算、資料結構、API、Swagger、資料來源和排程不變。
