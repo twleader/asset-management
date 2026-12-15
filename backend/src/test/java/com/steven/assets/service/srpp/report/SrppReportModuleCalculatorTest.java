@@ -182,7 +182,7 @@ class SrppReportModuleCalculatorTest {
                         .put("total_bond_floor", new BigDecimal(d224 ? "0.05" : "0.03"));
                 if(d224)reserve.put("bear_emergency_etf_cap_twd",400000).put("bear_living_term_2026_real",750000);
                 JsonNode projected=com.steven.assets.srpp.SrppReserveAllocation.projectedModel(rule,facts.totalAssets(),facts.date());
-                JsonNode result=SrppReportModuleCalculator.regime(frozen,base.policy,projected,extra);
+                JsonNode result=SrppReportModuleCalculator.regime(withRegime(frozen,extra),base.policy,projected,extra);
                 assertThat(fact(result,"bondFloor",null).path("value").asText()).isEqualTo(d224?"1000000":"600000");
                 assertThat(fact(result,"bearBondCapacity",null).path("value").asText())
                         .isEqualTo(etf.equals("1500000")?(d224?"500000":"900000"):"0");
@@ -830,4 +830,50 @@ class SrppReportModuleCalculatorTest {
     /** Real producer wire for the BFF validator test (copied into bff/src/test/resources/srpp-report). */
     static void writeWire(String name,DecisionInputCapturePort.Frozen frame,JsonNode model)throws Exception{String dir=System.getProperty("srpp.satelliteWire.dir");if(dir==null||dir.isBlank())return;java.nio.file.Files.writeString(java.nio.file.Path.of(dir,"report-producer-satellite-"+name+"-pg.json"),SrppSatelliteBuildFixtures.content(frame,"09:05",model));}
     static void writeWire(String name,DecisionInputCapturePort.Frozen frame,JsonNode model,JsonNode extra)throws Exception{String dir=System.getProperty("srpp.satelliteWire.dir");if(dir==null||dir.isBlank())return;java.nio.file.Files.writeString(java.nio.file.Path.of(dir,"report-producer-satellite-"+name+"-pg.json"),SrppSatelliteBuildFixtures.content(frame,"09:05",model,extra));}
+
+    @Test void onlyTransitionDatesDependOnRotationCompletion() {
+        var source = MAPPER.createObjectNode();
+        var rotation = MAPPER.createObjectNode();
+        assertThat(SrppReportModuleCalculator.preRetirementFloor(LocalDate.parse("2027-06-30"),rotation,source)).isTrue();
+        assertThat(SrppReportModuleCalculator.preRetirementFloor(LocalDate.parse("2028-07-01"),rotation,source)).isFalse();
+        for (String day : List.of("2027-07-01","2028-06-30")) {
+            LocalDate date = LocalDate.parse(day);
+            source.remove("rotationCompleted");
+            assertThatThrownBy(() -> SrppReportModuleCalculator.preRetirementFloor(date,rotation,source))
+                    .hasMessage("RECONCILED_ROTATION_COMPLETION_STATE_UNAVAILABLE");
+            assertThat(SrppReportModuleCalculator.preRetirementFloor(date,rotation,source.put("rotationCompleted",true))).isFalse();
+            assertThat(SrppReportModuleCalculator.preRetirementFloor(date,rotation,source.put("rotationCompleted",false))).isTrue();
+        }
+    }
+
+    @Test void missingRegimeStillProvesFloorsAndMissingReserveDoesNotInventMoney() throws Exception {
+        var f = fixture();
+        JsonNode projected = com.steven.assets.srpp.SrppReserveAllocation.projectedModel(model(),
+                f.frozen.facts().totalAssets(), f.frozen.facts().date());
+        ObjectNode extra = MAPPER.createObjectNode();
+        var missing = SrppReportModuleCalculator.regime(f.frozen,f.policy,projected,extra);
+        assertThat(missing.path("status").asText()).isEqualTo("PARTIAL");
+        assertThat(fact(missing,"bondFloor",null).path("value").asText()).isEqualTo("1000000");
+        assertThat(missing.toString()).doesNotContain("ladderAmount","rotationCapacity");
+        ObjectNode state = extra.putObject("regime").put("verified",true).put("ownerUserId",7)
+                .put("policyBundleSha256",f.policy.bundleHash()).put("tradingDate",f.frozen.facts().date().toString())
+                .put("coverage","COMPLETE").put("mode","REBALANCE_BEAR_WINDOW");
+        assertThat(SrppReportModuleCalculator.regime(f.frozen,f.policy,projected,extra).toString())
+                .doesNotContain("BEAR_ROTATION_PAUSED");
+        var bear = SrppReportModuleCalculator.regime(withRegime(f.frozen,extra),f.policy,projected,extra);
+        assertThat(fact(bear,"rotationCapacity",null).path("value").asText()).isEqualTo("0");
+        assertThat(fact(bear,"ladderAmount","BEAR").path("value").isNull()).isTrue();
+        assertThat(bear.toString()).contains("D224_BEAR_RESERVE_USAGE_AND_COMMITMENTS_UNAVAILABLE");
+        state.put("mode","NEUTRAL");
+        var normal = SrppReportModuleCalculator.regime(withRegime(f.frozen,extra),f.policy,projected,extra);
+        assertThat(fact(normal,"rotationCapacity",null).path("value").asText()).isEqualTo("7000000");
+    }
+
+    private static DecisionInputCapturePort.Frozen withRegime(DecisionInputCapturePort.Frozen frame, JsonNode extra) {
+        ObjectNode vector = frame.sourceVector(), input = frame.input();
+        input.withObject("sources").set("regime",extra.path("regime"));
+        vector.putObject("regime").put("validation","VERIFIED").put("coverage","COMPLETE")
+                .put("sha256",SrppJcs.hash(extra.path("regime")));
+        return new DecisionInputCapturePort.Frozen(frame.facts(),input,vector,frame.assetSnapshotId(),frame.assetGeneratedAt());
+    }
 }

@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.node.*;
 import com.steven.assets.model.StockPriceHistory;
 import com.steven.assets.repository.*;
 import com.steven.assets.service.*;
+import com.steven.assets.service.srpp.decision.DecisionInputCaptureAdapter.MarketReads;
+import org.springframework.transaction.PlatformTransactionManager;
 import com.steven.assets.srpp.SrppJcs;
 import org.springframework.stereotype.Component;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,6 +16,9 @@ import java.util.*;
 /** Canonical DB/cache reads only; never logs into a broker, refreshes a cache, or reads L0 again. */
 @Component
 public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCapturePort {
+    private final MarketReads optional = new MarketReads();
+    @Autowired void isolateOptionalReads(PlatformTransactionManager manager) { optional.configure(manager); }
+
     private final PriceQueryService prices;private final MarketDataService market;private final TradingRadarService radar;
     private final StockPriceHistoryRepository history;private final StockDividendHistoryRepository dividends;
     private final TechnicalIndicatorService indicators;private final ObjectMapper mapper;private final ExchangeRateHistoryRepository fxHistory;
@@ -92,24 +97,28 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
             boolean reuse="台股".equals(m)&&reused.contains(code)&&frozenSources.has("daily:"+code);
             if(reuse){JsonNode q=frozenSources.path("quote:"+code);body.set("quote",q.path("rawQuote"));body.set("nav",q.path("rawNav"));body.set("book",frozenSources.path("book:"+code));body.set("radar",frozenSources.path("radar:"+code));body.set("dividends",frozenSources.path("dividends:"+code));body.set("daily",frozenSources.path("daily:"+code).deepCopy());for(JsonNode row:body.path("daily")){if(row instanceof ObjectNode object){boolean trusted=false;try{trusted=prices.isTrustedClose(mapper.treeToValue(row,StockPriceHistory.class));}catch(Exception invalid){}object.put("trusted",trusted);}}body.set("indicators",JsonNodeFactory.instance.arrayNode());}
             List<com.steven.assets.model.StockDividendHistory> currentDividends=null;
-            if(reuse){currentDividends=dividends.findByStockSinceYear(code,m,date.getYear()-2);
+            if(reuse){currentDividends=optional.read(() -> dividends.findByStockSinceYear(code,m,date.getYear()-2));
                 if(!financialDividends(currentDividends,model,code,date)
                         ||!json(currentDividends).equals(body.path("dividends")))body.putNull("dividends");}
-            List<StockPriceHistory> rows=reuse?List.of():history.findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc(code,m,date.minusDays(730),date.minusDays(1));
-            if(!reuse){ArrayNode daily=body.putArray("daily");for(var row:rows){ObjectNode n=(ObjectNode)json(row);n.put("trusted",prices.isTrustedClose(row));daily.add(n);}
+            List<StockPriceHistory> rows=reuse?List.of():optional.read(() -> history.findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc(code,m,date.minusDays(730),date.minusDays(1)));
+            if(!reuse){
+            if (rows == null) rows = List.of();
+            ArrayNode daily=body.putArray("daily");for(var row:rows){ObjectNode n=(ObjectNode)json(row);n.put("trusted",MarketReads.trusted(prices,row));daily.add(n);}
             try{body.set("quote",json(prices.getLiveBatch(Set.of(new PriceQueryService.PriceKey(code,m)),Map.of(new PriceQueryService.PriceKey(code,m),rows)).getOrDefault(new PriceQueryService.PriceKey(code,m),Optional.empty()).orElse(null)));}catch(RuntimeException absent){body.putNull("quote");}
             try{body.set("nav",json(prices.getEtfNav(code,m).orElse(null)));}catch(RuntimeException absent){body.putNull("nav");}
             if("台股".equals(m))try{body.set("book",json(market.getQuoteDetail(code,m)));}catch(RuntimeException absent){body.putNull("book");}else body.putNull("book");
             try{body.set("radar",json(radar.getStockDetailForOwner(ownerId,code,m)));}catch(RuntimeException absent){body.putNull("radar");}
-            var dividendRows=dividends.findByStockSinceYear(code,m,date.getYear()-2);
+            var dividendRows=optional.read(() -> dividends.findByStockSinceYear(code,m,date.getYear()-2));
             if(financialDividends(dividendRows,model,code,date))body.set("dividends",json(dividendRows));
             else body.putNull("dividends");
             if(Set.of("0050","00881","VT","00865B","00719B","00697B").contains(code)){
-                try{
+                if (rows.isEmpty() || dividendRows == null) {
+                    body.put("priceOnlyBasisStatus","UNAVAILABLE").put("adjustedBasisStatus","UNAVAILABLE");
+                } else try{
                     List<StockPriceHistory> desc=new ArrayList<>(rows);desc.sort(Comparator.comparing(StockPriceHistory::getTradingDate).reversed());
                     var adjustment=new DistributionAdjustedPriceService();
                     var priceOnly=adjustment.priceReturnBasis(desc,dividendRows,m);var totalReturn=adjustment.adjust(desc,dividendRows);
-                    Set<LocalDate> trustedDates=new HashSet<>();for(var row:rows)if(prices.isTrustedClose(row))trustedDates.add(row.getTradingDate());
+                    Set<LocalDate> trustedDates=new HashSet<>();for(var row:rows)if(MarketReads.trusted(prices,row))trustedDates.add(row.getTradingDate());
                     ArrayNode priceRows=body.putArray("priceOnlyDaily"),adjustedRows=body.putArray("adjustedDaily");
                     for(var row:priceOnly.rowsDesc()){ObjectNode raw=(ObjectNode)json(row);raw.put("trusted",trustedDates.contains(row.getTradingDate()));priceRows.add(raw);}
                     for(var row:totalReturn.rowsDesc()){ObjectNode raw=(ObjectNode)json(row);raw.put("trusted",trustedDates.contains(row.getTradingDate()));adjustedRows.add(raw);}
@@ -122,7 +131,9 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
             }
             // Task 625: reused D-195 bonds carry only 100 frozen daily rows; one extra canonical read feeds the price-only exception basis.
             if(reuse&&D215_PRICE_ONLY_BONDS.contains(code)){
-                try{List<StockPriceHistory> canonical=history.findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc(code,m,date.minusDays(730),date.minusDays(1));
+                List<StockPriceHistory> canonical=optional.read(() -> history.findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc(code,m,date.minusDays(730),date.minusDays(1)));
+                if (currentDividends == null || canonical == null) body.put("priceOnlyBasisStatus","UNAVAILABLE");
+                else try{
                     priceOnly(body,canonical,currentDividends,m);
                 }catch(Exception unavailable){body.put("priceOnlyBasisStatus","UNAVAILABLE");}
             }
@@ -273,7 +284,7 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
     private void writePriceRows(ObjectNode body, String field, List<StockPriceHistory> basisRows,
                                 List<StockPriceHistory> originalRows) {
         Set<LocalDate> trusted = new HashSet<>();
-        for (var row : originalRows) if (prices.isTrustedClose(row)) trusted.add(row.getTradingDate());
+        for (var row : originalRows) if (MarketReads.trusted(prices,row)) trusted.add(row.getTradingDate());
         ArrayNode result = body.putArray(field);
         for (var row : basisRows) {
             ObjectNode raw = (ObjectNode) json(row);

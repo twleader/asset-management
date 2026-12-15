@@ -11,6 +11,11 @@ import com.steven.assets.service.srpp.report.SrppRadarPolicy;
 import com.steven.assets.srpp.SrppJcs;
 import com.steven.assets.srpp.SrppAssetSnapshotIdentity;
 import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
 import java.math.*;
 import java.time.*;
@@ -22,6 +27,42 @@ import static com.steven.assets.service.srpp.decision.DecisionFacts.*;
 /** Canonical pure reads only. Every unavailable source is frozen, rather than inferred as zero. */
 @Component
 public class DecisionInputCaptureAdapter implements DecisionInputCapturePort {
+    /** Isolate only optional per-security DB reads. A failed SQL statement otherwise aborts
+     * the PostgreSQL transaction holding the owner/date lock even when the caller catches it. */
+    public static final class MarketReads {
+        private TransactionTemplate isolated;
+
+        public void configure(PlatformTransactionManager manager) {
+            isolated = new TransactionTemplate(manager);
+            isolated.setReadOnly(true);
+            isolated.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        }
+
+        public <T> T read(Supplier<T> query) {
+            try {
+                return isolated == null ? query.get() : isolated.execute(status -> query.get());
+            } catch (org.springframework.dao.DataAccessException | jakarta.persistence.PersistenceException
+                     | org.springframework.transaction.UnexpectedRollbackException | IllegalStateException failure) {
+                for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                    if (cause instanceof SecurityException
+                            || cause instanceof org.springframework.dao.PermissionDeniedDataAccessException
+                            || cause instanceof java.sql.SQLException sql && sql.getSQLState() != null
+                                && (sql.getSQLState().startsWith("28") || "42501".equals(sql.getSQLState()))) throw failure;
+                }
+                return null;
+            }
+        }
+
+        public static boolean trusted(PriceQueryService prices, StockPriceHistory row) {
+            // The close-source predicate is pure, so it does not need a transaction per row.
+            try { return prices.isTrustedClose(row); }
+            catch (IllegalStateException unavailable) { return false; }
+        }
+    }
+
+    private final MarketReads optional = new MarketReads();
+    @Autowired void isolateOptionalReads(PlatformTransactionManager manager) { optional.configure(manager); }
+
     private final LatestAssetsService assets;private final PriceQueryService prices;private final MarketDataService market;
     private final TradingRadarService radar;private final StockPriceHistoryRepository histories;private final StockDividendHistoryRepository dividends;
     private final SrppDecisionSourceRepository sourceRepository;private final UsdTwdLiveRateService fx;private final RadarIntradayCandlePort minutes;
@@ -37,7 +78,9 @@ public class DecisionInputCaptureAdapter implements DecisionInputCapturePort {
         ObjectNode weekCalendar=JsonNodeFactory.instance.objectNode();boolean weekVerified=true;for(LocalDate d=monday;!d.isAfter(date);d=d.plusDays(1)){Optional<Boolean> flag=market.isTwTradingDayCachedOnly(d);if(flag==null||flag.isEmpty()){weekCalendar.putNull(d.toString());weekVerified=false;}else weekCalendar.put(d.toString(),flag.get());}
         Map<String,List<StockPriceHistory>> hs=new TreeMap<>();Map<PriceQueryService.PriceKey,List<StockPriceHistory>> historyByKey=new LinkedHashMap<>();
         for(String c:p.symbols()){
-            List<StockPriceHistory> rows=histories.findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc(c,"台股",date.minusDays(100),date.minusDays(1));hs.put(c,rows);historyByKey.put(new PriceQueryService.PriceKey(c,"台股"),rows);
+            List<StockPriceHistory> rows=optional.read(() -> histories.findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc(c,"台股",date.minusDays(100),date.minusDays(1)));
+            if (rows == null) rows = List.of();
+            hs.put(c,rows);historyByKey.put(new PriceQueryService.PriceKey(c,"台股"),rows);
         }
         var quotes=prices.getLiveBatch(historyByKey.keySet(),historyByKey);var navs=prices.getEtfNavBatch(historyByKey.keySet());
         ArrayNode ledger=sourceRepository.ledger(ownerId,monday,date);ArrayNode reservations=JsonNodeFactory.instance.arrayNode();priorReservations.forEach(reservations::add);
@@ -45,7 +88,7 @@ public class DecisionInputCaptureAdapter implements DecisionInputCapturePort {
         for(String c:p.symbols()){
             try{books.put(c,market.getQuoteDetail(c,"台股"));}catch(RuntimeException ignored){books.put(c,null);}
             try{details.put(c,radar.getStockDetailForOwner(ownerId,c,"台股"));}catch(RuntimeException ignored){details.put(c,null);}
-            ds.put(c,dividends.findByStockSinceYear(c,"台股",date.getYear()-1));
+            ds.put(c,optional.read(() -> dividends.findByStockSinceYear(c,"台股",date.getYear()-1)));
         }
         UsdTwdLiveRateService.LiveRate rate=null;try{rate=fx.getLiveRate();}catch(RuntimeException ignored){}
         Map<String,String> classifications=new HashMap<>();List<Stock> stockMasters=masters.findAllByCodeIn(a.liveAssets().stocks().stream().map(StockPriceService.LiveStockItem::stockCode).toList());stockMasters.forEach(s->classifications.put(s.getCode()+":"+s.getMarket(),AssetClassifier.defaultClassifier().classifyStock(s.getCode(),s.getMarket(),s.getAssetClass())));
@@ -110,11 +153,11 @@ public class DecisionInputCaptureAdapter implements DecisionInputCapturePort {
             var detail=details.get(c);JsonNode rawRadar=json(detail);boolean exact=detail!=null&&detail.stock()!=null&&c.equals(detail.stock().stockCode())&&"台股".equals(detail.stock().market())&&TradingRadarRuleEngine.RULE_VERSION.equals(detail.ruleVersion())&&SrppRadarPolicy.supportsVersion(rawRadar)&&date.toString().equals(detail.stock().asOfDate())&&"LIVE".equals(detail.stock().quoteStatus())&&detail.stock().dataComplete()&&detail.stock().action()!=null&&radarFresh(detail.generatedAt(),asOf,p.acquisitionMinutes());
             String radarFailure=exact?SrppRadarPolicy.decisionFailure(rawRadar):"EXACT_RADAR_UNVERIFIED";
             Evidence rad=new Evidence(radarFailure==null?"PASS":"UNAVAILABLE",radarFailure==null?"EXACT_RADAR_CURRENT_READ":radarFailure);
-            List<Close> closes=hs.get(c).stream().filter(h->sessions.contains(h.getTradingDate())).map(h->new Close(h.getTradingDate(),h.getClosePrice(),prices.isTrustedClose(h))).toList();
-            boolean canonicalDividends=CanonicalDividendFinancialFacts.verified(ds.get(c));
+            List<Close> closes=hs.get(c).stream().filter(h->sessions.contains(h.getTradingDate())).map(h->new Close(h.getTradingDate(),h.getClosePrice(),MarketReads.trusted(prices,h))).toList();
+            boolean canonicalDividends=ds.get(c)!=null&&CanonicalDividendFinancialFacts.verified(ds.get(c));
             List<Distribution> distributions=(canonicalDividends?ds.get(c):List.<StockDividendHistory>of()).stream().filter(h->h.getExDividendDate()!=null&&h.getExDividendDate().isAfter(date.minusDays(100))&&!h.getExDividendDate().isAfter(date)||h.getExRightsDate()!=null&&h.getExRightsDate().isAfter(date.minusDays(100))&&!h.getExRightsDate().isAfter(date))
                     .map(h->new Distribution(h.getExDividendDate(),h.getExRightsDate(),h.getCashDividend(),h.getStockDividend(),h.getSource())).toList();
-            boolean distributionVerified=p.nonDistributing().contains(c)&&ds.get(c).isEmpty()||canonicalDividends;
+            boolean distributionVerified=ds.get(c)!=null&&p.nonDistributing().contains(c)&&ds.get(c).isEmpty()||canonicalDividends;
             Evidence pending=new Evidence("UNAVAILABLE","00865B".equals(c)?"SUBACCOUNT_UNVERIFIED":"PENDING_ORDERS_UNAVAILABLE");
             Evidence position="00865B".equals(c)?subaccounts:new Evidence("PASS","CANONICAL_POSITION_OR_VERIFIED_SNAPSHOT_ZERO");
             Evidence tradability=new Evidence("UNAVAILABLE","TRADABILITY_SOURCE_UNAVAILABLE");
