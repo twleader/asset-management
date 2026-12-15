@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.steven.assets.externalmaterials.model.marketdata.DividendData;
 import com.steven.assets.externalmaterials.model.marketdata.DividendNormalization;
+import com.steven.assets.externalmaterials.service.port.UsDividendDaySource;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -13,11 +14,15 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.ResolverStyle;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -32,7 +37,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @Slf4j
-public class NasdaqDividendCalendarClient implements DividendUpcomingScopeClient {
+public class NasdaqDividendCalendarClient implements DividendUpcomingScopeClient, UsDividendDaySource {
 
     private static final String URL = "https://api.nasdaq.com/api/calendar/dividends?date=";
     private static final String UA = "Mozilla/5.0";
@@ -95,6 +100,115 @@ public class NasdaqDividendCalendarClient implements DividendUpcomingScopeClient
                         .mapToObj(i -> URL + from.plusDays(i)).toList(),
                 DividendNormalization.VERSION, DividendNormalization.NOMINAL,
                 DividendNormalization.completeComponents(events), calendar.fetchedAt());
+    }
+
+    // Independent of the long-range cache: a failure on another date cannot prove
+    // anything about today. The caller owns the response only for its current round.
+    @Override
+    public Day fetchSessionDay(LocalDate date) {
+        String url = URL + date;
+        try {
+            var request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(20))
+                    .header("User-Agent", UA).header("Accept", "application/json").GET().build();
+            var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            Instant at = clock.instant();
+            if (response.statusCode() != 200 || !request.uri().equals(response.uri()))
+                return failedDay(date, at, "NASDAQ_DAY_HTTP_OR_URL_INVALID");
+            if (!date.equals(at.atZone(ZoneId.of("America/New_York")).toLocalDate()))
+                return failedDay(date, at, "NASDAQ_DAY_SESSION_CHANGED");
+            return sessionDay(date, at, response.body());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return failedDay(date, clock.instant(), "NASDAQ_DAY_INTERRUPTED");
+        } catch (Exception failure) {
+            return failedDay(date, clock.instant(), "NASDAQ_DAY_UNAVAILABLE_" + failure.getClass().getSimpleName());
+        }
+    }
+
+    private Day sessionDay(LocalDate date, Instant at, String body) throws com.fasterxml.jackson.core.JsonProcessingException {
+        var root = mapper.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+                .with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(body);
+        var data = root.path("data");
+        var calendar = data.path("calendar");
+        var rows = calendar.path("rows");
+        var status = root.path("status").path("rCode");
+        if (!status.isIntegralNumber() || !"200".equals(status.asText())
+                || !date.equals(LocalDate.parse(calendar.path("asOf").asText(""), AS_OF.withResolverStyle(ResolverStyle.STRICT)))
+                || !(rows.isNull() || rows.isArray())
+                || !allRows(root, rows.size()) || !allRows(data, rows.size()) || !allRows(calendar, rows.size()))
+            return failedDay(date, at, "NASDAQ_DAY_INCOMPLETE");
+
+        Map<String, List<DividendData.DividendEvent>> events = new HashMap<>();
+        Set<String> uncertain = new HashSet<>();
+        for (var row : rows) {
+            String symbol = symbolKey(row.path("symbol").textValue());
+            if (symbol == null || !date.equals(strictDate(row.path("dividend_Ex_Date"))))
+                return failedDay(date, at, "NASDAQ_DAY_ROW_IDENTITY_INVALID");
+            var payment = row.path("payment_Date");
+            LocalDate paid = null;
+            if (!payment.isMissingNode() && !payment.isNull() && !"N/A".equalsIgnoreCase(payment.textValue())) {
+                paid = strictDate(payment);
+                if (paid == null || paid.isBefore(date)) {
+                    uncertain.add(symbol);
+                    continue;
+                }
+            }
+            String type = row.path("dividend_Type").textValue();
+            BigDecimal amount = decimal(row.get("dividend_Rate"));
+            if (!("Cash".equals(type) || "Special Cash".equals(type)) || amount == null || amount.signum() <= 0) {
+                uncertain.add(symbol);
+                continue;
+            }
+            String id = DividendNormalization.componentId("NASDAQ_CALENDAR", symbol, date.toString(), type,
+                    paid == null ? "PAYMENT_UNANNOUNCED" : paid.toString());
+            events.computeIfAbsent(symbol, ignored -> new ArrayList<>()).add(new DividendData.DividendEvent(
+                    date.getYear(), amount, BigDecimal.ZERO, date.toString(), null,
+                    paid == null ? null : paid.toString(), null, id));
+        }
+        return code -> {
+            String key = symbolKey(code);
+            if (key == null || uncertain.contains(key))
+                return result(date, at, List.of(), "NASDAQ_DAY_SYMBOL_UNVERIFIED");
+            var matching = events.getOrDefault(key, List.of());
+            if (!DividendNormalization.completeComponents(matching))
+                return result(date, at, List.of(), "NASDAQ_DAY_COMPONENT_CONFLICT");
+            return result(date, at, matching, null);
+        };
+    }
+
+    private static String symbolKey(String code) {
+        if (code == null || !code.strip().matches("[A-Za-z0-9]+(?:[./^_-][A-Za-z0-9]+)*")) return null;
+        String symbol = code.strip().toUpperCase(Locale.ROOT);
+        return Set.of("N/A", "NULL", "UNKNOWN").contains(symbol) ? null : symbol;
+    }
+
+    private static LocalDate strictDate(JsonNode value) {
+        if (!value.isTextual()) return null;
+        try { return LocalDate.parse(value.textValue().trim(), US_DATE.withResolverStyle(ResolverStyle.STRICT)); }
+        catch (java.time.DateTimeException invalid) { return null; }
+    }
+
+    private static boolean allRows(JsonNode node, int rows) {
+        for (String field : List.of("totalRecords", "totalrecords", "recordsTotal", "totalCount", "totalRows", "total"))
+            if (node.has(field) && !Integer.toString(rows).equals(node.path(field).asText())) return false;
+        for (String field : List.of("hasMore", "hasMoreData", "hasNextPage", "truncated", "isTruncated", "partial"))
+            if (node.has(field) && (!node.path(field).isBoolean() || node.path(field).booleanValue())) return false;
+        return !node.hasNonNull("nextPage") && !node.hasNonNull("next") && !node.hasNonNull("pagination")
+                && !node.hasNonNull("nextPageToken") && !node.hasNonNull("continuationToken")
+                && (!node.has("offset") || "0".equals(node.path("offset").asText()))
+                && (!node.has("totalPages") || "1".equals(node.path("totalPages").asText()));
+    }
+
+    private static Day failedDay(LocalDate date, Instant at, String reason) {
+        return ignored -> result(date, at, List.of(), reason);
+    }
+
+    private static DividendData.DividendFetchResult result(LocalDate date, Instant at,
+            List<DividendData.DividendEvent> events, String reason) {
+        var status = reason != null ? DividendData.FetchStatus.FAILED : events.isEmpty()
+                ? DividendData.FetchStatus.EMPTY_COMPLETE : DividendData.FetchStatus.COMPLETE;
+        return new DividendData.DividendFetchResult(PROVIDER, events, status, date, date, at, reason,
+                List.of(URL + date), DividendNormalization.VERSION, DividendNormalization.NOMINAL, reason == null, at);
     }
 
     private ScopeCalendar load(LocalDate from, LocalDate to) {

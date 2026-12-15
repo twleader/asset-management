@@ -63,6 +63,10 @@ ZERO_TARGET_JAVA_SOURCES = (
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/UsPriceBasisEvidenceStore.java",
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/UsPriceBasisProducer.java",
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/UsPriceBasisProof.java",
+    # Task 670: the background day calendar supplies the current-session radar gate.
+    "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/port/UsDividendDaySource.java",
+    "external-materials-service/src/main/java/com/steven/assets/externalmaterials/client/NasdaqDividendCalendarClient.java",
+    "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/DividendPersister.java",
     "backend/src/main/java/com/steven/assets/srpp/SrppReserveAllocation.java",
     "bff/src/main/java/com/steven/assets/bff/publicsrpp/SrppZeroTargetExitValidator.java",
     "bff/src/main/java/com/steven/assets/bff/publicsrpp/SrppCompletionReserveAllocation.java",

@@ -2,7 +2,9 @@ package com.steven.assets.externalmaterials.service;
 
 import com.steven.assets.externalmaterials.client.DividendFetchClient;
 import com.steven.assets.externalmaterials.model.marketdata.DividendData;
+import com.steven.assets.externalmaterials.service.port.UsDividendDaySource;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.*;
@@ -28,6 +30,7 @@ public class DividendPersister {
     private final DividendFetchClient client;
     private final StockSourceQuery source;
     private final DividendSnapshotStore snapshots;
+    private final UsDividendDaySource usDays;
 
     @EventListener(ApplicationReadyEvent.class)
     public void warmupOnStartup() {
@@ -41,8 +44,9 @@ public class DividendPersister {
                 try { syncOne(code, "台股"); count++; Thread.sleep(300); }
                 catch (Exception e) { log.warn("dividend warmup TW {}: {}", code, e.getMessage()); }
             }
+            var round = new UsBackgroundRound();
             for (String code : us) {
-                try { syncOne(code, "美股"); count++; Thread.sleep(500); }
+                try { round.syncSymbol(code); count++; Thread.sleep(500); }
                 catch (Exception e) { log.warn("dividend warmup US {}: {}", code, e.getMessage()); }
             }
             log.info("dividend 啟動 warmup 完成：{} 檔", count);
@@ -59,11 +63,68 @@ public class DividendPersister {
             try { syncOne(code, "台股"); ok++; Thread.sleep(300); }
             catch (Exception e) { fail++; log.warn("dividend sync TW {}: {}", code, e.getMessage()); }
         }
+        var round = new UsBackgroundRound();
         for (String code : us) {
-            try { syncOne(code, "美股"); ok++; Thread.sleep(500); }
+            try { round.syncSymbol(code); ok++; Thread.sleep(500); }
             catch (Exception e) { fail++; log.warn("dividend sync US {}: {}", code, e.getMessage()); }
         }
         log.info("股利歷史同步完成：已處理 {} 檔、呼叫例外 {} 檔；金融品質依各股來源觀測判定", ok, fail);
+    }
+
+    /** Local to one existing background loop. Never used by manual sync or quota retry. */
+    final class UsBackgroundRound {
+        private LocalDate date;
+        private UsDividendDaySource.Day day;
+
+        void syncSymbol(String code) {
+            SyncResult original;
+            try {
+                original = syncOneDetailed(code, "美股", RETAIN_YEARS);
+            } catch (RuntimeException failure) {
+                // An exception in the historical/forward fetch still leaves today's
+                // scope unproven. Preserve the original failure for the loop's log.
+                if (usDays != null && code != null && !code.isBlank() && !Thread.currentThread().isInterrupted()) {
+                    try { supplement(code, now.get().atZone(MarketClock.US_ZONE).toLocalDate()); }
+                    catch (RuntimeException extra) { failure.addSuppressed(extra); }
+                }
+                throw failure;
+            }
+            LocalDate today = now.get().atZone(MarketClock.US_ZONE).toLocalDate();
+            if (usDays == null || original.sourceStatuses().stream().anyMatch(row ->
+                    UsDividendDaySource.PROVIDER.equals(row.provider()) && row.dateGroupsComplete()
+                    && (row.status() == DividendData.FetchStatus.COMPLETE
+                        || row.status() == DividendData.FetchStatus.EMPTY_COMPLETE)
+                    && row.scopeFrom() != null && !row.scopeFrom().isAfter(today)
+                    && row.scopeTo() != null && !row.scopeTo().isBefore(today.plusDays(45)))) return;
+            supplement(code, today);
+        }
+
+        private void supplement(String code, LocalDate today) {
+            if (!today.equals(date)) {
+                date = today;
+                day = null;
+                // Mark this date attempted before I/O. Even a thrown exception cannot
+                // fan out into one transport request per symbol.
+                day = usDays.fetchSessionDay(today);
+            }
+            if (day == null) {
+                log.warn("美股當日配息日曆無回應 {} {}", code, today);
+                return;
+            }
+            var observation = day.forSymbol(code);
+            Instant seen = now.get();
+            Instant at = observation.capturedAt();
+            if (at == null || at.isAfter(seen) || !today.equals(seen.atZone(MarketClock.US_ZONE).toLocalDate())
+                    || !today.equals(at.atZone(MarketClock.US_ZONE).toLocalDate())
+                    || !today.equals(observation.scopeFrom()) || !today.equals(observation.scopeTo())
+                    || !UsDividendDaySource.PROVIDER.equals(observation.source())) {
+                log.warn("美股當日配息日曆日期或身分不符 {} {}", code, today);
+                return;
+            }
+            var saved = snapshots.record(code, "美股", observation, at);
+            if (saved == null || !saved.complete())
+                log.warn("美股當日配息證據不足 {} {} {}", code, today, observation.errorReason());
+        }
     }
 
     /** Compatibility entry point; detailed source status is available on the internal sync response. */
@@ -88,15 +149,20 @@ public class DividendPersister {
 
     @Autowired
     public DividendPersister(DividendFetchClient client, StockSourceQuery source, DividendSnapshotStore snapshots,
-                             MarketClock clock) { this(client, source, snapshots, clock::instant); }
+                             MarketClock clock, UsDividendDaySource usDays) {
+        this(client, source, snapshots, clock::instant, usDays);
+    }
+    public DividendPersister(DividendFetchClient client, StockSourceQuery source, DividendSnapshotStore snapshots,
+                             MarketClock clock) { this(client, source, snapshots, clock::instant, null); }
     public DividendPersister(DividendFetchClient client, StockSourceQuery source, DividendSnapshotStore snapshots) {
-        this(client, source, snapshots, Instant::now);
+        this(client, source, snapshots, Instant::now, null);
     }
     DividendPersister(DividendFetchClient client, StockSourceQuery source, DividendSnapshotStore snapshots, Clock clock) {
-        this(client, source, snapshots, clock::instant);
+        this(client, source, snapshots, clock::instant, null);
     }
     private DividendPersister(DividendFetchClient client, StockSourceQuery source, DividendSnapshotStore snapshots,
-                              Supplier<Instant> now) {
+                              Supplier<Instant> now, UsDividendDaySource usDays) {
+        this.usDays = usDays;
         this.client = client; this.source = source; this.snapshots = snapshots; this.now = now;
     }
     public SyncResult syncOneDetailed(String code, String market, int years) { return sync(code, market, years, true); }

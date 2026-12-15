@@ -14524,3 +14524,7 @@ SRPP 排程由 9090 exact POST /api/srpp/investment-reports 將已驗證的 HTML
 利用現有不可變包、sourceVector 與已驗證的同一資產快照。US publisher 在封存前依持有人及交易日讀取正式預留，台股與美股 consumer 各重播同一台幣公式。保留舊雙幣視圖作對帳。策略帳戶由自有快照的券商、股數、即時持股核對，歸屬由唯讀明細與按筆確認的主機唯讀檔取得，不新增交易寫入。D236 部位核對結果獨立於可賣性。外部服務背景補足美股完成日。休市美股估值只循既有 stock_price_history 讀取同代號、同市場、同目標完成日的未還原收盤，修正過期 LIVE 顯示。Task 664 收據用途維持不變。原端點、DB schema、歷史包維持相容。
 
 Task 669 補抓工作計為一筆，三個時點。SchedulePublicBffController.JOBS 自此共 83 筆，業務服務 37 筆、外部行情服務 45 筆、BFF 觀測工作 1 筆。
+
+### Task 670 美股當日證據隔離
+
+external-materials 沿 DividendPersister 既有啟動、定時同步的背景美股流程，獨立讀取 Nasdaq 紐約當日配息日曆。僅在原有展望取數不完整時補證。獨立日期快取共用經驗證的整日列，按代號隔離現金解析失敗。透過既有 DividendSnapshotStore 追加同日起訖的觀測，沿用 V2 正規化與既有正典消費流程，不寫 current-state。單日快照不取代 45 日查詢，不改 GET、排程、手動同步、資料庫結構或 API。SRPP 先驗證身分、凍結來源與零量阻擋，只有需要正向證明的可執行腿才讀取完整雷達。規則包、V3 來源指紋、兩份 golden 及 insert-only SQL 使用同一版來源。
