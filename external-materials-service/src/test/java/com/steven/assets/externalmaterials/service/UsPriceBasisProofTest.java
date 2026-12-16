@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -117,6 +118,52 @@ class UsPriceBasisProofTest {
         var result = UsPriceBasisProof.chart(input, "AVGO", SESSIONS, CLOSE, List.of(event));
         assertThat(event.cash()).isEqualByComparingTo(canonical);
         assertThat(result.maxDifference()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void onlyTheFourAsmlPairsCanUseChartSpecificCashAndNormalMatchesRemainUnmarked() {
+        for (String item : List.of("2025-07-29 1.856 1.847", "2026-02-10 1.9064 1.883",
+                "2026-04-27 3.16845 3.177", "2026-07-28 2.15072 2.138")) {
+            String[] fields = item.split(" ");
+            var day = LocalDate.parse(fields[0]);
+            var canonical = new BigDecimal(fields[1]);
+            var observed = new BigDecimal(fields[2]);
+            var proof = replay("ASML", day, "NASDAQ.stocks", canonical, observed, observed);
+            assertThat(proof.cashDifferences()).isEqualTo(Map.of(day, observed));
+            assertThat(proof.maxDifference()).isEqualByComparingTo("0");
+            assertThat(replay("ASML", day, "NASDAQ.stocks", canonical, canonical, canonical)
+                    .cashDifferences()).isEmpty();
+            for (String symbol : List.of("AVGO", "MRVL")) {
+                assertThatThrownBy(() -> replay(symbol, day, "NASDAQ.stocks", canonical, observed, observed))
+                        .hasMessage("US_CASH_EVENT_MISMATCH");
+            }
+            assertThatThrownBy(() -> replay("ASML", day.plusDays(1), "NASDAQ.stocks", canonical, observed, observed))
+                    .hasMessage("US_CASH_EVENT_MISMATCH");
+            assertThatThrownBy(() -> replay("ASML", day, "NASDAQ.etf", canonical, observed, observed))
+                    .hasMessage("US_CASH_EVENT_MISMATCH");
+            var tiny = new BigDecimal("0.0000001");
+            assertThatThrownBy(() -> replay("ASML", day, "NASDAQ.stocks", canonical.add(tiny), observed, observed))
+                    .hasMessage("US_CASH_EVENT_MISMATCH");
+            assertThatThrownBy(() -> replay("ASML", day, "NASDAQ.stocks", canonical, observed.add(tiny), observed))
+                    .hasMessage("US_CASH_EVENT_MISMATCH");
+            assertThatThrownBy(() -> replay("ASML", day, "NASDAQ.stocks", canonical, observed, canonical))
+                    .hasMessage("US_ADJCLOSE_RATIO_DRIFT");
+        }
+    }
+
+    private static UsPriceBasisProof.ChartProof replay(String symbol, LocalDate day, String source,
+                                                       BigDecimal cash, BigDecimal observed, BigDecimal adjustment) {
+        var prior = day.minusDays(day.getDayOfWeek() == java.time.DayOfWeek.MONDAY ? 3 : 1);
+        var input = json(chart().toString().replace("AVGO", symbol)
+                .replace(epoch(START), epoch(prior)).replace(epoch(END), epoch(day))
+                .replace("\"amount\":1", "\"amount\":" + observed)
+                .replace("[99,101]", "[" + BigDecimal.valueOf(100).subtract(adjustment) + ",101]"));
+        var event = new UsPriceBasisProof.CashEvent(day, cash, source);
+        return UsPriceBasisProof.chart(input, symbol, List.of(prior, day), CLOSE, List.of(event));
+    }
+
+    private static String epoch(LocalDate day) {
+        return Long.toString(day.atStartOfDay(UsPriceBasisProof.NY).toEpochSecond());
     }
 
     @Test

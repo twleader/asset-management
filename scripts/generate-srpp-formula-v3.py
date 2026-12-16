@@ -82,6 +82,14 @@ CATHAY_PLANNING_JAVA_SOURCES = (
     "backend/src/main/java/com/steven/assets/service/srpp/report/SrppPooledFunding.java",
     # D-186 checks verified settlement funding and fees for the individual US order.
     "backend/src/main/java/com/steven/assets/service/srpp/us/UsTacticalCalculator.java",
+    # Task 677: sources frozen before publication, including private-ledger evidence and its fingerprint.
+    "backend/src/main/java/com/steven/assets/service/srpp/us/UsTacticalAccountPort.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/us/UsTacticalAccountCapture.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/us/UsTacticalEvidenceCapture.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/us/UsTacticalMarketFacts.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/us/UsTacticalPlanEvidence.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/us/UsTacticalPrivateEvidence.java",
+    "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportFingerprint.java",
     "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportCaptureAdapter.java",
     "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportEnvelopeValidator.java",
     "bff/src/main/java/com/steven/assets/bff/publicsrpp/SrppUsReportResponseValidator.java",
@@ -203,6 +211,7 @@ def expected(srpp_root: Path) -> str:
     planning_hashes["SRPP/" + CATHAY_PLANNING_PYTHON_SOURCE] = hashlib.sha256(
         (srpp_root / CATHAY_PLANNING_PYTHON_SOURCE).read_bytes()).hexdigest()
     for path in ("scripts/trade_blocker_policy.py", "scripts/verify_srpp_report_calculations.py",
+                 "scripts/us_tactical_evidence.py", "scripts/us_report_api.py",
                  "scripts/verify_srpp_us_report_calculations.py"):
         planning_hashes["SRPP/" + path] = hashlib.sha256((srpp_root / path).read_bytes()).hexdigest()
     legacy["calculations"]["cathayUsFundingPlanning"] = {

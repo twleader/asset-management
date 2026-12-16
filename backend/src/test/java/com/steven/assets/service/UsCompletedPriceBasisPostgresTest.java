@@ -54,6 +54,9 @@ class UsCompletedPriceBasisPostgresTest {
         var at = receipt(root).capturedAt();
         appendSources(root);
         append(root);
+        var repository = new JdbcUsCompletedPriceBasisRepository(jdbc);
+        assertThat(repository.yahooChart(root.path("chartReceiptSha256").asText())).isEqualTo(raw("YAHOO"));
+        assertThat(repository.yahooChart(root.at("/officialCloseReceiptSha256/1").asText())).isNull();
         append(failure("AMZN", at.plusNanos(1000), "US_OFFICIAL_CLOSE_UNVERIFIED"));
         assertThat(reader.find("AMZN", DAY.minusDays(1), at).reason()).isEqualTo(MISSING);
         assertThat(reader.find("AMZN", DAY.plusDays(1), at).reason()).isEqualTo(MISSING);

@@ -41,6 +41,9 @@ class FormulaV3Test(unittest.TestCase):
             declared.update("SRPP/" + name for name in GEN.ZERO_TARGET_PYTHON_SOURCES)
             declared.update("asset-management/" + name for name in GEN.CATHAY_PLANNING_JAVA_SOURCES)
             declared.add("SRPP/" + GEN.CATHAY_PLANNING_PYTHON_SOURCE)
+            tactical_python = ("scripts/us_tactical_evidence.py", "scripts/us_report_api.py",
+                               "scripts/verify_srpp_us_report_calculations.py")
+            declared.update("SRPP/" + name for name in tactical_python)
             bear_sources = (
                 "asset-management/backend/src/main/java/com/steven/assets/service/srpp/report/SrppTwBearHistory.java",
                 "asset-management/backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportProducerScheduler.java",
@@ -60,6 +63,10 @@ class FormulaV3Test(unittest.TestCase):
                     service + "report/SrppReportExtraCaptureAdapter.java",
                     "bff/src/main/java/com/steven/assets/bff/publicsrpp/SrppZeroTargetExitValidator.java",
                     external + "service/PricePoller.java",
+                    "backend/src/main/java/com/steven/assets/repository/JdbcUsCompletedPriceBasisRepository.java",
+                    "backend/src/main/java/com/steven/assets/service/port/UsCompletedPriceBasisReadPort.java",
+                    "backend/src/main/java/com/steven/assets/service/UsCompletedPriceBasis.java",
+                    external + "client/UsPriceBasisSources.java",
                     external + "service/UsPriceBasisProducer.java",
                     external + "service/UsPriceBasisProof.java",
                 ),
@@ -122,13 +129,17 @@ class FormulaV3Test(unittest.TestCase):
                                   value["calculations"]["zeroTargetHighZoneExit"]["sourceSha256"])
                 planning = value["calculations"]["cathayUsFundingPlanning"]
                 self.assertEqual("CATHAY_US_FUNDING_PLANNING", planning["calculationId"])
-                self.assertIn("asset-management/" + service + "us/UsTacticalCalculator.java",
-                              planning["sourceSha256"])
+                for cls in ("UsReportPublisher", "UsReportFingerprint", "UsTacticalCalculator",
+                            "UsTacticalAccountPort", "UsTacticalAccountCapture", "UsTacticalEvidenceCapture",
+                            "UsTacticalMarketFacts", "UsTacticalPlanEvidence", "UsTacticalPrivateEvidence"):
+                    name = service + "us/" + cls + ".java"
+                    self.assertEqual(hashlib.sha256((root / name).read_bytes()).hexdigest(),
+                                     planning["sourceSha256"]["asset-management/" + name])
                 self.assertEqual({"asset-management/" + source for source in GEN.CATHAY_PLANNING_JAVA_SOURCES}
                                  | {"SRPP/" + GEN.CATHAY_PLANNING_PYTHON_SOURCE,
                                     "SRPP/scripts/trade_blocker_policy.py",
                                     "SRPP/scripts/verify_srpp_report_calculations.py",
-                                    "SRPP/scripts/verify_srpp_us_report_calculations.py"},
+                                    *("SRPP/" + name for name in tactical_python)},
                                  set(planning["sourceSha256"]))
                 python_source.write_text("# changed isolated source\n")
                 with self.assertRaisesRegex(ValueError, "FORMULA_V3_SOURCE_OR_ARTIFACT_DRIFT"):
@@ -151,10 +162,14 @@ class FormulaV3Test(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "FORMULA_V3_SOURCE_OR_ARTIFACT_DRIFT"):
                         GEN.generate(srpp, True)
                     GEN.generate(srpp, False)
-                (srpp / GEN.CATHAY_PLANNING_PYTHON_SOURCE).write_text("# changed independent planning source\n")
-                with self.assertRaisesRegex(ValueError, "FORMULA_V3_SOURCE_OR_ARTIFACT_DRIFT"):
-                    GEN.generate(srpp, True)
-                GEN.generate(srpp, False)
+                for name in (GEN.CATHAY_PLANNING_PYTHON_SOURCE, *tactical_python):
+                    with self.subTest(planning_source=name):
+                        before = fixture.read_bytes()
+                        (srpp / name).write_text("# changed independent planning source\n")
+                        with self.assertRaisesRegex(ValueError, "FORMULA_V3_SOURCE_OR_ARTIFACT_DRIFT"):
+                            GEN.generate(srpp, True)
+                        self.assertEqual(before, fixture.read_bytes())
+                        GEN.generate(srpp, False)
                 (root / GEN.JAVA_SOURCES[0]).unlink()
                 with self.assertRaises(FileNotFoundError):
                     GEN.generate(srpp, True)

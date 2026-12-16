@@ -14,6 +14,11 @@ public final class UsReportFingerprint {
         if(sources.path("market").path("radarList").isObject())((ObjectNode)sources.path("market").path("radarList")).remove("generatedAt");
         for(JsonNode symbol:sources.path("market").path("symbols"))if(symbol.path("radar").isObject())((ObjectNode)symbol.path("radar")).remove("generatedAt");
         if(sources.path("us-tactical").isObject())((ObjectNode)sources.path("us-tactical")).remove("asof");
+        // Only receipt transport clocks change on an otherwise identical capture.
+        // Keep the actual quote, plan, settlement and review times inside each signed body.
+        for (JsonNode candidate : sources.at("/us-tactical/candidates"))
+            for (JsonNode receipt : candidate.path("formalSources"))
+                if (receipt instanceof ObjectNode object) object.remove("capturedAt");
         vector.properties().forEach(e->{ObjectNode row=(ObjectNode)e.getValue();String hash=SrppJcs.hash(sources.path(e.getKey()));row.put("revision",hash).put("sha256",hash);});
         ObjectNode input=JsonNodeFactory.instance.objectNode();input.set("sources",sources);input.set("observationImport",imported);
         return SrppReportFingerprint.hash(input,vector);

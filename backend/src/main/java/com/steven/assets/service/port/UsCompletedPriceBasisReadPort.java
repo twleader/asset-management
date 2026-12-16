@@ -13,5 +13,7 @@ public interface UsCompletedPriceBasisReadPort {
 
     List<UsPriceBasisReceipt.Source> sources(String finmindHash, String nasdaqHash, String yahooHash);
 
+    String yahooChart(String receiptHash);
+
     List<UsPriceBasisReceipt.Dividend> activeDividends(String symbol, LocalDate after, LocalDate through);
 }

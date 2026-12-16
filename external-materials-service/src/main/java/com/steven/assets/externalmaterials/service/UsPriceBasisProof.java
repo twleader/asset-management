@@ -42,7 +42,7 @@ final class UsPriceBasisProof {
     record Close(String sourceCloseText, BigDecimal normalizedClose) {}
     record CashEvent(LocalDate exDate, BigDecimal cash, String source) {}
     record Bar(LocalDate date, BigDecimal open, BigDecimal high, BigDecimal low, BigDecimal close, long volume) {}
-    record ChartProof(List<Bar> rows, BigDecimal maxDifference) {}
+    record ChartProof(List<Bar> rows, BigDecimal maxDifference, Map<LocalDate, BigDecimal> cashDifferences) {}
     static final class Rejected extends IllegalArgumentException {
         Rejected(String reason) { super(reason); }
     }
@@ -158,18 +158,23 @@ final class UsPriceBasisProof {
                     && events.path(action).isObject() && events.path(action).isEmpty(), "US_NONCASH_ACTION_UNVERIFIED");
         }
         Map<LocalDate, BigDecimal> providerCash = cashEvents(events.path("dividends"), start, target);
-        Map<LocalDate, BigDecimal> canonicalCash = new TreeMap<>();
+        Map<LocalDate, CashEvent> canonicalCash = new TreeMap<>();
         for (CashEvent event : canonicalEvents) {
             require(event.exDate().isAfter(start) && !event.exDate().isAfter(target)
                             && sessions.contains(event.exDate()) && event.cash().signum() > 0
-                            && canonicalCash.putIfAbsent(event.exDate(), event.cash()) == null,
+                            && canonicalCash.putIfAbsent(event.exDate(), event) == null,
                     "US_CASH_EVENT_MISMATCH");
         }
         require(providerCash.keySet().equals(canonicalCash.keySet()), "US_CASH_EVENT_MISMATCH");
+        Map<LocalDate, BigDecimal> differences = new TreeMap<>();
         providerCash.forEach((day, amount) -> {
-            var exact = canonicalCash.get(day);
+            var event = canonicalCash.get(day);
+            var exact = event.cash();
             var expected = amount.scale() > 3 ? exact : exact.setScale(3, RoundingMode.HALF_UP);
-            require(expected.compareTo(amount) == 0, "US_CASH_EVENT_MISMATCH");
+            if (expected.compareTo(amount) != 0) {
+                require(knownAsmlPair(symbol, event, amount), "US_CASH_EVENT_MISMATCH");
+                differences.put(day, amount);
+            }
         });
         for (String series : List.of("quote", "adjclose")) {
             var array = chart.path("indicators").path(series);
@@ -222,7 +227,20 @@ final class UsPriceBasisProof {
             bars.add(new Bar(date, open, high, low, close, volume.longValue()));
         }
         require(bars.getLast().close().compareTo(officialClose) == 0, "US_OFFICIAL_CLOSE_UNVERIFIED");
-        return new ChartProof(List.copyOf(bars), maxDifference);
+        return new ChartProof(List.copyOf(bars), maxDifference, Map.copyOf(differences));
+    }
+
+    // Task 677.4: only these documented USD amounts may differ. No FX or percentage tolerance.
+    private static boolean knownAsmlPair(String symbol, CashEvent event, BigDecimal chartCash) {
+        if (!"ASML".equals(symbol) || !"NASDAQ.stocks".equals(event.source())) return false;
+        String pair = decimal(event.cash()) + "/" + decimal(chartCash);
+        return switch (event.exDate().toString()) {
+            case "2025-07-29" -> "1.856/1.847".equals(pair);
+            case "2026-02-10" -> "1.9064/1.883".equals(pair);
+            case "2026-04-27" -> "3.16845/3.177".equals(pair);
+            case "2026-07-28" -> "2.15072/2.138".equals(pair);
+            default -> false;
+        };
     }
 
     private static Map<LocalDate, BigDecimal> cashEvents(JsonNode rows, LocalDate start, LocalDate target) {

@@ -1,6 +1,11 @@
 package com.steven.assets.service;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.cfg.JsonNodeFeature;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.steven.assets.model.CanonicalDividendFinancialGuard;
 import com.steven.assets.model.CanonicalDividendResolver;
 import com.steven.assets.model.StockPriceHistory;
@@ -54,6 +59,12 @@ public class UsCompletedPriceBasis {
             "requestStart", "requestEnd", "url", "responseSha256", "reason", "currency", "sourceCloseText", "normalizedClose");
     private static final Set<String> BAR = Set.of("date", "open", "high", "low", "close", "volume");
     private static final Set<String> EVENT = Set.of("exDate", "cash", "source");
+    private static final Set<String> DUAL_EVENT = Set.of("exDate", "cash", "source", "chartCash", "chartSource");
+    private static final JsonMapper CHART_JSON = JsonMapper.builder()
+            .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .disable(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES).build();
 
     private final UsCompletedPriceBasisReadPort repository;
     private final TradingRadarSessionCalendarPort calendar;
@@ -135,7 +146,7 @@ public class UsCompletedPriceBasis {
             require(drift.signum() >= 0 && drift.compareTo(MAX_DRIFT) <= 0);
             verifySources(root, symbol, completedDate, receipt, officialClose);
             List<Bar> bars = bars(root.path("rows"), completedDate, officialClose);
-            List<CashEvent> cash = cashEvents(root.path("appliedCashEvents"), bars);
+            List<CashEvent> cash = cashEvents(root, bars, symbol);
             var current = repository.activeDividends(symbol, bars.getFirst().date(), completedDate);
             if (!matchesCanonical(symbol, cash, current, cutoff)) return new Lookup(null, CONFLICT);
             return new Lookup(new Snapshot(symbol, completedDate, receipt.hash(), bars, cash), null);
@@ -235,21 +246,82 @@ public class UsCompletedPriceBasis {
         return bars;
     }
 
-    private static List<CashEvent> cashEvents(JsonNode cash, List<Bar> bars) {
+    private List<CashEvent> cashEvents(JsonNode root, List<Bar> bars, String symbol) {
+        var cash = root.path("appliedCashEvents");
         require(cash.isArray() && cash.size() < bars.size());
+        // Check the original chart even for a three-field ASML event; otherwise omission could hide a conflict.
+        var chart = "ASML".equals(symbol) ? asmlChartCash(root, bars) : null;
+        if (chart != null) require(chart.size() == cash.size());
         Set<LocalDate> dates = new HashSet<>();
         bars.forEach(bar -> dates.add(bar.date()));
         List<CashEvent> events = new ArrayList<>();
         LocalDate previous = bars.getFirst().date();
         for (JsonNode event : cash) {
-            keys(event, EVENT);
             LocalDate day = date(event, "exDate");
             BigDecimal amount = decimal(event, "cash");
             require(day.isAfter(previous) && dates.contains(day) && amount.signum() > 0);
-            events.add(new CashEvent(day, amount, text(event, "source")));
+            var source = text(event, "source");
+            if (chart == null) keys(event, EVENT);
+            else verifyAsmlAmount(event, day, source, amount, chart.get(day));
+            events.add(new CashEvent(day, amount, source));
             previous = day;
         }
         return events;
+    }
+
+    private Map<LocalDate, BigDecimal> asmlChartCash(JsonNode root, List<Bar> bars) {
+        String body = repository.yahooChart(text(root, "chartReceiptSha256"));
+        require(body != null && SrppJcs.sha256Hex(body).equals(text(root, "chartSnapshotSha256")));
+        JsonNode chart;
+        try {
+            chart = CHART_JSON.readTree(body).path("chart");
+        } catch (JsonProcessingException ex) {
+            throw new IllegalArgumentException(INVALID);
+        }
+        require(chart.path("error").isNull() && chart.path("result").isArray() && chart.path("result").size() == 1);
+        var result = chart.path("result").get(0);
+        var meta = result.path("meta");
+        require("ASML".equals(text(meta, "symbol")) && "USD".equals(text(meta, "currency"))
+                && "1d".equals(text(meta, "dataGranularity")) && NY.getId().equals(text(meta, "exchangeTimezoneName")));
+        var events = result.path("events");
+        require(events.isMissingNode() || events.isObject());
+        var dividends = events.path("dividends");
+        require(dividends.isMissingNode() || dividends.isObject());
+        Map<LocalDate, BigDecimal> observed = new HashMap<>();
+        for (var pair : dividends.properties()) {
+            var item = pair.getValue();
+            var epoch = item.path("date");
+            require(epoch.isIntegralNumber() && epoch.canConvertToLong() && pair.getKey().equals(epoch.asText()));
+            LocalDate day = Instant.ofEpochSecond(epoch.longValue()).atZone(NY).toLocalDate();
+            for (String field : List.of("currency", "currencyCode", "quoteCurrency")) {
+                require(!item.hasNonNull(field) || "USD".equals(item.path(field).textValue()));
+            }
+            if (day.equals(bars.getFirst().date())) continue;
+            var amount = item.path("amount");
+            require(amount.isNumber() && amount.decimalValue().signum() > 0
+                    && observed.putIfAbsent(day, amount.decimalValue()) == null);
+        }
+        return observed;
+    }
+
+    private static void verifyAsmlAmount(JsonNode event, LocalDate day, String source, BigDecimal cash, BigDecimal observed) {
+        require(observed != null);
+        var expected = observed.scale() > 3 ? cash : cash.setScale(3, RoundingMode.HALF_UP);
+        if (expected.compareTo(observed) == 0) {
+            keys(event, EVENT);
+            return;
+        }
+        keys(event, DUAL_EVENT);
+        require("NASDAQ.stocks".equals(source) && "YAHOO".equals(text(event, "chartSource"))
+                && decimal(event, "chartCash").compareTo(observed) == 0);
+        String pair = text(event, "cash") + "/" + text(event, "chartCash");
+        require(switch (day.toString()) {
+            case "2025-07-29" -> "1.856/1.847".equals(pair);
+            case "2026-02-10" -> "1.9064/1.883".equals(pair);
+            case "2026-04-27" -> "3.16845/3.177".equals(pair);
+            case "2026-07-28" -> "2.15072/2.138".equals(pair);
+            default -> false;
+        });
     }
 
     private static boolean matchesCanonical(String symbol, List<CashEvent> cash, List<Dividend> rows, Instant cutoff) {

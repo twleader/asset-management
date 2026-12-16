@@ -11,6 +11,7 @@ import java.util.*;
 
 /** US D-186 projection over frozen formal sources. Missing evidence is never an empty position. */
 public final class UsTacticalCalculator {
+    static final String CAPTURE_VERSION = "D186_CAPTURE_V1";
     private static final JsonNodeFactory J = JsonNodeFactory.instance;
     private static final BigDecimal H = new BigDecimal("100"), ONE = BigDecimal.ONE, ZERO = BigDecimal.ZERO;
     private static final MathContext MC = MathContext.DECIMAL128;
@@ -129,7 +130,7 @@ public final class UsTacticalCalculator {
     }
     private static boolean validReceipt(JsonNode source, String id, String day, String asOf) {
         try {
-            if (!source.isObject() || !id.equals(source.path("sourceId").asText()) || source.path("source").asText().isBlank() || !source.path("body").isObject() || !source.path("sha256").asText().equals(SrppJcs.hash(wire(source.path("body"))))) return false;
+            if (!source.isObject() || !id.equals(source.path("sourceId").asText()) || source.path("source").asText().isBlank() || !source.path("body").isObject() || !source.path("sha256").asText().equals(digest(source.path("body")))) return false;
             Instant fetched = UsCoreSellCalculator.instant(source.path("capturedAt").asText()), at = UsCoreSellCalculator.instant(asOf);
             return !fetched.isAfter(at) && Duration.between(fetched, at).compareTo(Duration.ofMinutes(5)) <= 0
                 && day.equals(fetched.atZone(ZoneId.of("America/New_York")).toLocalDate().toString());
@@ -212,6 +213,8 @@ public final class UsTacticalCalculator {
         }
         if (id.equals("CATHAY_TWD_US_TACTICAL")) {
             require(body.has("currency"), "US_CATHAY_SETTLEMENT_UNVERIFIED");
+            if (CAPTURE_VERSION.equals(candidate.path("evidenceVersion").asText()))
+                require(nonnegative(body.get("sellLevyPct")), "US_SELL_LEVY_UNVERIFIED");
             if (SrppReportShortUsCalculator.usdSettlement(model, body)) {
                 require(Long.toString(owner).equals(body.path("ownerUserId").asText())
                         && positive(body.get("brokerFxTwdPerUsd")) && nonnegative(body.get("availableUsd"))
@@ -229,6 +232,8 @@ public final class UsTacticalCalculator {
             if (n(body.get("totalDepositsTwd")).compareTo(n(floors.get("twd_total_deposit_floor_twd")).multiply(inflation)) <= 0 || n(body.get("availableTwd")).signum() == 0) unique(blocks, "US_FUNDING_OR_VOLUME_CAPACITY_EXHAUSTED"); return;
         }
         if (id.equals("US_TACTICAL_EXIT_PLAN")) {
+            if (CAPTURE_VERSION.equals(candidate.path("evidenceVersion").asText()))
+                require(body.path("thesisStillValid").equals(BooleanNode.TRUE), "US_TACTICAL_THESIS_UNVERIFIED");
             require(!body.path("tradeId").asText().isBlank() && body.path("thesisEvidenceSha256").asText().matches("[a-f0-9]{64}") && !body.path("invalidationConditions").asText().isBlank(), "US_TACTICAL_EXIT_PLAN_UNVERIFIED"); LocalDate entered = LocalDate.parse(body.path("openedDate").asText()), review = LocalDate.parse(body.path("reviewDueDate").asText()); require(!review.isAfter(entered.plusMonths(12)) && !review.isBefore(entered), "US_TACTICAL_EXIT_PLAN_UNVERIFIED");
             if (LocalDate.parse(day).isAfter(review)) { JsonNode extension = body.path("extension"); boolean accepted = extension.path("acceptedByUser").asBoolean() && extension.path("decisionSourceSha256").asText().matches("[a-f0-9]{64}"); if (accepted) { LocalDate until = LocalDate.parse(extension.path("until").asText()); accepted = !until.isAfter(review.plusDays(90)) && !until.isBefore(review) && !LocalDate.parse(day).isAfter(until); } if (!accepted) unique(blocks, "US_TACTICAL_REVIEW_DUE"); }
         }
@@ -277,7 +282,9 @@ public final class UsTacticalCalculator {
         require("USD".equals(cross.path("secondaryCurrency").asText()) && day.equals(secondaryAt.atZone(ZoneId.of("America/New_York")).toLocalDate().toString())
             && !secondaryAt.isBefore(UsCoreSellCalculator.instant(item.path("session").path("open").asText())) && secondaryAt.isBefore(UsCoreSellCalculator.instant(item.path("session").path("close").asText()))
             && !secondaryAt.isAfter(at) && Duration.between(secondaryAt, at).compareTo(Duration.ofMinutes(5)) <= 0 && Duration.between(primaryAt, secondaryAt).abs().compareTo(Duration.ofSeconds(120)) <= 0, "US_INDEPENDENT_QUOTE_UNVERIFIED");
-        out.put("price_difference_pct", n(cross.get("secondaryPrice")).divide(n(item.path("quote").get("last")), MC).subtract(ONE).abs().multiply(H).stripTrailingZeros().toPlainString());
+        // New captures expose this diagnostic in the sealed comparison, outside the closed result schema.
+        if (!CAPTURE_VERSION.equals(candidate.path("evidenceVersion").asText()))
+            out.put("price_difference_pct", n(cross.get("secondaryPrice")).divide(n(item.path("quote").get("last")), MC).subtract(ONE).abs().multiply(H).stripTrailingZeros().toPlainString());
         if (!cross.path("consistent").asBoolean()) unique(reasons, "US_QUOTE_PRICE_DISAGREEMENT");
         require(!exit.path("tradeId").asText().isBlank() && !exit.path("thesisEvidenceSha256").asText().isBlank() && !exit.path("invalidationConditions").asText().isBlank(), "US_TACTICAL_EXIT_PLAN_UNVERIFIED");
         LocalDate entered = LocalDate.parse(exit.path("openedDate").asText()), review = LocalDate.parse(exit.path("reviewDueDate").asText());
@@ -319,7 +326,14 @@ public final class UsTacticalCalculator {
                 units--; gross = price.multiply(BigDecimal.valueOf(units)); fees = actualFees(gross, item.path("costs"), minimum, platform);
             }
             if (units == 0) { unique(reasons, "US_FUNDING_OR_VOLUME_CAPACITY_EXHAUSTED"); return; }
-            BigDecimal targetGross = n(item.get("target_price")).multiply(BigDecimal.valueOf(units)), exitFee = actualFees(targetGross, item.path("costs"), minimum, platform), gain = targetGross.subtract(exitFee).subtract(gross.add(fees));
+            BigDecimal targetGross = n(item.get("target_price")).multiply(BigDecimal.valueOf(units));
+            BigDecimal exitFee = actualFees(targetGross, item.path("costs"), minimum, platform);
+            if (CAPTURE_VERSION.equals(candidate.path("evidenceVersion").asText())) {
+                // The sell-side levy is charged once on sale proceeds, rounded up to USD cents.
+                BigDecimal levy = targetGross.multiply(n(funding.get("sellLevyPct"))).divide(H, 2, RoundingMode.CEILING);
+                exitFee = exitFee.add(levy);
+            }
+            BigDecimal gain = targetGross.subtract(exitFee).subtract(gross.add(fees));
             if (gain.signum() > 0) gain = gain.multiply(ONE.subtract(n(item.path("costs").get("tax_on_gain_pct")).divide(H)));
             BigDecimal actualNet = gain.divide(gross.add(fees), MC).multiply(H); out.put("actual_size_net_profit_space_pct", actualNet.stripTrailingZeros().toPlainString());
             if (actualNet.compareTo(n(execution.path("us_megacap_tactical_policy_d133").path("minimum_profit_space_d185").get("minimum_pct"))) < 0) { unique(reasons, "ACTUAL_SIZE_PROFIT_SPACE_BELOW_15PCT"); return; }
@@ -330,6 +344,7 @@ public final class UsTacticalCalculator {
         }
     }
     private static BigDecimal actualFees(BigDecimal gross, JsonNode costs, BigDecimal minimum, BigDecimal platform) { return gross.multiply(n(costs.get("commission_each_side_pct")).divide(H)).max(minimum).add(gross.multiply(n(costs.get("spread_each_side_pct")).add(n(costs.get("fx_spread_each_side_pct"))).divide(H))).add(platform); }
+    static String digest(JsonNode node) { return SrppJcs.hash(wire(node)); }
     private static JsonNode wire(JsonNode value) { if (value == null || value.isMissingNode()) throw new IllegalArgumentException("US_FORMAL_SOURCE_INVALID"); if (value.isObject()) { ObjectNode out = J.objectNode(); value.fields().forEachRemaining(entry -> out.set(entry.getKey(), wire(entry.getValue()))); return out; } if (value.isArray()) { ArrayNode out = J.arrayNode(); value.forEach(child -> out.add(wire(child))); return out; } if (value.isNumber()) return TextNode.valueOf(n(value).stripTrailingZeros().toPlainString()); return value.deepCopy(); }
     private static void require(boolean condition, String reason) { if (!condition) throw new IllegalArgumentException(reason); }
     private static BigDecimal number(JsonNode value) { try { return UsCoreSellCalculator.n(value); } catch (RuntimeException missing) { return null; } }
