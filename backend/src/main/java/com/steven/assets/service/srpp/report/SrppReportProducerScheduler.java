@@ -17,6 +17,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import java.time.*;
 import java.util.*;
@@ -30,6 +31,7 @@ public class SrppReportProducerScheduler {
     private final SrppReportAuthority authority;private final AppUserRepository users;private final AssetSnapshotRepository snapshots;
     private final DecisionInputCapturePort capture;private final SrppReportExtraCapturePort extras;private final SrppReportConsumerStatePort states;
     private final SrppReportReservationCapture reservations;private final SrppReportPublisher publisher;private final Clock clock;private final SrppReportRepository reportRepository;private final TransactionTemplate transaction;
+    private final TransactionTemplate captureSnapshot;
     private SrppReportFubonCapturePort fubon;
     private SrppSatelliteBuildCapture satellite;
     private final Map<Scope,Integer> afterCloseAttempts=new HashMap<>();
@@ -51,6 +53,10 @@ public class SrppReportProducerScheduler {
             SrppReportAuthority authority,AppUserRepository users,AssetSnapshotRepository snapshots,DecisionInputCapturePort capture,
             SrppReportExtraCapturePort extras,SrppReportConsumerStatePort states,SrppReportReservationCapture reservations,SrppReportPublisher publisher,SrppReportRepository reportRepository,PlatformTransactionManager manager,Clock clock){
         this.calendar=calendar;this.registry=registry;this.swagger=swagger;this.authority=authority;this.users=users;this.snapshots=snapshots;this.capture=capture;this.extras=extras;this.states=states;this.reservations=reservations;this.publisher=publisher;this.clock=clock;this.reportRepository=reportRepository;this.transaction=new TransactionTemplate(manager);
+        captureSnapshot = new TransactionTemplate(manager);
+        captureSnapshot.setReadOnly(true);
+        captureSnapshot.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        captureSnapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     }
     @EventListener(ApplicationReadyEvent.class)
     public void restartTick(){produce();}
@@ -73,20 +79,39 @@ public class SrppReportProducerScheduler {
                 reportRepository.lockOwnerDate(owner,now.toLocalDate());
                 // Another process may have published while this one waited for the owner/date fence.
                 if(afterClose){if(packagesReady(scope))return;afterCloseAttempts.merge(scope,1,Integer::sum);}
-                ObjectNode reportReservations=reservations.readReportSource(owner,now.toLocalDate(),slot,supported.get().bundleHash());
-                Frozen original=capture.capture(owner,new DecisionRequest(null,now.toLocalDate(),slot,supported.get().bundleHash(),swaggerHash.get()),reservations.read(owner,now.toLocalDate(),slot));
-                original=withReportReservations(original,reportReservations);
-                // Task 623: only the D-234 bundle freezes the satellite sources; older bundles stay byte-identical.
-                if(satellite!=null&&SrppSatelliteBuildPolicy.enabled(authority.model())){var built=satellite.capture(owner,now.toLocalDate(),supported.get().bundleHash());original=withSatelliteBuildSources(original,built.fills(),built.mids());}
-                if(fubon!=null)original=SrppReportFubonOverlay.apply(original,fubon.capture(owner,now.toLocalDate(),original.facts().capturedAt()));
-                JsonNode model=authority.model();var extra=extras.capture(owner,now.toLocalDate(),slot,original.facts().capturedAt(),model,original.input().path("sources").path("assets"),original.input().path("sources"));
-                Frozen completed=finishCapture(original,extra.sources(),extra.sourceVector(),clock.instant());
-                if(afterClose)completed=withAfterCloseContext(completed);
-                publisher.publishAtBase(scope,completed,supported.get(),extra.sources(),states,clock.instant());
+                // The outer transaction retains the fence. Start a fresh DB snapshot only after acquiring it.
+                Captured frame = captureSnapshot.execute(read -> captureFrame(scope, afterClose));
+                publisher.publishAtBase(scope, frame.frozen(), supported.get(), frame.extra(), states, clock.instant());
                 });
             }catch(RuntimeException failure){LOG.warn("SRPP report producer skipped owner={} mode={} attempt={} reason={}",owner,afterClose?"AFTER_CLOSE_INITIALIZATION":"REGULAR_WINDOW",afterCloseAttempts.getOrDefault(scope,0),failure instanceof SrppReportProblem p?p.code():failure.getClass().getSimpleName());}
         }
     }
+    private record Captured(Frozen frozen, ObjectNode extra) {}
+
+    private Captured captureFrame(Scope scope, boolean afterClose) {
+        long owner = scope.owner();
+        LocalDate date = scope.date();
+        String slot = scope.slot();
+        ObjectNode reportReservations = reservations.readReportSource(owner, date, slot, scope.policy());
+        Frozen original = capture.capture(owner, new DecisionRequest(null, date, slot, scope.policy(), scope.swagger()),
+                reservations.read(owner, date, slot));
+        original = withReportReservations(original, reportReservations);
+        JsonNode model = authority.model();
+        // Only the D-234 bundle freezes satellite sources.
+        if (satellite != null && SrppSatelliteBuildPolicy.enabled(model)) {
+            var built = satellite.capture(owner, date, scope.policy());
+            original = withSatelliteBuildSources(original, built.fills(), built.mids());
+        }
+        if (fubon != null) {
+            original = SrppReportFubonOverlay.apply(original, fubon.capture(owner, date, original.facts().capturedAt()));
+        }
+        JsonNode sources = original.input().path("sources");
+        var extra = extras.capture(owner, date, slot, original.facts().capturedAt(), model, sources.path("assets"), sources);
+        ObjectNode bodies = extra.sources();
+        Frozen completed = finishCapture(original, bodies, extra.sourceVector(), clock.instant());
+        return new Captured(afterClose ? withAfterCloseContext(completed) : completed, bodies);
+    }
+
     private boolean packagesReady(Scope scope){
         boolean codex=reportRepository.latest(scope,"Codex").isPresent();
         boolean claude=reportRepository.latest(scope,"Claude").isPresent();return codex&&claude;

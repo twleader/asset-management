@@ -35,16 +35,23 @@ public final class SrppStrategyAccountCapture {
     private final String file;
     private final TransactionTemplate read;
     private volatile Baseline cached;
+    private final SrppTwBearHistory history;
 
     public SrppStrategyAccountCapture(AssetTransactionRepository ledger, SrppReportRepository reports,
             PlatformTransactionManager manager, @Value("${SRPP_STRATEGY_ATTRIBUTIONS_FILE:}") String file) {
         this.ledger = ledger;
         this.reports = reports;
         this.file = file;
+        this.history = new SrppTwBearHistory(ledger, reports);
         // Catch outside the independent transaction so a source failure cannot poison the report.
         this.read = new TransactionTemplate(manager);
         read.setReadOnly(true);
         read.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    ObjectNode bearHistory(long owner, LocalDate date, String bundle, java.time.Instant capturedAt) {
+        // Join the producer's repeatable-read snapshot, unlike independent optional lookups.
+        return history.capture(owner, date, bundle, capturedAt);
     }
 
     private static ObjectNode identity(long owner, LocalDate date, String hash) {
@@ -128,7 +135,7 @@ public final class SrppStrategyAccountCapture {
         return value;
     }
 
-    private static ObjectNode trade(AssetTransaction row, long owner, LocalDate from, LocalDate date) {
+    static ObjectNode trade(AssetTransaction row, long owner, LocalDate from, LocalDate date) {
         check(row.getId() != null && row.getId() > 0 && Objects.equals(row.getOwnerUserId(), owner)
                 && !row.getTradeDate().isBefore(from) && !row.getTradeDate().isAfter(date)
                 && "股票".equals(row.getAssetType()) && Set.of("買", "賣").contains(row.getTransactionType())

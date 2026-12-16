@@ -160,6 +160,12 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
         String exitKey = SrppZeroTargetHighZoneExitCalculator.STATE;
         if (strategy != null && SrppStrategyAccountRules.enabled(model)) {
             String policyHash = frozenSources.path("policy").path("bundleHash").asText();
+            if (SrppTwBearHistory.applies(date)) {
+                ObjectNode bear = strategy.bearHistory(ownerId, date, policyHash, at);
+                String coverage = bear.path("coverage").asText();
+                sources.set(SrppTwBearHistory.KEY, bear);
+                source(vector, SrppTwBearHistory.KEY, bear, at, coverage, "NONE".equals(coverage) ? "UNAVAILABLE" : "VERIFIED");
+            }
             if (!frozenSources.has("topup-state")) {
                 ObjectNode topup = strategy.topup(ownerId, date, assets, policyHash);
                 sources.set("topup-state", topup);

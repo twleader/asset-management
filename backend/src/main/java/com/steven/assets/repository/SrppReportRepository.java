@@ -42,6 +42,16 @@ public class SrppReportRepository {
                 """, (r, n) -> new BaselineRef(owner, date, r.getObject(1, UUID.class), r.getString(2)),
                 owner, date).stream().findFirst();
     }
+    /** Select only the opening slot’s immutable identities. Load large bodies on demand. */
+    public List<BaselineRef> openingBases(long owner, LocalDate date) {
+        return jdbc.query("""
+                SELECT id, shared_content_sha256 FROM srpp_report_calculation_base
+                WHERE owner_user_id=? AND trading_date=? AND report_slot='09:05'
+                ORDER BY captured_at, id LIMIT 10
+                """, (r, n) -> new BaselineRef(owner, date, r.getObject(1, UUID.class), r.getString(2)),
+                owner, date);
+    }
+
     public Optional<Base> baselineBody(BaselineRef ref) {
         return jdbc.query("""
                 SELECT * FROM srpp_report_calculation_base
