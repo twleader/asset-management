@@ -94,6 +94,15 @@ public interface AssetTransactionRepository extends JpaRepository<AssetTransacti
             @Param("start") LocalDate start,
             @Param("end") LocalDate end);
 
+    /** All recorded Taiwan trades in the window, including sales and non-ladder purchases. */
+    @Query(value = """
+        SELECT * FROM asset_transaction
+        WHERE owner_user_id = :owner AND market = '台股' AND trade_date BETWEEN :start AND :end
+        ORDER BY trade_date, id
+        """, nativeQuery = true)
+    List<AssetTransaction> findTwBearTrades(@Param("owner") long owner, @Param("start") LocalDate start,
+                                             @Param("end") LocalDate end);
+
     /** Explicit owner scope also works on the token-only internal sync path without ownerFilter. */
     @Query(value = """
         SELECT * FROM asset_transaction

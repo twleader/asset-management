@@ -14540,3 +14540,7 @@ PriceCacheWriter 以 MarketClock.TW_ZONE 輸出含九位小數秒的本地更新
 ### Task 673 台股短歷史的資料範圍與熊市候選
 
 SrppReportExtraCaptureAdapter 只針對 009826 在 D-143 建倉期內的中性短歷史判斷來源可驗性，原 market:台股:009826 僅可標 PARTIAL/VERIFIED。原始 dataComplete=false 及空年線保留，完整雷達判定仍要求 dataComplete=true。SRPP 消費端獨立驗算此例外。原公式、全額共同資金、定價、方向及下單權限不變。熊市依 SRPP 同輪已核資料分開計算低檔訊號與缺口，不以普通補額腿推定熊市腿，不以缺漏成交資料補出預算。無新 API、DB 或排程。
+
+### Task 674 台股熊市歷史證據
+
+同 owner 唯讀擷取於既有台股日報 base 中加入具來源向量的 tw-bear-history 補充來源。鎖定本輪起點首筆完整價格的既存早盤資產，核對原始封印、來源與同次快照。本次新增獨立 REQUIRES_NEW 唯讀 REPEATABLE_READ 擷取，外層取 owner/date 鎖後才開，鎖由外層持有至發布完畢。內層統一讀取相依資產、預留、週帳與完整區間台股實際帳，僅傳必要事實與用途分類。SRPP 在同輪身分及已確認窗口內，按開窗當時的模型與分帳、準備金、共享資金計算，不向持有人索取可推導的資料。不覆寫 bear-window、正式模組、預留、歷史或修改 Swagger。封存缺漏只降級受影響推導。

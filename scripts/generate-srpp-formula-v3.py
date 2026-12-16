@@ -122,6 +122,9 @@ def expected(srpp_root: Path) -> str:
         "backend/src/main/java/com/steven/assets/service/srpp/us/UsCoreSellCalculator.java",
         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportMediumDipCalculator.java",
         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportExtraCaptureAdapter.java",
+        "backend/src/main/java/com/steven/assets/service/srpp/report/SrppTwBearHistory.java",
+        "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportProducerScheduler.java",
+        "backend/src/main/java/com/steven/assets/repository/AssetTransactionRepository.java",
         "backend/src/main/java/com/steven/assets/service/DistributionAdjustedPriceService.java",
         "backend/src/main/java/com/steven/assets/service/RadarCompletedPriceDrawdown.java",
         "backend/src/main/java/com/steven/assets/service/RadarInputAssembler.java",
@@ -138,7 +141,8 @@ def expected(srpp_root: Path) -> str:
         "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/VooCompletedEvidenceStore.java",
     )
     reserve_hashes = {"asset-management/" + p: hashlib.sha256((ROOT / p).read_bytes()).hexdigest() for p in reserve_java}
-    reserve_hashes["SRPP/scripts/reserve_allocation.py"] = hashlib.sha256((srpp_root / "scripts/reserve_allocation.py").read_bytes()).hexdigest()
+    for source in ("scripts/reserve_allocation.py", "scripts/tw_bear_ledger.py"):
+        reserve_hashes["SRPP/" + source] = hashlib.sha256((srpp_root / source).read_bytes()).hexdigest()
     legacy["calculations"]["reserveAllocation"] = {"calculationId": "REAL_TWD_RESERVE_ALLOCATION_D222", "sourceSha256": reserve_hashes}
     named_java = (
         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppStrategyAccountCapture.java",

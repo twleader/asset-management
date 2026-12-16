@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Hermetic formula identity tests; never registers a policy or touches production."""
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -16,7 +17,7 @@ SPEC.loader.exec_module(GEN)
 class FormulaV3Test(unittest.TestCase):
     def test_exact_sources_are_required_and_check_never_repairs_drift(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / "asset"
+            root = Path(directory) / "asset-management"
             srpp = Path(directory) / "SRPP"
             fixture = root / "spec/fixtures/srpp_formula_manifest_v3.json"
             fixture.parent.mkdir(parents=True)
@@ -40,12 +41,19 @@ class FormulaV3Test(unittest.TestCase):
             declared.update("SRPP/" + name for name in GEN.ZERO_TARGET_PYTHON_SOURCES)
             declared.update("asset-management/" + name for name in GEN.CATHAY_PLANNING_JAVA_SOURCES)
             declared.add("SRPP/" + GEN.CATHAY_PLANNING_PYTHON_SOURCE)
+            bear_sources = (
+                "asset-management/backend/src/main/java/com/steven/assets/service/srpp/report/SrppTwBearHistory.java",
+                "asset-management/backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportProducerScheduler.java",
+                "asset-management/backend/src/main/java/com/steven/assets/repository/AssetTransactionRepository.java",
+                "SRPP/scripts/tw_bear_ledger.py",
+            )
+            declared.update(bear_sources)
             for name in declared:
                 prefix, relative = name.split("/", 1)
                 destination = (root if prefix == "asset-management" else srpp) / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                destination.write_text("// isolated synthetic source\n" if prefix == "asset-management"
-                                       else "# isolated synthetic source\n")
+                comment = "//" if prefix == "asset-management" else "#"
+                destination.write_text(f"{comment} isolated synthetic source {name}\n")
             catalog = root / "Catalog.java"
             catalog.write_text("class Catalog {\n    // BEGIN GENERATED D218 FORMULA V3\n    // END GENERATED D218 FORMULA V3\n}\n")
             with patch.object(GEN, "ROOT", root), patch.object(GEN, "FIXTURE", fixture), patch.object(GEN, "CATALOG", catalog), patch.object(GEN, "BFF_MIRROR", root / "bff/mirror.json"):
@@ -54,6 +62,20 @@ class FormulaV3Test(unittest.TestCase):
                 before = fixture.read_bytes()
                 value = json.loads(before)
                 self.assertEqual("ASSET_MGMT_SRPP_V3", value["formulaVersion"])
+                reserve = value["calculations"]["reserveAllocation"]
+                self.assertEqual("REAL_TWD_RESERVE_ALLOCATION_D222", reserve["calculationId"])
+                self.assertIn("SRPP/scripts/reserve_allocation.py", reserve["sourceSha256"])
+                for name in bear_sources:
+                    with self.subTest(bear_source=name):
+                        source = Path(directory) / name
+                        original = source.read_bytes()
+                        self.assertEqual(hashlib.sha256(original).hexdigest(), reserve["sourceSha256"][name])
+                        source.write_bytes(original + b"changed\n")
+                        with self.assertRaisesRegex(ValueError, "FORMULA_V3_SOURCE_OR_ARTIFACT_DRIFT"):
+                            GEN.generate(srpp, True)
+                        self.assertEqual(before, fixture.read_bytes())
+                        source.write_bytes(original)
+                self.assertEqual(digest, GEN.generate(srpp, True))
                 self.assertEqual({
                     "asset-management/backend/src/main/java/com/steven/assets/service/UsCompletedAssetValuation.java",
                     "asset-management/backend/src/main/java/com/steven/assets/service/StockPriceService.java",
