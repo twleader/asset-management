@@ -199,4 +199,186 @@ class SrppReportExtraCaptureAdapterTest {
         assertThatThrownBy(() -> adapter.capture(7,date,"12:00",Instant.now(),model,mapper.createObjectNode(),mapper.createObjectNode()))
                 .isInstanceOf(SecurityException.class);
     }
+
+    private static final LocalDate BUILD_DATE = LocalDate.of(2026, 12, 16);
+    private static final Instant BUILD_CAPTURE = Instant.parse("2026-12-16T01:09:00Z");
+
+    private static ObjectNode listing() {
+        ObjectNode body = JsonNodeFactory.instance.objectNode();
+        body.put("symbol", "009826").put("market", "台股").put("calendarVerified", true)
+                .put("lookbackComplete", true).put("calendarCoverageStart", "2025-06-14")
+                .put("calendarCoverageEnd", "2026-12-15").putNull("calendarUnknownDate");
+        body.putArray("dividends");
+        body.putArray("indicators").addObject().put("tradingDate", "2026-12-15");
+        body.putObject("nav").put("nav", "9.36");
+        body.set("book", SrppSatelliteBuildFixtures.book009826(BUILD_CAPTURE));
+        ArrayNode sessions = body.putArray("completedSessions"), daily = body.putArray("daily");
+        Set<String> closed = Set.of("2026-09-25", "2026-09-28", "2026-10-09", "2026-10-23", "2026-10-26");
+        LocalDate listing = LocalDate.of(2026, 8, 3);
+        listing.minusDays(3).datesUntil(BUILD_DATE)
+                .filter(d -> d.getDayOfWeek().getValue() < 6 && !closed.contains(d.toString()))
+                .forEach(d -> {
+                    sessions.add(d.toString());
+                    if (!d.isBefore(listing)) daily.addObject().put("tradingDate", d.toString())
+                            .put("trusted", true).put("closePrice", "9.56").put("market", "台股").put("stockCode", "009826");
+                });
+        String priceTime = "2026-12-16T09:07:25.880401000";
+        body.putObject("quote").put("stockCode", "009826").put("market", "台股").put("source", "FUBON_WS_AGGREGATES")
+                .put("quoteStatus", "LIVE").put("closed", false).put("price", "9.35").put("updatedAt", priceTime)
+                .put("tradingDate", BUILD_DATE.toString());
+        ObjectNode radar = body.putObject("radar").put("ruleVersion", "TW_RULES_V28")
+                .put("actionPolicyVersion", "EVIDENCE_GATE_V2").put("generatedAt", "2026-12-16T09:08:59.797070382+08:00");
+        ObjectNode stock = radar.putObject("stock").put("stockCode", "009826").put("market", "台股")
+                .put("asOfDate", BUILD_DATE.toString()).put("quoteStatus", "LIVE").put("dataComplete", false)
+                .put("action", "NO_TRADE").put("candidateAction", "NO_TRADE").put("price", "9.350")
+                .put("priceUpdatedAt", priceTime).putNull("annualMa").put("annualConfirmation", "UNAVAILABLE")
+                .put("weeklyMa", "9.57").put("monthlyMa", "9.72").put("quarterlyMa", "9.96")
+                .put("kValue", "13.69").put("dValue", "26.19");
+        stock.putObject("officialSma20Verification").put("status", "UNAVAILABLE").put("gateApplied", false);
+        stock.putObject("dailyCandle").put("asOfDate", "2026-12-15").put("close", "9.560");
+        return body;
+    }
+
+    @Test void verifiedListingStaysPartialAndCannotSupplyTheFullRadar() throws Exception {
+        var body = listing();
+        assertThat(body.path("daily").size()).isEqualTo(92);
+        String before = com.steven.assets.srpp.SrppJcs.hash(body);
+        var partial = new SrppReportExtraCaptureAdapter.SourceQuality("PARTIAL", "VERIFIED");
+        assertThat(SrppReportExtraCaptureAdapter.assess(body, BUILD_DATE, BUILD_CAPTURE)).isEqualTo(partial);
+        assertThat(com.steven.assets.srpp.SrppJcs.hash(body)).isEqualTo(before);
+        var frame = mock(com.steven.assets.service.srpp.decision.DecisionInputCapturePort.Frozen.class);
+        var facts = mock(com.steven.assets.service.srpp.decision.DecisionFacts.Input.class);
+        when(frame.facts()).thenReturn(facts);
+        when(facts.date()).thenReturn(BUILD_DATE);
+        when(facts.capturedAt()).thenReturn(BUILD_CAPTURE);
+        assertThatThrownBy(() -> SrppReportModuleCalculator.verifyExactRadar(body, frame))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("EXACT_RADAR_UNVERIFIED");
+        var model = new ObjectMapper().readTree(new DecisionPolicyAuthority().modelBytes());
+        var bundle = JsonNodeFactory.instance.objectNode().put("trading_date", BUILD_DATE.toString());
+        bundle.putArray("items").add(body.deepCopy().put("stock_code", "009826"));
+        var screen = SrppReportShortUsCalculator.screen(bundle, model, "short_term_opportunity_d171");
+        assertThat(screen.at("/results/0/reasons").toString()).contains("RADAR_ANALYSIS_EVIDENCE_UNVERIFIED");
+        assertThat(screen.at("/results/0/share_ceiling_before_funding").asInt(-1)).isZero();
+
+        // Even if every session in the capture has a bar and all other coverage fields are supplied.
+        body.withArray("completedSessions").remove(0);
+        assertThat(SrppReportExtraCaptureAdapter.assess(body, BUILD_DATE, BUILD_CAPTURE)).isEqualTo(partial);
+        body.withObject("/radar/stock").put("dataComplete", true);
+        assertThat(SrppReportExtraCaptureAdapter.assess(body, BUILD_DATE, BUILD_CAPTURE))
+                .isEqualTo(new SrppReportExtraCaptureAdapter.SourceQuality("COMPLETE", "VERIFIED"));
+    }
+
+    private static void rejected(String reason, java.util.function.Consumer<ObjectNode> mutate) {
+        ObjectNode body = listing();
+        mutate.accept(body);
+        assertThat(SrppReportExtraCaptureAdapter.assess(body, BUILD_DATE, BUILD_CAPTURE).validation())
+                .as(reason).isEqualTo("UNAVAILABLE");
+    }
+
+    @Test void rejectsIncompleteOrContradictoryListingEvidence() {
+        rejected("other ticker", b -> {
+            b.put("symbol", "0050");
+            b.withObject("quote").put("stockCode", "0050");
+            b.withObject("/radar/stock").put("stockCode", "0050");
+            b.path("daily").forEach(row -> ((ObjectNode) row).put("stockCode", "0050"));
+        });
+        rejected("wrong market", b -> b.put("market", "美股"));
+        rejected("incomplete calendar", b -> b.put("lookbackComplete", false));
+        rejected("unknown day", b -> b.put("calendarUnknownDate", "2026-12-03"));
+        rejected("unverified calendar", b -> b.put("calendarVerified", "true"));
+        rejected("late coverage", b -> b.put("calendarCoverageStart", "2026-08-04"));
+        rejected("early ending", b -> b.put("calendarCoverageEnd", "2026-12-14"));
+        rejected("missing listing day", b -> { b.withArray("daily").remove(0); b.withArray("completedSessions").remove(1); });
+        rejected("extra session", b -> b.withArray("completedSessions").add("2026-12-16"));
+        rejected("malformed date", b -> b.withArray("completedSessions").set(8, TextNode.valueOf("not-a-date")));
+        rejected("unsorted calendar", b -> b.withArray("completedSessions").insert(3, "2026-07-29"));
+        rejected("missing bar", b -> b.withArray("daily").remove(65));
+        rejected("duplicate bar", b -> b.withArray("daily").add(b.at("/daily/0").deepCopy()));
+        rejected("extra pre-listing row", b -> b.withArray("daily").insert(0,
+                b.withObject("/daily/0").deepCopy().put("tradingDate", "2026-07-31")));
+        rejected("shuffled bars", b -> b.withArray("daily").add(b.withArray("daily").remove(30)));
+        rejected("wrong ticker", b -> b.withObject("/daily/13").put("stockCode", "0050"));
+        rejected("missing identity", b -> b.withObject("/daily/10").remove("market"));
+        rejected("untrusted bar", b -> b.withObject("/daily/0").put("trusted", false));
+        rejected("non-positive close", b -> b.withObject("/daily/90").put("closePrice", "0"));
+        rejected("candle date", b -> b.withObject("/radar/stock/dailyCandle").put("asOfDate", "2026-12-14"));
+        rejected("candle mismatch", b -> b.withObject("/radar/stock/dailyCandle").put("close", "9.55"));
+        rejected("malformed candle", b -> b.withObject("/radar/stock/dailyCandle").put("close", "NaN"));
+        rejected("dividend", b -> b.withArray("dividends").addObject());
+        rejected("missing dividend evidence", b -> b.putNull("dividends"));
+    }
+
+    @Test void rejectsStaleQuotesAndUnsafeOrMalformedRadar() {
+        rejected("quote date", b -> b.withObject("quote").put("tradingDate", "2026-12-15"));
+        rejected("quote status", b -> b.withObject("quote").put("quoteStatus", "VERIFIED_CLOSE"));
+        rejected("quote closed", b -> b.withObject("quote").put("closed", true));
+        rejected("quote provenance", b -> b.withObject("quote").putNull("source"));
+        rejected("quote missing price", b -> b.withObject("quote").remove("price"));
+        rejected("divergent price", b -> b.withObject("/radar/stock").put("price", "9.36"));
+        rejected("divergent price time", b -> b.withObject("/radar/stock").put("priceUpdatedAt", "2026-12-16T09:08:00"));
+        rejected("future quote", b -> quoteTime(b, "2026-12-16T09:09:00.000000001"));
+        rejected("stale quote", b -> quoteTime(b, "2026-12-16T09:03:59.999999999"));
+        rejected("future radar", b -> b.withObject("radar").put("generatedAt", "2026-12-16T09:09:01+08:00"));
+        rejected("stale radar", b -> b.withObject("radar").put("generatedAt", "2026-12-16T09:03:59+08:00"));
+        rejected("unknown radar", b -> b.withObject("radar").put("ruleVersion", "TW_RULES_V29"));
+        rejected("legacy policy", b -> b.withObject("radar").put("actionPolicyVersion", "EVIDENCE_GATE_V1"));
+        rejected("official conflict", b -> b.withObject("/radar/stock/officialSma20Verification").put("status", "CONFLICT"));
+        rejected("confirmation veto", b -> b.withObject("/radar/stock/officialSma20Verification").put("gateApplied", true));
+        rejected("missing verification", b -> b.withObject("/radar/stock").remove("officialSma20Verification"));
+        rejected("wrong status", b -> b.withObject("/radar/stock").put("quoteStatus", "CLOSE"));
+        rejected("action", b -> b.withObject("/radar/stock").put("action", "AVOID"));
+        rejected("candidate action", b -> b.withObject("/radar/stock").put("candidateAction", "REDUCE_CANDIDATE"));
+        rejected("missing dataComplete", b -> b.withObject("/radar/stock").remove("dataComplete"));
+        rejected("invalid dataComplete", b -> b.withObject("/radar/stock").put("dataComplete", "true"));
+        rejected("annual MA", b -> b.withObject("/radar/stock").put("annualMa", "0"));
+        rejected("missing annual field", b -> b.withObject("/radar/stock").remove("annualMa"));
+        rejected("bad annual status", b -> b.withObject("/radar/stock").put("annualConfirmation", "CONFIRMED"));
+        rejected("MA60", b -> b.withObject("/radar/stock").put("quarterlyMa", 0));
+        rejected("MA20", b -> b.withObject("/radar/stock").remove("monthlyMa"));
+        rejected("MA5", b -> b.withObject("/radar/stock").put("weeklyMa", "invalid"));
+        rejected("K", b -> b.withObject("/radar/stock").put("kValue", "-0.01"));
+        rejected("D", b -> b.withObject("/radar/stock").put("dValue", 101));
+        var edge = listing();
+        edge.withObject("/radar/stock").put("kValue", 0).put("dValue", 100);
+        quoteTime(edge, "2026-12-16T09:04:00");
+        edge.withObject("radar").put("generatedAt", "2026-12-16T01:04:00Z");
+        assertThat(SrppReportExtraCaptureAdapter.assess(edge, BUILD_DATE, BUILD_CAPTURE).validation()).isEqualTo("VERIFIED");
+    }
+
+    private static void quoteTime(ObjectNode b, String time) {
+        b.withObject("quote").put("updatedAt", time);
+        b.withObject("/radar/stock").put("priceUpdatedAt", time);
+    }
+
+    @Test void shortHistoryIsBoundedByTheBuildWindowAndTheAnnualWarmup() {
+        assertListingBoundary("2026-11-01", 61, "UNAVAILABLE");
+        assertListingBoundary("2026-11-02", 60, "UNAVAILABLE");
+        assertListingBoundary("2026-11-02", 61, "VERIFIED");
+        assertListingBoundary("2027-06-30", 240, "VERIFIED");
+        assertListingBoundary("2027-06-30", 241, "UNAVAILABLE");
+        assertListingBoundary("2027-07-01", 240, "UNAVAILABLE");
+    }
+
+    /** Synthetic session counts isolate numeric boundaries independently of the real calendar fixture. */
+    private static void assertListingBoundary(String day, int count, String expected) {
+        ObjectNode body = listing();
+        LocalDate date = LocalDate.parse(day);
+        Instant at = Instant.parse(day + "T01:09:00Z");
+        body.put("calendarCoverageEnd", date.minusDays(1).toString());
+        body.withObject("quote").put("tradingDate", day);
+        body.withObject("radar").put("generatedAt", at.toString());
+        body.withObject("/radar/stock").put("asOfDate", day);
+        body.withObject("/radar/stock/dailyCandle").put("asOfDate", date.minusDays(1).toString());
+        quoteTime(body, at.toString());
+        ObjectNode sample = body.withObject("/daily/0").deepCopy();
+        ArrayNode sessions = body.putArray("completedSessions"), rows = body.putArray("daily");
+        for (int i = 0; i < count; i++) {
+            String d = i == 0 ? "2026-08-03" : date.minusDays(count - i).toString();
+            sessions.add(d);
+            rows.add(sample.deepCopy().put("tradingDate", d));
+        }
+        assertThat(SrppReportExtraCaptureAdapter.assess(body, date, at))
+                .as("day=%s, sessions=%s", day, count)
+                .isEqualTo(new SrppReportExtraCaptureAdapter.SourceQuality("PARTIAL", expected));
+    }
 }

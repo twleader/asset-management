@@ -8,6 +8,8 @@ import com.steven.assets.service.*;
 import com.steven.assets.service.srpp.decision.DecisionInputCaptureAdapter.MarketReads;
 import org.springframework.transaction.PlatformTransactionManager;
 import com.steven.assets.srpp.SrppJcs;
+import com.steven.assets.srpp.SrppTime;
+import java.math.BigDecimal;
 import org.springframework.stereotype.Component;
 import org.springframework.beans.factory.annotation.Autowired;
 import java.time.*;
@@ -299,11 +301,98 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
         String symbol=body.path("symbol").asText(),market=body.path("market").asText();JsonNode quote=body.path("quote"),radar=body.path("radar"),stock=radar.path("stock");
         boolean known=body.path("calendarVerified").asBoolean()&&body.path("completedSessions").isArray()&&!body.path("completedSessions").isEmpty()&&body.path("daily").isArray()&&!body.path("daily").isEmpty();
         String expectedQuoteDate=date.toString();if("美股".equals(market)&&body.path("completedSessions").isArray()&&!body.path("completedSessions").isEmpty())expectedQuoteDate=body.path("completedSessions").get(body.path("completedSessions").size()-1).asText();
-        boolean valid=known&&body.path("dividends").isArray()&&!symbol.isBlank()&&Set.of("台股","美股").contains(market)&&symbol.equals(quote.path("stockCode").asText())&&market.equals(quote.path("market").asText())&&!quote.path("source").asText().isBlank()&&Set.of("LIVE","VERIFIED_CLOSE").contains(quote.path("quoteStatus").asText())&&positive(quote.path("price"))&&quote.path("closed").isBoolean()&&validTime(quote.path("updatedAt").asText(),at)&&expectedQuoteDate.equals(quote.path("tradingDate").asText())&&symbol.equals(stock.path("stockCode").asText())&&market.equals(stock.path("market").asText())&&expectedQuoteDate.equals(stock.path("asOfDate").asText())&&stock.path("dataComplete").asBoolean()&&!radar.path("ruleVersion").asText().isBlank()&&SrppRadarPolicy.supportsVersion(radar)&&validTime(radar.path("generatedAt").asText(),at);
+        boolean fullRadar = "台股".equals(market) && "009826".equals(symbol)
+                ? BooleanNode.TRUE.equals(stock.path("dataComplete")) : stock.path("dataComplete").asBoolean();
+        boolean valid = known && body.path("dividends").isArray() && !symbol.isBlank()
+                && Set.of("台股", "美股").contains(market)
+                && symbol.equals(quote.path("stockCode").asText()) && market.equals(quote.path("market").asText())
+                && !quote.path("source").asText().isBlank()
+                && Set.of("LIVE", "VERIFIED_CLOSE").contains(quote.path("quoteStatus").asText())
+                && positive(quote.path("price")) && quote.path("closed").isBoolean()
+                && validTime(quote.path("updatedAt").asText(), at) && expectedQuoteDate.equals(quote.path("tradingDate").asText())
+                && symbol.equals(stock.path("stockCode").asText()) && market.equals(stock.path("market").asText())
+                && expectedQuoteDate.equals(stock.path("asOfDate").asText()) && !radar.path("ruleVersion").asText().isBlank()
+                && SrppRadarPolicy.supportsVersion(radar) && validTime(radar.path("generatedAt").asText(), at)
+                && (fullRadar || verifiedListingHistory(body, date, at));
         Set<String> sessionDates=new HashSet<>(),dailyDates=new HashSet<>();try{for(JsonNode session:body.path("completedSessions")){String day=session.asText();valid&=LocalDate.parse(day).isBefore(date)&&sessionDates.add(day);}for(JsonNode row:body.path("daily")){String day=row.path("tradingDate").asText();valid&=LocalDate.parse(day).isBefore(date)&&dailyDates.add(day)&&row.path("trusted").isBoolean()&&positive(row.path("closePrice"));if(row.hasNonNull("stockCode"))valid&=symbol.equals(row.path("stockCode").asText());if(row.hasNonNull("market"))valid&=market.equals(row.path("market").asText());}}catch(RuntimeException malformed){valid=false;}
-        boolean complete=valid&&body.path("lookbackComplete").asBoolean(true)&&dailyDates.containsAll(sessionDates)&&body.path("dividends").isArray()&&body.path("indicators").isArray()&&!body.path("indicators").isEmpty();if("台股".equals(market))complete&=body.path("book").path("available").asBoolean()&&body.path("book").path("levels").size()==5&&positive(body.path("nav").path("nav"));
+        boolean complete=valid&&fullRadar&&body.path("lookbackComplete").asBoolean(true)&&dailyDates.containsAll(sessionDates)&&body.path("dividends").isArray()&&body.path("indicators").isArray()&&!body.path("indicators").isEmpty();if("台股".equals(market))complete&=body.path("book").path("available").asBoolean()&&body.path("book").path("levels").size()==5&&positive(body.path("nav").path("nav"));
         return new SourceQuality(!known?"NONE":complete?"COMPLETE":"PARTIAL",valid?"VERIFIED":"UNAVAILABLE");
     }
+
+    private static final LocalDate LISTING_009826 = LocalDate.of(2026, 8, 3);
+    private static final LocalDate FIRST_BUILD_009826 = LocalDate.of(2026, 11, 2);
+    private static final LocalDate LAST_BUILD_009826 = LocalDate.of(2027, 6, 30);
+
+    /** D-143 build ceiling only. Keep dataComplete=false and never claim a full radar or a verified annual MA. */
+    private static boolean verifiedListingHistory(JsonNode body, LocalDate date, Instant at) {
+        if (!"台股".equals(body.path("market").textValue()) || !"009826".equals(body.path("symbol").textValue())
+                || date.isBefore(FIRST_BUILD_009826) || date.isAfter(LAST_BUILD_009826)) return false;
+        JsonNode q = body.path("quote"), radar = body.path("radar"), stock = radar.path("stock");
+        try {
+            return BooleanNode.FALSE.equals(stock.path("dataComplete"))
+                    && "TW_RULES_V28".equals(radar.path("ruleVersion").textValue())
+                    && "EVIDENCE_GATE_V2".equals(radar.path("actionPolicyVersion").textValue())
+                    && SrppRadarPolicy.decisionFailure(radar) == null
+                    && "NO_TRADE".equals(stock.path("action").textValue())
+                    && "NO_TRADE".equals(stock.path("candidateAction").textValue())
+                    && stock.path("annualMa").isNull() && "UNAVAILABLE".equals(stock.path("annualConfirmation").textValue())
+                    && positive(stock.path("weeklyMa")) && positive(stock.path("monthlyMa")) && positive(stock.path("quarterlyMa"))
+                    && inKdRange(stock.path("kValue")) && inKdRange(stock.path("dValue"))
+                    && q.path("source").isTextual() && "LIVE".equals(q.path("quoteStatus").textValue())
+                    && !q.path("closed").booleanValue() && "LIVE".equals(stock.path("quoteStatus").textValue())
+                    && q.path("updatedAt").equals(stock.path("priceUpdatedAt"))
+                    && sameNumber(q.path("price"), stock.path("price"))
+                    && recent(q.path("updatedAt"), date, at) && recent(radar.path("generatedAt"), date, at)
+                    && body.path("dividends").isEmpty()
+                    && listingDatesMatch(body, date, stock.path("dailyCandle"));
+        } catch (DateTimeException | NumberFormatException invalid) {
+            return false;
+        }
+    }
+
+    /** The capture calendar is built day by day from cached, verified TW sessions. No synthetic pre-listing bars. */
+    private static boolean listingDatesMatch(JsonNode body, LocalDate date, JsonNode candle) {
+        JsonNode rows = body.path("daily");
+        if (!BooleanNode.TRUE.equals(body.path("calendarVerified")) || !BooleanNode.TRUE.equals(body.path("lookbackComplete"))
+                || !body.path("calendarUnknownDate").isNull()
+                || !date.minusDays(1).toString().equals(body.path("calendarCoverageEnd").textValue())
+                || rows.size() < 61 || rows.size() > 240) return false;
+        LocalDate start = LocalDate.parse(body.path("calendarCoverageStart").asText());
+        if (start.isAfter(LISTING_009826)) return false;
+        LocalDate previous = null;
+        int index = 0;
+        for (JsonNode session : body.path("completedSessions")) {
+            LocalDate day = LocalDate.parse(session.asText());
+            if (!day.toString().equals(session.textValue()) || day.isBefore(start) || !day.isBefore(date)
+                    || previous != null && !day.isAfter(previous)) return false;
+            previous = day;
+            if (day.isBefore(LISTING_009826)) continue;
+            if (index == 0 && !day.equals(LISTING_009826)) return false;
+            JsonNode row = rows.path(index++);
+            if (!session.equals(row.path("tradingDate")) || !BooleanNode.TRUE.equals(row.path("trusted"))
+                    || !"台股".equals(row.path("market").textValue()) || !"009826".equals(row.path("stockCode").textValue())
+                    || !positive(row.path("closePrice"))) return false;
+        }
+        JsonNode last = rows.path(rows.size() - 1);
+        return index == rows.size() && last.path("tradingDate").equals(candle.path("asOfDate"))
+                && sameNumber(last.path("closePrice"), candle.path("close"));
+    }
+
+    private static boolean inKdRange(JsonNode node) {
+        BigDecimal value = new BigDecimal(node.asText());
+        return value.signum() >= 0 && value.compareTo(BigDecimal.valueOf(100)) <= 0;
+    }
+
+    private static boolean sameNumber(JsonNode first, JsonNode second) {
+        return new BigDecimal(first.asText()).compareTo(new BigDecimal(second.asText())) == 0;
+    }
+
+    private static boolean recent(JsonNode timestamp, LocalDate date, Instant at) {
+        Instant value = quoteInstant(timestamp.asText());
+        return value.atZone(SrppTime.TW_ZONE).toLocalDate().equals(date)
+                && !value.isAfter(at) && Duration.between(value, at).compareTo(Duration.ofMinutes(5)) <= 0;
+    }
+
     private static boolean financialDividends(List<com.steven.assets.model.StockDividendHistory> rows,JsonNode model,String code,LocalDate date){
         if(rows==null||!CanonicalDividendFinancialFacts.assess(rows).available())return false;
         try{CanonicalDividendFinancialFacts.assess(rows,date.minusDays(730),date).requireComparablePriceBasis();}
@@ -313,8 +402,15 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
             for(JsonNode symbol:model.path("execution_policy").path(rule).path("non_distributing_symbols"))if(code.equals(symbol.asText()))return true;
         return false;
     }
-    private static boolean positive(JsonNode n){try{return new java.math.BigDecimal(n.asText()).signum()>0;}catch(RuntimeException absent){return false;}}
-    private static boolean validTime(String time,Instant at){try{Instant value;try{value=Instant.parse(time);}catch(DateTimeException ignored){value=LocalDateTime.parse(time).atZone(ZoneId.of("Asia/Taipei")).toInstant();}return !value.isAfter(at);}catch(DateTimeException absent){return false;}}
+    private static boolean positive(JsonNode n){try{return new BigDecimal(n.asText()).signum()>0;}catch(RuntimeException absent){return false;}}
+    private static Instant quoteInstant(String time) {
+        try { return Instant.parse(time); }
+        catch (DateTimeException local) { return LocalDateTime.parse(time).atZone(SrppTime.TW_ZONE).toInstant(); }
+    }
+    private static boolean validTime(String time, Instant at) {
+        try { return !quoteInstant(time).isAfter(at); }
+        catch (DateTimeException absent) { return false; }
+    }
     private JsonNode json(Object value){return SrppReportModuleCalculator.normalize(mapper.valueToTree(value));}
     private static void source(ObjectNode vector,String id,JsonNode body,Instant at,String coverage,String validation){ObjectNode n=vector.putObject(id);n.put("sourceId",id);n.put("revision",SrppJcs.hash(body));n.put("capturedAt",at.toString());n.put("sha256",SrppJcs.hash(body));n.put("coverage",coverage);n.put("validation",validation);}
     private static String market(String code){return Set.of("VOO","VT","SGOV","GOOGL").contains(code)||code.matches("[A-Z.]+")?"美股":"台股";}
