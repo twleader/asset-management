@@ -142,7 +142,7 @@ public class PriceQueryService {
             String json = values.get(index);
             if (json != null) {
                 try {
-                    value = Optional.of(parse(json));
+                    value = Optional.of(parse(json, true));
                 } catch (Exception malformed) {
                     log.warn("Redis 行情批次解析失敗 {}", redisKeys.get(index));
                 }
@@ -228,7 +228,7 @@ public class PriceQueryService {
         String key = "price:" + market + ":" + stockCode;
         try {
             String json = redis.get(key);
-            if (json != null) return Optional.of(parse(json));
+            if (json != null) return Optional.of(parse(json, false));
         } catch (Exception e) {
             log.warn("Redis 讀取或解析失敗 {}: {}", key, e.getMessage());
         }
@@ -362,12 +362,19 @@ public class PriceQueryService {
         return external.triggerRefresh();
     }
 
-    private LivePrice parse(String json) throws Exception {
+    private LivePrice parse(String json, boolean batch) throws Exception {
         JsonNode n = mapper.readTree(json);
+        String market = text(n, "market");
+        boolean requireTradeEvidence = batch && "台股".equals(market);
+        // Trading decisions use the batch path and require explicit Taiwan LIVE evidence.
+        String status = text(n, "quoteStatus");
+        if (!requireTradeEvidence && status == null) status = n.path("closed").asBoolean(false) ? "VERIFIED_CLOSE" : "LIVE";
+        Boolean closed = n.hasNonNull("closed") && (!requireTradeEvidence || n.path("closed").isBoolean())
+                ? n.get("closed").asBoolean() : null;
         return new LivePrice(
                 text(n, "stockCode"),
                 text(n, "stockName"),
-                text(n, "market"),
+                market,
                 bd(n, "price"),
                 bd(n, "previousClose"),
                 bd(n, "priceChange"),
@@ -377,15 +384,26 @@ public class PriceQueryService {
                 bd(n, "openPrice"),
                 bd(n, "highPrice"),
                 bd(n, "lowPrice"),
-                n.hasNonNull("volume") ? n.get("volume").asLong() : null,
+                volume(n, requireTradeEvidence),
                 text(n, "tradingDate"),
                 text(n, "updatedAt"),
-                n.hasNonNull("closed") ? n.get("closed").asBoolean() : null,
-                text(n, "source"),
-                text(n, "quoteStatus") != null
-                        ? text(n, "quoteStatus")
-                        : (n.path("closed").asBoolean(false) ? "VERIFIED_CLOSE" : "LIVE")
+                closed,
+                requireTradeEvidence ? n.path("source").textValue() : text(n, "source"),
+                status
         );
+    }
+
+    private static Long volume(JsonNode row, boolean requireTradeEvidence) {
+        JsonNode volume = row.get("volume");
+        if (volume == null || volume.isNull()) return null;
+        if (!requireTradeEvidence) return volume.asLong();
+        // Redis Taiwan volumes are whole shares. Never round or wrap a malformed value into exact lots.
+        if (volume.isIntegralNumber() && volume.canConvertToLong()) return volume.longValue();
+        if (volume.isTextual()) {
+            try { return Long.valueOf(volume.textValue()); }
+            catch (NumberFormatException invalid) { return null; }
+        }
+        return null;
     }
 
     private static String text(JsonNode n, String f) {

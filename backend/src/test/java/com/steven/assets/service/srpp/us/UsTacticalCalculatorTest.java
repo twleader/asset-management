@@ -43,6 +43,94 @@ class UsTacticalCalculatorTest {
         assertThat(actual.path("units").asLong()).isPositive(); assertThat(actual.path("places_orders").asBoolean()).isFalse();
         assertThat(actual.path("missingSources").isEmpty()).isTrue(); assertThat(actual.path("checks").size()).isEqualTo(8);
     }
+    private static final String FUNDING = "CATHAY_TWD_US_TACTICAL";
+
+    private static ObjectNode fundingModel(String mode) throws Exception {
+        ObjectNode model = d215Model();
+        model.withObject("/execution_policy/cathay_us_funding_planning").put("enabled", true)
+                .put("settlement_currency", mode).put("report_candidates_are_reservations", false);
+        return model;
+    }
+
+    private static ObjectNode usdCandidate(String available) throws Exception {
+        var item = fullFixture();
+        var funding = body(item, FUNDING).put("currency", "USD").put("availableUsd", available);
+        funding.remove(java.util.List.of("availableTwd", "termTwd", "totalDepositsTwd"));
+        resign(item, FUNDING);
+        return item;
+    }
+
+    @Test void usdUsesOnlyTheVerifiedNativeBalanceAndChargesTheActualFees() throws Exception {
+        var model = fundingModel("TWD_OR_USD");
+        var exact = evaluateFull(usdCandidate("100.2"), model);
+        assertThat(exact.path("status").asText()).isEqualTo("PASS_FOR_REPORT_REVIEW");
+        assertThat(exact.path("amount_usd").asText()).isEqualTo("100");
+        assertThat(exact.path("fees_usd").asText()).isEqualTo("0.2");
+        assertThat(exact.path("settlement_twd").isNull()).isTrue();
+        assertThat(exact.path("units").asLong()).isOne();
+        assertThat(exact.path("max_notional_twd").asText()).isEqualTo("3006");
+        assertThat(exact.path("places_orders").asBoolean()).isFalse();
+
+        var insufficient = usdCandidate("100.199999");
+        body(insufficient, FUNDING).put("availableTwd", 1000000).put("totalDepositsTwd", 8000000).put("termTwd", 2000000);
+        resign(insufficient, FUNDING);
+        var blocked = evaluateFull(insufficient, model);
+        assertThat(blocked.path("blockingReasons").toString()).contains("US_FUNDING_OR_VOLUME_CAPACITY_EXHAUSTED");
+        for (String field : new String[]{"units", "amount_usd", "fees_usd", "settlement_twd"})
+            assertThat(blocked.path(field).isNull()).as(field).isTrue();
+
+        var minimum = usdCandidate("104.1");
+        body(minimum, FUNDING).put("minimumCommissionUsd", "3").put("platformFeeUsd", "1");
+        resign(minimum, FUNDING);
+        assertThat(evaluateFull(minimum, model).path("fees_usd").asText()).isEqualTo("4.1");
+    }
+
+    @Test void usdRemainsBoundByTwdRiskLimitsAndIndependentGates() throws Exception {
+        var model = fundingModel("TWD_OR_USD");
+        var item = usdCandidate("1000000");
+        var result = evaluateFull(item, model);
+        assertThat(result.path("max_notional_twd").asText()).isEqualTo("100000");
+        assertThat(result.path("units").asLong()).isEqualTo(33);
+        assertThat(result.path("settlement_twd").isNull()).isTrue();
+        body(item, "US_MARKET_REGIME").put("riskMode", "RISK_OFF");
+        resign(item, "US_MARKET_REGIME");
+        assertThat(evaluateFull(item, model).path("blockingReasons").toString()).contains("US_RISK_OFF");
+
+        var twd = fullFixture();
+        var twdResult = evaluateFull(twd, model);
+        assertThat(twdResult.path("status").asText()).isEqualTo("PASS_FOR_REPORT_REVIEW");
+        assertThat(twdResult.path("settlement_twd").asText()).isEqualTo("99198");
+        body(twd, FUNDING).put("termTwd", 0).put("availableUsd", "1000000");
+        resign(twd, FUNDING);
+        assertThat(evaluateFull(twd, model).path("blockingReasons").toString()).contains("US_PROTECTED_TERM_FLOOR");
+    }
+
+    @Test void usdCannotPassWithMissingEvidenceOrAnUnrecognizedOrLegacyPolicy() throws Exception {
+        var model = fundingModel("TWD_OR_USD");
+        for (String field : new String[]{"currency", "availableUsd", "brokerFxTwdPerUsd", "minimumCommissionUsd",
+                "platformFeeUsd", "account", "settlementDate", "ownerUserId"}) {
+            var item = usdCandidate("1000");
+            body(item, FUNDING).remove(field);
+            resign(item, FUNDING);
+            var result = evaluateFull(item, model);
+            assertThat(result.path("missingSources").isEmpty()).as(field).isFalse();
+            assertThat(result.path("units").isNull()).as(field).isTrue();
+        }
+        for (String mode : new String[]{"TWD", "USD", "UNKNOWN"}) {
+            assertThat(evaluateFull(usdCandidate("1000"), fundingModel(mode)).path("units").isNull()).as(mode).isTrue();
+        }
+        for (String field : new String[]{"currency", "availableUsd", "brokerFxTwdPerUsd", "ownerUserId"}) {
+            var item = usdCandidate("1000");
+            body(item, FUNDING).put(field, switch (field) {
+                case "currency" -> "JPY";
+                case "availableUsd" -> "-1";
+                case "brokerFxTwdPerUsd" -> "0";
+                default -> "8";
+            });
+            resign(item, FUNDING);
+            assertThat(evaluateFull(item, model).path("units").isNull()).as(field).isTrue();
+        }
+    }
     @Test void originalRiskFundingAndActualMinimumFeeGatesStayBlocked() throws Exception {
         JsonNode model = M.readTree(getClass().getResourceAsStream("/srpp/decision/model_inputs.json"));
         ObjectNode risk = fullFixture(); ((ObjectNode)risk.path("formalSources").path("US_MARKET_REGIME").path("body")).put("riskMode", "RISK_OFF"); resign(risk, "US_MARKET_REGIME");

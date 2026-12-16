@@ -27,7 +27,7 @@ class SrppZeroTargetExitValidatorTest {
   execution.putObject("tactical_profit_policy").put("stock_sell_tax","0.003").put("equity_etf_sell_tax","0.001");
   execution.putObject("zero_target_liquidation_d152").put("minimum_batches",3).put("large_share_threshold_lots",5).put("large_market_value_twd",1000000);
   model.putObject("execution_policy_overrides").putObject("rotation_equity_floor_d141").put("pre_retirement_rotation_equity_floor","0.4").putArray("ordinary_rebalancing_band").add("0.5").add("0.6");
-  execution.putObject("bond_trade_price_policy").putObject("quote_freshness_policy").put("default_final_limit_max_minutes",5).put("early_volume_below_lots",100).put("midday_volume_at_most_1000_max_minutes",20).put("midday_volume_1001_through_1500_max_minutes",15);
+  execution.putObject("bond_trade_price_policy").putObject("quote_freshness_policy").put("default_final_limit_max_minutes",10).put("early_volume_below_lots",600).putArray("low_volume_report_slots").add("09:05").add("12:00");
   ObjectNode sources=F.objectNode(),state=owner();sources.set("zero-target-exit-state",state);sources.set("report-reservations",owner().set("rows",F.arrayNode()));sources.set("policy",F.objectNode());sources.putObject("classifications").putObject("resolvedStockClasses").put("2881:台股","STOCK");
   ObjectNode assets=sources.putObject("assets");assets.putObject("snapshot").set("funds",F.arrayNode());assets.withObject("snapshot").putArray("stocks").addObject().put("id",1).put("brokerId",3).put("stockCode","2881").put("market","台股").put("shares","900");assets.putObject("liveAssets").put("liveTotalAssets","100000").putArray("stocks").addObject().put("holdingId",1).put("stockCode","2881").put("market","台股").put("shares","900").put("liveValue","90000");
   ObjectNode attr=scope().put("holdingId",1).put("subaccount","CORE").put("coreShares","900").put("protectedShares","0").put("source_ref","ATTR");state.putObject("positionAttributions").put("verified",true).put("coverage","COMPLETE").putArray("rows").add(attr);
@@ -44,6 +44,24 @@ class SrppZeroTargetExitValidatorTest {
   facts(leg,"D236_HIGH_ZONE_PATH","d236Week52Position","0.95","RATIO","d236Threshold","0.95","RATIO","d236DistributionAdjusted","1","BOOLEAN");facts(leg,"D236_TARGET_ZERO","zeroTargetDeclared","1","BOOLEAN","targetWeight","0","RATIO");facts(leg,"D152_BATCH","baselineShares","900","SHARES","confirmedBatches","0","COUNT","firstBatchSmallClearAllowed","0","BOOLEAN","nativeShareStep","1","SHARES");facts(leg,"POSITION","settledShares","900","SHARES","officialSellableShares","900","SHARES","pendingSellShares","0","SHARES","unlinkedReservedSellShares","0","SHARES");facts(leg,"COSTS","sellCommission","0","TWD","sellTax","90","TWD","sellRegulatoryFees","0","TWD","netProceeds","29910","TWD");
   facts(leg,"CORE_RETENTION","portfolioEquityBeforeTwd","90000","TWD","portfolioTotalBeforeTwd","100000","TWD","applicableEquityFloor","0.4","RATIO","sharedEquityRoomBeforeTwd","50000","TWD","equityDebitTwd","30000","TWD","projectedEquityAfterTwd","60000","TWD","projectedTotalUpperTwd","100000","TWD");
   return new Fixture(leg,model,sources,F.objectNode());
+ }
+ @Test void noonTradeAgeExemptionRequiresExactLotsAndDifferentPositiveClose(){
+  for(String volume:List.of("1000","599000","599001","600000","1000000","1500000","599")){
+   var f=fixture();
+   ObjectNode market=f.sources.withObject("market:台股:2881");
+   if(volume.equals("599"))market.remove("volumeUnit");
+   ObjectNode quote=market.withObject("quote").put("volume",volume).put("previousClose","99");
+   quote.put("updatedAt",DAY+"T11:50:00");f.valid();
+   quote.put("updatedAt",DAY+"T11:49:59.999999999");
+   if(volume.equals("1000")||volume.equals("599000"))f.valid();else reject(f);
+  }
+  var f=fixture();
+  ObjectNode market=f.sources.withObject("market:台股:2881").put("volumeUnit","LOTS");
+  ObjectNode quote=market.withObject("quote").put("volume","599").put("previousClose","99").put("updatedAt",DAY+"T09:00:00");
+  f.valid();
+  for(String previous:List.of("100","0","-1","bad")){quote.put("previousClose",previous);reject(f);}
+  quote.put("previousClose","99").put("updatedAt",DAY+"T12:00:01");reject(f);
+  quote.put("updatedAt","2026-11-25T12:00:00");reject(f);
  }
  static void reject(Fixture f){assertThatThrownBy(f::valid).isInstanceOf(RuntimeException.class);}
  @Test void validatesCompleteRawBoundFirstBatch()throws Exception{var f=fixture();f.valid();exportFixture("tw",f.context());}

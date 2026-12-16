@@ -29,6 +29,20 @@ class SrppZeroTargetHighZoneExitCalculatorTest {
             String out=System.getProperty("srpp.d236.core.export");if(out!=null){Path dir=Path.of(out);Files.createDirectories(dir);ObjectNode wire=J.objectNode();wire.set("result",result);wire.set("sources",c.sources());wire.set("sourceVector",c.sourceVector());wire.set("model",SrppReportModuleCalculator.normalize(c.model()));wire.put("ownerUserId",c.ownerUserId()).put("tradingDate",c.date().toString()).put("capturedAt",c.capturedAt().toString()).put("market",c.market()).put("policyBundleSha256",c.policyHash()).put("synthetic",true);Files.writeString(dir.resolve(us?"core-us.json":"core-tw.json"),SrppJcs.canonicalize(wire)+"\n");}
         }
     }
+    @Test void taiwanNoonExitUsesExactLotsAndDefaultFinalAge() throws Exception {
+        for (String volume : List.of("599000", "599001", "600000", "1000000", "1500000", "599")) {
+            ObjectNode raw = fixture(false);
+            ObjectNode market = raw.withObject("sources").withObject("market:台股:2881").put("volumeUnit", "SHARES");
+            if (volume.equals("599")) market.remove("volumeUnit");
+            market.withObject("quote").put("updatedAt","2026-11-26T11:49:59").put("volume",volume).put("previousClose","99");
+            JsonNode leg = SrppZeroTargetHighZoneExitCalculator.calculate(context(raw)).path("legs").get(0);
+            if (volume.equals("599000")) {
+                assertThat(leg.path("status").asText()).isEqualTo("ACTIONABLE_FOR_REPORT");
+            } else {
+                assertThat(leg.path("blockingReasons").toString()).contains("QUOTE_STALE");
+            }
+        }
+    }
     @Test void taiwanLocalQuoteClockRetainsFutureAndStalenessChecks() throws Exception {
         for (String time : List.of("12:00:00.000000000", "12:00:01", "09:00:00", "bad")) {
             ObjectNode raw = fixture(false);

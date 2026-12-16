@@ -39,7 +39,7 @@ public final class DailyDecisionCalculator {
             add(r,b,"FX_CAP",fx?"PASS":"BLOCK",fx?"USD_TWD_WITHIN_CAP":"USD_TWD_OVER_LIMIT_OR_UNVERIFIED",List.of("fx","policy"),true,Map.of());
             evidence(r,b,"BEAR_WINDOW",in.bearWindow(),List.of("bear-window"),in.bearWindow()!=null&&"BLOCK".equals(in.bearWindow().status()));
             boolean quota=in.budget().verified();add(r,b,"DEDUP",quota?"PASS":"UNAVAILABLE",quota?"FILLS_AND_RESERVATIONS_RECONCILED":"DEDUP_SCOPE_UNVERIFIED",List.of("ledger","reservations"),true,Map.of());
-            boolean fresh=quoteQualified(p,in,s.quote());add(r,b,"QUOTE",fresh?"PASS":"BLOCK",fresh?early(p,in,s.quote())?"EARLY_TRADED_PRICE_NO_AGE_LIMIT":"LIVE_QUOTE_FRESH":"LIVE_PRICE_UNVERIFIED",List.of("quote:"+code),true,Map.of());
+            boolean fresh=quoteQualified(p,in,s.quote());add(r,b,"QUOTE",fresh?"PASS":"BLOCK",fresh?lowVolumeTrade(p,in,s.quote())?"EARLY_TRADED_PRICE_NO_AGE_LIMIT":"LIVE_QUOTE_FRESH":"LIVE_PRICE_UNVERIFIED",List.of("quote:"+code),true,Map.of());
             boolean book=bookQualified(p,in,s.book());add(r,b,"BOOK",book?"PASS":"BLOCK",book?"OPPOSITE_BOOK_VERIFIED":"BEST_FIVE_UNVERIFIED",List.of("book:"+code),true,Map.of());
             Quality q=quality(p,in,s);qualities.put(code,q);
             Map<String,String> values=new TreeMap<>();if(q.rawDrawdown()!=null){values.put("rawDrawdown",decimal(q.rawDrawdown()));values.put("drawdownPercent",decimal(q.drawdownPercent()));values.put("referenceHigh",decimal(q.high()));}
@@ -131,12 +131,26 @@ public final class DailyDecisionCalculator {
         BigDecimal tick=last.compareTo(new BigDecimal("50"))<0?new BigDecimal("0.01"):new BigDecimal("0.05");
         return last.divide(tick,0,RoundingMode.FLOOR).multiply(tick);
     }
-    public static boolean quoteQualified(Policy p,Input in,Quote q){return q!=null&&q.price()!=null&&q.price().signum()>0&&in.date().equals(q.date())&&q.updatedAt()!=null&&!q.updatedAt().isAfter(in.capturedAt())&&q.updatedAt().atZone(ZoneId.of("Asia/Taipei")).toLocalDate().equals(in.date())&&q.source()!=null&&!q.source().isBlank()&&Boolean.FALSE.equals(q.closed())&&"LIVE".equals(q.status())&&(early(p,in,q)||Duration.between(q.updatedAt(),in.capturedAt()).compareTo(Duration.ofMinutes(reportQuoteMinutes(p,in,q)))<=0);}
-    private static int reportQuoteMinutes(Policy p,Input in,Quote q){
-        if("12:00".equals(in.slot())&&q.volume()!=null&&q.volume()>0){if(q.volume()<=1000)return 20;if(q.volume()<=1500)return 15;}
-        return p.acquisitionMinutes();
+    public static boolean quoteQualified(Policy p,Input in,Quote q){
+        ZoneId taipei=ZoneId.of("Asia/Taipei");
+        return q!=null&&q.price()!=null&&q.price().signum()>0&&in.date().equals(q.date())
+                &&q.updatedAt()!=null&&!q.updatedAt().isAfter(in.capturedAt())
+                &&q.updatedAt().atZone(taipei).toLocalDate().equals(in.date())
+                &&in.capturedAt().atZone(taipei).toLocalDate().equals(in.date())
+                &&q.source()!=null&&!q.source().isBlank()&&Boolean.FALSE.equals(q.closed())&&"LIVE".equals(q.status())
+                &&(lowVolumeTrade(p,in,q)||Duration.between(q.updatedAt(),in.capturedAt()).compareTo(Duration.ofMinutes(p.acquisitionMinutes()))<=0);
     }
-    private static boolean early(Policy p,Input in,Quote q){return "09:05".equals(in.slot())&&q.volume()!=null&&q.volume()>0&&q.volume()<p.earlyVolumeBelow()&&q.previousClose()!=null&&q.previousClose().signum()>0&&q.price()!=null&&q.price().compareTo(q.previousClose())!=0;}
+    private static boolean lowVolumeTrade(Policy p,Input in,Quote q){
+        // Only the legacy decision request uses 11:40 for noon. Its volume is already in exact lots.
+        String slot="11:40".equals(in.slot())?"12:00":in.slot();
+        return q.volume()!=null&&lowVolumeTrade(slot,BigDecimal.valueOf(q.volume()),BigDecimal.valueOf(p.earlyVolumeBelow()),q.price(),q.previousClose());
+    }
+    /** D-175 age exemption only. Callers independently verify quote identity, time and trading status. */
+    public static boolean lowVolumeTrade(String slot,BigDecimal lots,BigDecimal belowLots,BigDecimal price,BigDecimal previousClose){
+        return ("09:05".equals(slot)||"12:00".equals(slot))&&lots!=null&&lots.signum()>0
+                &&lots.stripTrailingZeros().scale()<=0&&belowLots!=null&&lots.compareTo(belowLots)<0
+                &&previousClose!=null&&previousClose.signum()>0&&price!=null&&price.signum()>0&&price.compareTo(previousClose)!=0;
+    }
     public static boolean bookQualified(Policy p,Input in,Book b){if(b==null||!b.valid()||!in.date().equals(b.date())||b.sourceTime()==null||b.fetchedAt()==null||!Set.of("FUBON_BOOKS","YAHOO_TW").contains(Objects.toString(b.source(),""))||b.sourceTime().isAfter(in.capturedAt())||b.fetchedAt().isAfter(in.capturedAt())||Duration.between(b.sourceTime(),in.capturedAt()).compareTo(Duration.ofMinutes(p.acquisitionMinutes()))>0||b.levels()==null||b.levels().size()!=5)return false;
         BigDecimal bid=null,ask=null;for(Level l:b.levels()){if(l.bid()==null||l.ask()==null||l.bid().signum()<=0||l.ask().signum()<=0||l.bidLots()<0||l.askLots()<0||l.bid().compareTo(l.ask())>0||bid!=null&&l.bid().compareTo(bid)>=0||ask!=null&&l.ask().compareTo(ask)<=0)return false;bid=l.bid();ask=l.ask();}return true;}
     private static BigDecimal normalizedGap(Policy p,Input in,String c){BigDecimal target=p.targets().get(c).multiply(in.totalAssets());return target.subtract(in.symbols().get(c).currentValue().add(in.budget().strategicReservedValues().getOrDefault(c,BigDecimal.ZERO))).divide(target,MC);}

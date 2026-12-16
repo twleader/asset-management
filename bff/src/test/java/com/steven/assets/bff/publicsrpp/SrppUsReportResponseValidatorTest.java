@@ -54,11 +54,13 @@ class SrppUsReportResponseValidatorTest {
   root.put("inputSnapshotSha256",SrppJcs.sha256Hex(SrppJcs.canonicalize(input)));seal(root);
  }
 
- @Test void sharedTwdSourceCannotClaimMissingOrDuplicateReservationsAsVerified() throws Exception {
+ @org.junit.jupiter.params.ParameterizedTest
+ @org.junit.jupiter.params.provider.ValueSource(strings={"TWD","TWD_OR_USD","UNKNOWN"})
+ void sharedTwdSourceCannotClaimMissingOrDuplicateReservationsAsVerified(String mode) throws Exception {
   ObjectNode root=fixture(),input=root.withObject("inputBundle"),sources=input.withObject("sources"),vector=root.withObject("sourceVector");
   ObjectNode policy=sources.withObject("policy"),model=(ObjectNode)M.readTree(policy.path("rawModelBytes").asText());
   model.putObject("execution_policy").putObject("cathay_us_funding_planning").put("enabled",true)
-      .put("settlement_currency","TWD").put("report_candidates_are_reservations",false);
+      .put("settlement_currency",mode).put("report_candidates_are_reservations",false);
   String rawModel=SrppJcs.canonicalize(model);
   ObjectNode manifest=(ObjectNode)M.readTree(policy.path("rawManifestBytes").asText());
   manifest.withObject("files").put("assumptions/model_inputs.json",SrppJcs.sha256Hex(rawModel));
@@ -90,7 +92,17 @@ class SrppUsReportResponseValidatorTest {
   var row=rows.addObject().put("reservationId","a".repeat(64)).put("policyBundleSha256","d".repeat(64))
       .put("status","ACTIVE").put("action","BUY").put("reportSlot","12:00").put("tradingDate","2026-11-03")
       .put("market","台股").put("currency","TWD").put("amount","100").put("fees","0.15");
+  var us=row.deepCopy().put("reservationId","c".repeat(64)).put("market","美股").put("currency","USD");
+  rows.add(us);
   sealPlanning(root,input,source,receipt);
+  if("UNKNOWN".equals(mode)){
+   assertThatThrownBy(()->SrppUsReportResponseValidator.validate(request,7L,MediaType.APPLICATION_JSON,bytes(root))).isInstanceOf(SrppPayloadException.class);
+   return;
+  }
+  SrppUsReportResponseValidator.validate(request,7L,MediaType.APPLICATION_JSON,bytes(root));
+  us.put("market","台股");sealPlanning(root,input,source,receipt);
+  assertThatThrownBy(()->SrppUsReportResponseValidator.validate(request,7L,MediaType.APPLICATION_JSON,bytes(root))).isInstanceOf(SrppPayloadException.class);
+  us.put("market","美股").put("currency","TWD");sealPlanning(root,input,source,receipt);
   SrppUsReportResponseValidator.validate(request,7L,MediaType.APPLICATION_JSON,bytes(root));
   source.put("ownerUserId",8);sealPlanning(root,input,source,receipt);
   assertThatThrownBy(()->SrppUsReportResponseValidator.validate(request,7L,MediaType.APPLICATION_JSON,bytes(root))).isInstanceOf(RuntimeException.class);

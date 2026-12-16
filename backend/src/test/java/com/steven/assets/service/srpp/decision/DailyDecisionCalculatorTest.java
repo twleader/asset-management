@@ -52,10 +52,24 @@ class DailyDecisionCalculatorTest {
 
     @Test void missingBookSourceRemainsUnqualifiedInsteadOfThrowing(){Input in=input();Book b=in.symbols().get("00865B").book();assertThat(DailyDecisionCalculator.bookQualified(POLICY,in,new Book(null,b.date(),b.sourceTime(),b.fetchedAt(),b.levels(),true))).isFalse();}
 
-    @Test void reportNoonVolumeTiersHaveInclusiveBoundariesAndLegacy1140KeepsFiveMinutes(){
-        Input base=input();for(String slot:List.of("12:00","11:40")){Input frame=input(base.date(),base.sessions(),Map.of("00865B",new BigDecimal("9.8"),"00719B",new BigDecimal("9.85"),"00697B",new BigDecimal("9.9")),Map.of(),slot);Quote q=frame.symbols().get("00865B").quote();for(long volume:List.of(0L,1L,1000L,1001L,1500L,1501L)){int maximum=slot.equals("12:00")&&volume>0&&volume<=1500?volume<=1000?20:15:5;for(int excess:List.of(0,1)){Quote aged=new Quote(q.price(),q.previousClose(),volume,q.date(),frame.capturedAt().minusSeconds(maximum*60L+excess),q.source(),q.status(),false,q.premium(),q.premiumDate());assertThat(DailyDecisionCalculator.quoteQualified(POLICY,frame,aged)).as(slot+" volume="+volume+" excess="+excess).isEqualTo(excess==0);}}}
+    @Test void lowVolumeAgeExemptionIsIdenticalAtOpenNoonAndLegacyNoon(){
+        Input base=input();
+        for(String slot:List.of("09:05","12:00","11:40")){
+            Input frame=input(base.date(),base.sessions(),Map.of("00865B",new BigDecimal("9.8"),"00719B",new BigDecimal("9.85"),"00697B",new BigDecimal("9.9")),Map.of(),slot);
+            Quote q=frame.symbols().get("00865B").quote();
+            for(long volume:List.of(0L,1L,599L,600L,1000L,1001L,1500L,1501L)){
+                for(long seconds:List.of(300L,301L,1800L)){
+                    Quote aged=new Quote(q.price(),q.previousClose(),volume,q.date(),frame.capturedAt().minusSeconds(seconds),q.source(),q.status(),false,q.premium(),q.premiumDate());
+                    assertThat(DailyDecisionCalculator.quoteQualified(POLICY,frame,aged)).as(slot+" volume="+volume+" seconds="+seconds)
+                            .isEqualTo(seconds==300||volume>0&&volume<600);
+                }
+            }
+            for(BigDecimal previous:List.of(BigDecimal.ZERO,q.price())){
+                Quote stale=new Quote(q.price(),previous,599L,q.date(),frame.capturedAt().minusSeconds(301),q.source(),q.status(),false,q.premium(),q.premiumDate());
+                assertThat(DailyDecisionCalculator.quoteQualified(POLICY,frame,stale)).isFalse();
+            }
+        }
     }
-
 
     // ---- Task 626.20: 00865B emergency quote-gap reason codes (synthetic verified-subaccount Inputs only) ----
     static Input emergency(Input in,java.util.function.UnaryOperator<Symbol> change,BigDecimal emergencyValue,Evidence subaccounts){Symbol s=change.apply(in.symbols().get("00865B"));Input changed=symbol(in,"00865B",s);return new Input(changed.date(),changed.slot(),changed.capturedAt(),changed.sessions(),changed.totalAssets(),changed.totalDeposits(),changed.termDeposits(),changed.bondValue(),changed.fx(),changed.fxEvidence(),changed.bearWindow(),changed.symbols(),changed.budget(),subaccounts,emergencyValue);}

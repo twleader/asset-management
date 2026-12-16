@@ -189,6 +189,10 @@ final class UsPriceBasisProof {
         for (int index = 0; index < sessions.size(); index++) {
             LocalDate date = timestamp(times.get(index));
             require(date.equals(sessions.get(index)), "US_CHART_CALENDAR_MISMATCH");
+            if (date.equals(target)) {
+                require(!quote.path("close").get(index).isNull() && !adjusted.get(index).isNull(),
+                        "US_CHART_COMPLETED_CLOSE_MISSING");
+            }
             BigDecimal originalClose = number(quote.path("close").get(index));
             BigDecimal originalOpen = number(quote.path("open").get(index));
             BigDecimal originalHigh = number(quote.path("high").get(index));

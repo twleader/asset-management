@@ -879,13 +879,27 @@ public final class SrppReportModuleCalculator {
     /** D175 same-row identity and source age; volume is converted exactly, never floored. */
     public static String quoteFreshness(JsonNode body,DecisionInputCapturePort.Frozen f,JsonNode model,boolean finalStage){
         JsonNode q=body.path("quote"),p=model.path("execution_policy").path("bond_trade_price_policy").path("quote_freshness_policy");
-        if(!body.path("symbol").asText().equals(q.path("stockCode").asText())||!body.path("market").asText().equals(q.path("market").asText())||!f.facts().date().toString().equals(q.path("tradingDate").asText())||!"LIVE".equals(q.path("quoteStatus").asText())||q.path("closed").isMissingNode()||!q.path("closed").isBoolean()||q.path("closed").asBoolean()||q.path("source").asText().isBlank()||!positive(num(q.get("price"))))throw new Gap("LIVE_QUOTE_IDENTITY_UNVERIFIED");
-        Instant updated=instant(q.path("updatedAt"));Instant asOf=f.facts().capturedAt();if(updated.isAfter(asOf)||!updated.atZone(ZoneId.of("Asia/Taipei")).toLocalDate().equals(f.facts().date()))throw new Gap("LIVE_QUOTE_TIMESTAMP_UNVERIFIED");
-        BigDecimal lots=num(q.get("volume"));if(lots!=null){if("SHARES".equals(body.path("volumeUnit").asText()))lots=lots.divide(THOUSAND);else if(!"LOTS".equals(body.path("volumeUnit").asText()))lots=null;if(lots!=null&&lots.stripTrailingZeros().scale()>0)lots=null;}
-        BigDecimal previous=num(q.get("previousClose"));String status="LIVE_QUOTE_FRESH";int minutes=p.path(finalStage?"default_final_limit_max_minutes":"default_acquisition_max_minutes").asInt();
-        if("09:05".equals(f.facts().slot())&&positive(lots)&&lots.compareTo(required(p.get("early_volume_below_lots")))<0&&positive(previous)&&required(q.get("price")).compareTo(previous)!=0)return "EARLY_TRADED_PRICE_NO_AGE_LIMIT";
-        if("12:00".equals(f.facts().slot())&&positive(lots)){if(lots.compareTo(THOUSAND)<=0){minutes=p.path("midday_volume_at_most_1000_max_minutes").asInt();status="MIDDAY_VOLUME_LE_1000_20M";}else if(lots.compareTo(new BigDecimal("1500"))<=0){minutes=p.path("midday_volume_1001_through_1500_max_minutes").asInt();status="MIDDAY_VOLUME_1001_1500_15M";}}
-        if(minutes<=0||Duration.between(updated,asOf).compareTo(Duration.ofMinutes(minutes))>0)throw new Gap("LIVE_QUOTE_STALE");return status;
+        if(!body.path("symbol").asText().equals(q.path("stockCode").asText())||!body.path("market").asText().equals(q.path("market").asText())
+                ||!f.facts().date().toString().equals(q.path("tradingDate").asText())||!"LIVE".equals(q.path("quoteStatus").asText())
+                ||!q.path("closed").isBoolean()||q.path("closed").asBoolean()||!q.path("source").isTextual()
+                ||q.path("source").asText().isBlank()||!positive(num(q.get("price"))))throw new Gap("LIVE_QUOTE_IDENTITY_UNVERIFIED");
+        Instant updated=instant(q.path("updatedAt")),asOf=f.facts().capturedAt();
+        ZoneId taipei=ZoneId.of("Asia/Taipei");
+        if(updated.isAfter(asOf)||!updated.atZone(taipei).toLocalDate().equals(f.facts().date())
+                ||!asOf.atZone(taipei).toLocalDate().equals(f.facts().date()))throw new Gap("LIVE_QUOTE_TIMESTAMP_UNVERIFIED");
+        if(lowVolumeTrade(body,f.facts().slot(),p))return "EARLY_TRADED_PRICE_NO_AGE_LIMIT";
+        int minutes=p.path(finalStage?"default_final_limit_max_minutes":"default_acquisition_max_minutes").asInt();
+        if(minutes<=0||Duration.between(updated,asOf).compareTo(Duration.ofMinutes(minutes))>0)throw new Gap("LIVE_QUOTE_STALE");
+        return "LIVE_QUOTE_FRESH";
+    }
+    static boolean lowVolumeTrade(JsonNode body,String slot,JsonNode policy){
+        if(!"台股".equals(body.path("market").asText()))return false;
+        JsonNode q=body.path("quote");
+        BigDecimal lots=num(q.get("volume"));
+        if(lots==null)return false;
+        if("SHARES".equals(body.path("volumeUnit").asText()))lots=lots.divide(THOUSAND);
+        else if(!"LOTS".equals(body.path("volumeUnit").asText()))return false;
+        return DailyDecisionCalculator.lowVolumeTrade(slot,lots,num(policy.get("early_volume_below_lots")),num(q.get("price")),num(q.get("previousClose")));
     }
     private static Instant instant(JsonNode node){try{return Instant.parse(node.asText());}catch(DateTimeException absent){try{return OffsetDateTime.parse(node.asText()).toInstant();}catch(DateTimeException local){try{return LocalDateTime.parse(node.asText()).atZone(ZoneId.of("Asia/Taipei")).toInstant();}catch(DateTimeException invalid){throw new Gap("SOURCE_TIMESTAMP_UNVERIFIED");}}}}
     static void verifyExactRadar(JsonNode body,DecisionInputCapturePort.Frozen f){JsonNode radar=body.path("radar"),stock=radar.path("stock");if(!body.path("symbol").asText().equals(stock.path("stockCode").asText())||!body.path("market").asText().equals(stock.path("market").asText())||!f.facts().date().toString().equals(stock.path("asOfDate").asText())||!"LIVE".equals(stock.path("quoteStatus").asText())||!stock.path("dataComplete").asBoolean()||radar.path("ruleVersion").asText().isBlank()||!SrppRadarPolicy.supportsVersion(radar))throw new Gap("EXACT_RADAR_UNVERIFIED");String compatibility=SrppRadarPolicy.decisionFailure(radar);if(compatibility!=null)throw new Gap(compatibility);Instant at=instant(radar.path("generatedAt"));if(at.isAfter(f.facts().capturedAt())||Duration.between(at,f.facts().capturedAt()).compareTo(Duration.ofHours(1))>0)throw new Gap("EXACT_RADAR_UNVERIFIED");}

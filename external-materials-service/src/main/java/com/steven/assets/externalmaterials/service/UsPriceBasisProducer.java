@@ -47,16 +47,26 @@ class UsPriceBasisProducer {
     private int cursor;
 
     void requestCapture() {
+        requestCapture(clock.instant());
+    }
+
+    /** Pin session selection to the scheduler tick, even if the worker starts later. */
+    void requestCapture(Instant cutoff) {
         if (!running.compareAndSet(false, true)) return;
-        Thread.ofVirtual().name("us-completed-price-basis").start(() -> {
-            try {
-                captureLatest(clock.instant());
-            } catch (RuntimeException failure) {
-                log.warn("美股完成日價基背景作業失敗 {}", failure.getClass().getSimpleName());
-            } finally {
-                running.set(false);
-            }
-        });
+        try {
+            Thread.ofVirtual().name("us-completed-price-basis").start(() -> {
+                try {
+                    captureLatest(cutoff);
+                } catch (RuntimeException failure) {
+                    log.warn("美股完成日價基背景作業失敗 {}", failure.getClass().getSimpleName());
+                } finally {
+                    running.set(false);
+                }
+            });
+        } catch (RuntimeException failure) {
+            running.set(false);
+            throw failure;
+        }
     }
 
     Optional<LocalDate> latestEligible(Instant cutoff) {

@@ -7,12 +7,15 @@ import com.steven.assets.externalmaterials.service.port.PriceProjectionPort;
 import com.steven.assets.externalmaterials.service.port.StockMarketRepository;
 import com.steven.assets.externalmaterials.service.port.StockUniversePort;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalTime;
 import java.util.LinkedHashSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,6 +42,8 @@ public class PricePoller {
     private final StockUniversePort universe;
     private final MarketClock clock;
     private final TwLiveQuoteDispatcher twLiveDispatcher;
+    private final UsPriceBasisProducer usPriceBasis;
+    private final AtomicLong lastUsOpeningDay = new AtomicLong(Long.MIN_VALUE);
     private final Consumer<Runnable> warmupLauncher;
 
     /** Row-retrieval timestamp source; package-visible for deterministic unit tests. */
@@ -50,8 +55,9 @@ public class PricePoller {
             PriceProjectionPort writer,
             StockMarketRepository source, StockUniversePort universe,
             MarketClock clock,
-            TwLiveQuoteDispatcher twLiveDispatcher) {
-        this(client, writer, source, universe, clock, twLiveDispatcher, task -> {
+            TwLiveQuoteDispatcher twLiveDispatcher,
+            UsPriceBasisProducer usPriceBasis) {
+        this(client, writer, source, universe, clock, twLiveDispatcher, usPriceBasis, task -> {
             Thread thread = new Thread(task, "price-cache-warmup");
             thread.start();
         });
@@ -63,6 +69,7 @@ public class PricePoller {
             StockMarketRepository source, StockUniversePort universe,
             MarketClock clock,
             TwLiveQuoteDispatcher twLiveDispatcher,
+            UsPriceBasisProducer usPriceBasis,
             Consumer<Runnable> warmupLauncher) {
         this.client = client;
         this.writer = writer;
@@ -70,6 +77,7 @@ public class PricePoller {
         this.universe = universe;
         this.clock = clock;
         this.twLiveDispatcher = twLiveDispatcher;
+        this.usPriceBasis = usPriceBasis;
         this.warmupLauncher = warmupLauncher;
     }
 
@@ -106,11 +114,27 @@ public class PricePoller {
     @Scheduled(cron = "0 0/2 9-16 * * MON-FRI", zone = "America/New_York")
     public void scheduledUsIntradayUpdate() {
         if (!clock.isUsMarketOpen()) return;
+        Instant tick = clock.instant();
         Set<String> tw = new LinkedHashSet<>(), us = new LinkedHashSet<>(), uk = new LinkedHashSet<>();
         universe.collectHeldStockCodes(tw, us, uk);
         if (us.isEmpty()) return;
+        retryCompletedPricesAtOpen(tick);
         log.info("更新美股即時價格 ({} 檔)", us.size());
         updatePrices(us, "美股", false);
+    }
+
+    /** Only the first nonempty scheduled poll at the US open may request a fresh proof. */
+    private void retryCompletedPricesAtOpen(Instant tick) {
+        var ny = tick.atZone(MarketClock.US_ZONE);
+        var time = ny.toLocalTime();
+        if (time.isBefore(LocalTime.of(9, 30)) || !time.isBefore(LocalTime.of(9, 35))) return;
+        long day = ny.toLocalDate().toEpochDay();
+        if (lastUsOpeningDay.getAndAccumulate(day, Math::max) >= day) return;
+        try {
+            usPriceBasis.requestCapture(tick);
+        } catch (RuntimeException failure) {
+            log.warn("美股開盤完成日補核無法啟動 {}", failure.getClass().getSimpleName());
+        }
     }
 
     @Scheduled(cron = "0 0/2 8-16 * * MON-FRI", zone = "Europe/London")

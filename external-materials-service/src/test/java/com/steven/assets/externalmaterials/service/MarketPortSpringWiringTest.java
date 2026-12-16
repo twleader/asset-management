@@ -76,6 +76,7 @@ class MarketPortSpringWiringTest {
         context.registerBean(IntradayHighLowTracker.class, () -> mock(IntradayHighLowTracker.class));
         context.registerBean(IntradayTickStore.class, () -> mock(IntradayTickStore.class));
         context.registerBean(MarketClock.class, () -> mock(MarketClock.class));
+        context.registerBean(UsPriceBasisProducer.class, () -> mock(UsPriceBasisProducer.class));
         context.registerBean(ExternalApiErrorLogWriter.class, () -> mock(ExternalApiErrorLogWriter.class));
         context.registerBean(FubonStockPushSubscriptionManager.class, () -> mock(FubonStockPushSubscriptionManager.class));
         context.registerBean(ObjectMapper.class, () -> new ObjectMapper());

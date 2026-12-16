@@ -487,6 +487,7 @@ final class SrppOrderPlanV2 {
             }
             String id = "market:台股:" + code;
             ObjectNode body = sources.path(id).isObject() ? (ObjectNode) sources.path(id).deepCopy() : F.objectNode().put("market", "台股").put("symbol", code).put("volumeUnit", "SHARES");
+            body.put("volumeUnit", "SHARES");
             body.set("quote", rawQuote); body.set("nav", rawNav); body.set("book", rawBook);
             sources.set(id, body);
             SrppReportExtraCaptureAdapter.SourceQuality quality = SrppReportExtraCaptureAdapter.assess(body, old.date(), refreshAt);
@@ -562,6 +563,7 @@ final class SrppOrderPlanV2 {
         Capture capture = io.captures.get("market:台股:" + leg.symbol);
         if (read == null || capture == null) { leg.freshness = frozen.node("PACKAGE"); leg.reasons.add("LIVE_QUOTE_STALE"); leg.q = 0; return; }
         ObjectNode refreshed = body.isObject() ? (ObjectNode) body.deepCopy() : F.objectNode().put("market", "台股").put("symbol", leg.symbol).put("volumeUnit", "SHARES");
+        refreshed.set("volumeUnit", capture.body().path("volumeUnit").deepCopy());
         refreshed.set("quote", capture.body().path("quote").deepCopy()); refreshed.set("nav", capture.body().path("nav").deepCopy()); refreshed.set("book", capture.body().path("book").deepCopy());
         Fresh again = fresh(refreshed, c.frozen(), c.model(), capture.capturedAt());
         leg.captures.add(capture);
@@ -590,12 +592,8 @@ final class SrppOrderPlanV2 {
         JsonNode policy = model.path("execution_policy").path("bond_trade_price_policy").path("quote_freshness_policy");
         try {
             String status = SrppReportModuleCalculator.quoteFreshness(body, frame, model, true);
-            Integer max = switch (status) {
-                case "LIVE_QUOTE_FRESH" -> policy.path("default_final_limit_max_minutes").isIntegralNumber() ? policy.path("default_final_limit_max_minutes").intValue() : null;
-                case "MIDDAY_VOLUME_LE_1000_20M" -> policy.path("midday_volume_at_most_1000_max_minutes").isIntegralNumber() ? policy.path("midday_volume_at_most_1000_max_minutes").intValue() : null;
-                case "MIDDAY_VOLUME_1001_1500_15M" -> policy.path("midday_volume_1001_through_1500_max_minutes").isIntegralNumber() ? policy.path("midday_volume_1001_through_1500_max_minutes").intValue() : null;
-                default -> null;
-            };
+            Integer max = "LIVE_QUOTE_FRESH".equals(status) && policy.path("default_final_limit_max_minutes").isIntegralNumber()
+                    ? policy.path("default_final_limit_max_minutes").intValue() : null;
             return new Fresh(true, status, age, max);
         } catch (RuntimeException stale) {
             return new Fresh(false, "LIVE_QUOTE_STALE", age, null);

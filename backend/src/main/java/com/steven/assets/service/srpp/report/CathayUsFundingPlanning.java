@@ -36,11 +36,12 @@ public final class CathayUsFundingPlanning {
         return enabled.isBoolean() && enabled.booleanValue();
     }
 
-    /** Historical packages keep their original dual-currency reconciliation and reservation semantics. */
+    /** Both settlement modes share the same TWD pool and exclude sizing candidates from reservations. */
     public static boolean twdSettlement(JsonNode model) {
         JsonNode policy = model.path("execution_policy").path("cathay_us_funding_planning");
+        String mode = policy.path("settlement_currency").textValue();
         JsonNode reserveCandidates = policy.path("report_candidates_are_reservations");
-        return enabled(model) && "TWD".equals(policy.path("settlement_currency").textValue())
+        return enabled(model) && ("TWD".equals(mode) || "TWD_OR_USD".equals(mode))
                 && reserveCandidates.isBoolean() && !reserveCandidates.booleanValue();
     }
 

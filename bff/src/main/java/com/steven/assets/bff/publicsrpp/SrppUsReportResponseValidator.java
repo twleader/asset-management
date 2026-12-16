@@ -54,7 +54,8 @@ final class SrppUsReportResponseValidator {
  }
  private static void validatePlanning(JsonNode sources,JsonNode vector,JsonNode identity,JsonNode model,OffsetDateTime captured){
   String id="cathay-funding-planning";
-  JsonNode option=model.path("execution_policy").path("cathay_us_funding_planning").path("enabled");
+  JsonNode config=model.path("execution_policy").path("cathay_us_funding_planning");
+  JsonNode option=config.path("enabled");
   boolean enabled=option.isBoolean()&&option.booleanValue();
   if(enabled!=sources.has(id))fail();
   if(!enabled)return;
@@ -78,9 +79,10 @@ final class SrppUsReportResponseValidator {
    if("BANK_OF_TAIWAN".equals(text(fx,"source"))){if(!fx.path("sourceUpdatedAt").isNull())fail();}
    else {var providerTime=time(fx,"sourceUpdatedAt");if(providerTime.isAfter(captured)||!valuationDate.equals(providerTime.atZoneSameInstant(taipei).toLocalDate()))fail();}
   }
-  JsonNode config=model.path("execution_policy").path("cathay_us_funding_planning");
-  if("TWD".equals(config.path("settlement_currency").textValue())&&config.path("report_candidates_are_reservations").isBoolean()
-     &&!config.path("report_candidates_are_reservations").booleanValue()){
+  // Legacy plans predate settlement_currency. Declared modes must carry the frozen funding evidence.
+  if(config.has("settlement_currency")){
+   if(!Set.of("TWD","TWD_OR_USD").contains(text(config,"settlement_currency")))fail();
+   falseValue(config,"report_candidates_are_reservations");
    if(live&&(new BigDecimal(text(fx,"buyRate")).signum()<=0
       ||new BigDecimal(text(fx,"sellRate")).compareTo(new BigDecimal(text(fx,"buyRate")))<0))fail();
    validateTwdEvidence(sources,vector,identity,captured,fx);

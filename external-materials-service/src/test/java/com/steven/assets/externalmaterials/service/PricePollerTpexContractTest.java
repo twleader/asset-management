@@ -46,7 +46,8 @@ class PricePollerTpexContractTest {
         TwLiveQuoteOutcomeCounters counters = new TwLiveQuoteOutcomeCounters();
         ExistingTwLiveQuoteProvider provider = new ExistingTwLiveQuoteProvider(client, writer, source, counters);
         TwLiveQuoteDispatcher dispatcher = new TwLiveQuoteDispatcher(clock, provider, counters);
-        new PricePoller(client, writer, source, source, clock, dispatcher).scheduledTwIntradayUpdate();
+        new PricePoller(client, writer, source, source, clock, dispatcher, mock(UsPriceBasisProducer.class))
+                .scheduledTwIntradayUpdate();
 
         verify(client, never()).getStockPrice("0000", "台股");
         verify(client).fetchTwBatch(Set.of("6488"));
@@ -86,7 +87,8 @@ class PricePollerTpexContractTest {
         TwLiveQuoteOutcomeCounters counters = new TwLiveQuoteOutcomeCounters();
         ExistingTwLiveQuoteProvider provider = new ExistingTwLiveQuoteProvider(client, writer, source, counters);
         TwLiveQuoteDispatcher dispatcher = new TwLiveQuoteDispatcher(clock, provider, counters);
-        new PricePoller(client, writer, source, source, clock, dispatcher).scheduledTwIntradayUpdate();
+        new PricePoller(client, writer, source, source, clock, dispatcher, mock(UsPriceBasisProducer.class))
+                .scheduledTwIntradayUpdate();
 
         verify(writer, never()).write(any(), anyBoolean());
     }
@@ -103,7 +105,8 @@ class PricePollerTpexContractTest {
         TwLiveQuoteOutcomeCounters counters = new TwLiveQuoteOutcomeCounters();
         TwLiveQuoteProvider provider = mock(TwLiveQuoteProvider.class);
         TwLiveQuoteDispatcher dispatcher = new TwLiveQuoteDispatcher(clock, provider, counters);
-        PricePoller poller = new PricePoller(client, writer, source, source, clock, dispatcher);
+        PricePoller poller = new PricePoller(client, writer, source, source, clock, dispatcher,
+                mock(UsPriceBasisProducer.class));
         Instant retrieved = Instant.parse("2026-08-21T04:05:10Z");
         poller.timeSource = Clock.fixed(retrieved, ZoneOffset.UTC);
 

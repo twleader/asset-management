@@ -22,6 +22,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 import static com.steven.assets.externalmaterials.model.marketdata.UsPriceBasisData.sha256;
@@ -29,6 +31,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
 class UsPriceBasisProducerTest {
     private static final LocalDate D = LocalDate.parse("2026-12-11");
@@ -71,6 +77,70 @@ class UsPriceBasisProducerTest {
             };
             assertThat(evidence.at(path).asText()).isEqualTo(receipt.hash());
         }
+    }
+
+    @Test
+    void openingWorkerUsesTheTickDateAndSharesSingleFlightWithExistingRetries() throws Exception {
+        var source = mock(UsPriceBasisSourcePort.class);
+        var universe = mock(StockUniversePort.class);
+        var evidence = mock(UsPriceBasisEvidencePort.class);
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var checked = new CountDownLatch(1);
+        doAnswer(call -> {
+            started.countDown();
+            if (!release.await(5, TimeUnit.SECONDS)) throw new IllegalStateException();
+            call.<Set<String>>getArgument(1).add("VT");
+            return null;
+        }).when(universe).collectHeldStockCodes(anySet(), anySet(), anySet());
+        when(evidence.verified("VT", D)).thenAnswer(call -> {
+            checked.countDown();
+            return true;
+        });
+        // Even if the worker sees Monday after 18:00 ET, the opening tick still targets Friday.
+        var later = new MarketClock(calendar, Clock.fixed(Instant.parse("2026-12-14T23:30:00Z"), ZoneOffset.UTC));
+        var producer = new UsPriceBasisProducer(source, universe, calendar, later, evidence);
+        producer.requestCapture(Instant.parse("2026-12-14T14:30:00Z"));
+        try {
+            assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+            producer.requestCapture();
+        } finally {
+            release.countDown();
+        }
+        assertThat(checked.await(5, TimeUnit.SECONDS)).isTrue();
+        verify(universe).collectHeldStockCodes(anySet(), anySet(), anySet());
+        verify(evidence).verified("VT", D);
+        verifyNoMoreInteractions(evidence);
+        verifyNoInteractions(source);
+    }
+
+    @Test
+    void emptyYahooTailDoesNotBorrowTheTwoValidOfficialClosesOrEarlierAttempts() {
+        var producer = producer(request -> {
+            if ("YAHOO".equals(request.provider()) && store.saved.isEmpty()) {
+                var raw = UsPriceBasisProof.parse(chart().body());
+                for (String path : List.of("/quote/0/close", "/adjclose/0/adjclose")) {
+                    var values = (com.fasterxml.jackson.databind.node.ArrayNode)
+                            raw.at("/chart/result/0/indicators" + path);
+                    values.set(values.size() - 1, JsonNodeFactory.instance.nullNode());
+                }
+                return new Source(200, bytes(raw.toString()));
+            }
+            return fixture(request);
+        });
+        producer.captureLatest(AT);
+        var missing = store.saved.getFirst();
+        assertThat(missing.json().path("status").asText()).isEqualTo("UNAVAILABLE");
+        assertThat(missing.json().path("reason").asText()).isEqualTo("US_CHART_COMPLETED_CLOSE_MISSING");
+        assertThat(missing.json().has("rows")).isFalse();
+        assertThat(missing.receipts()).hasSize(3);
+        producer.captureLatest(Instant.parse("2026-12-14T14:30:00Z"));
+        var recovered = store.saved.getLast();
+        assertThat(recovered.json().path("status").asText()).isEqualTo("VERIFIED");
+        assertThat(recovered.attempt().id()).isNotEqualTo(missing.attempt().id());
+        assertThat(recovered.receipts()).hasSize(3).allSatisfy(receipt ->
+                assertThat(json(receipt.json()).path("attemptId").asText()).isEqualTo(recovered.attempt().id().toString()));
+        assertThat(calls).hasSize(6);
     }
 
     @Test

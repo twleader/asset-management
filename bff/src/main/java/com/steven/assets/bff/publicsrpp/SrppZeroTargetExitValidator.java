@@ -289,12 +289,23 @@ final class SrppZeroTargetExitValidator {
  private static JsonNode policyConfig(JsonNode model){JsonNode cfg=model.path("execution_policy").path("zero_target_high_zone_exit_d236");fields(cfg,"enabled","decision","effective_date","eligible_asset_type","eligible_markets","target_authority","minimum_week52_position_inclusive","require_distribution_adjusted","radar_actions","first_batch_disallow_small_clear","pause_outside_high_zone","requires_llm_adoption");require("D-236".equals(text(cfg,"decision"))&&"2026-11-26".equals(text(cfg,"effective_date"))&&"STOCK".equals(text(cfg,"eligible_asset_type"))&&"zero_target_do_not_rebuy.zero_target".equals(text(cfg,"target_authority"))&&strings(cfg.path("eligible_markets")).equals(Set.of("台股","美股"))&&strings(cfg.path("radar_actions")).equals(Set.of("HOLD","HOLD_CAUTION","EXIT_CANDIDATE","REDUCE_CANDIDATE")));for(String key:Set.of("enabled","require_distribution_adjusted","first_batch_disallow_small_clear","pause_outside_high_zone","requires_llm_adoption"))require(bool(cfg,key));eq(number(cfg.path("minimum_week52_position_inclusive")),new BigDecimal("0.95"));return cfg;}
  private static void quoteFresh(Context c,JsonNode body,JsonNode quote){
   if(c.us){fresh(c,text(quote,"updatedAt"),300);OffsetDateTime at=OffsetDateTime.parse(text(quote,"updatedAt"));require(!at.isBefore(OffsetDateTime.parse(text(c.sources.path("calendar").path("session"),"open"))));return;}
-  JsonNode p=c.model.path("execution_policy").path("bond_trade_price_policy").path("quote_freshness_policy");long minutes=p.path("default_final_limit_max_minutes").asLong();
-  BigDecimal volume=number(quote.path("volume"));if("SHARES".equals(body.path("volumeUnit").asText()))volume=volume.divide(new BigDecimal("1000"));else require("LOTS".equals(body.path("volumeUnit").asText()));require(volume.signum()>=0);volume.longValueExact();
-  var local=c.captured.atZoneSameInstant(ZoneId.of("Asia/Taipei"));boolean early="09:05".equals(c.slot);
-  if(early&&volume.signum()>0&&volume.compareTo(number(p.path("early_volume_below_lots")))<0&&positive(quote.path("previousClose")).compareTo(positive(quote.path("price")))!=0){fresh(c,text(quote,"updatedAt"),86400);return;}
-  if(!early&&volume.signum()>0){if(volume.compareTo(new BigDecimal("1000"))<=0)minutes=p.path("midday_volume_at_most_1000_max_minutes").asLong();else if(volume.compareTo(new BigDecimal("1500"))<=0)minutes=p.path("midday_volume_1001_through_1500_max_minutes").asLong();}
-  require(minutes>0);fresh(c,text(quote,"updatedAt"),minutes*60);
+  JsonNode p=c.model.path("execution_policy").path("bond_trade_price_policy").path("quote_freshness_policy");
+  ZoneId taipei=ZoneId.of("Asia/Taipei");
+  OffsetDateTime updated=sourceTime(c,text(quote,"updatedAt"));
+  require(!updated.isAfter(c.captured)&&updated.atZoneSameInstant(taipei).toLocalDate().toString().equals(c.date)
+          &&c.captured.atZoneSameInstant(taipei).toLocalDate().toString().equals(c.date));
+  BigDecimal lots=optionalNumber(quote.path("volume")),previous=optionalNumber(quote.path("previousClose"));
+  if(lots!=null&&"SHARES".equals(body.path("volumeUnit").asText()))lots=lots.divide(new BigDecimal("1000"));
+  else if(!"LOTS".equals(body.path("volumeUnit").asText()))lots=null;
+  if(("09:05".equals(c.slot)||"12:00".equals(c.slot))&&lots!=null&&lots.signum()>0&&lots.stripTrailingZeros().scale()<=0
+          &&lots.compareTo(number(p.path("early_volume_below_lots")))<0&&previous!=null&&previous.signum()>0
+          &&previous.compareTo(positive(quote.path("price")))!=0)return;
+  long minutes=p.path("default_final_limit_max_minutes").asLong();
+  require(minutes>0&&Duration.between(updated,c.captured).compareTo(Duration.ofMinutes(minutes))<=0);
+ }
+ private static BigDecimal optionalNumber(JsonNode n){
+  if(!n.isNumber()&&!n.isTextual())return null;
+  try{return new BigDecimal(n.asText());}catch(NumberFormatException invalid){return null;}
  }
  private static OffsetDateTime sourceTime(Context c,String raw){try{return OffsetDateTime.parse(raw);}catch(java.time.format.DateTimeParseException invalid){require(!c.us);return LocalDateTime.parse(raw).atZone(ZoneId.of("Asia/Taipei")).toOffsetDateTime();}}
  private static void fresh(Context c,String raw,long seconds){OffsetDateTime time=sourceTime(c,raw);require(!time.isAfter(c.captured)&&Duration.between(time,c.captured).getSeconds()<=seconds&&time.atZoneSameInstant(ZoneId.of(c.us?"America/New_York":"Asia/Taipei")).toLocalDate().toString().equals(c.date));}
