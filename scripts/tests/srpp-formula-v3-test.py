@@ -48,6 +48,23 @@ class FormulaV3Test(unittest.TestCase):
                 "SRPP/scripts/tw_bear_ledger.py",
             )
             declared.update(bear_sources)
+            service = "backend/src/main/java/com/steven/assets/service/srpp/"
+            external = "external-materials-service/src/main/java/com/steven/assets/externalmaterials/"
+            session_sources = {
+                "dividendStabilization": (service + "decision/DailyDecisionCalculator.java",
+                                          service + "report/SrppReportModuleCalculator.java"),
+                "satelliteBuild": (service + "report/SrppOrderPlanV2.java",),
+                "reserveAllocation": (service + "report/SrppReportShortUsCalculator.java",),
+                "zeroTargetHighZoneExit": (
+                    service + "report/SrppZeroTargetHighZoneExitCalculator.java",
+                    service + "report/SrppReportExtraCaptureAdapter.java",
+                    "bff/src/main/java/com/steven/assets/bff/publicsrpp/SrppZeroTargetExitValidator.java",
+                    external + "service/PricePoller.java",
+                    external + "service/UsPriceBasisProducer.java",
+                    external + "service/UsPriceBasisProof.java",
+                ),
+            }
+            declared.update("asset-management/" + name for names in session_sources.values() for name in names)
             for name in declared:
                 prefix, relative = name.split("/", 1)
                 destination = (root if prefix == "asset-management" else srpp) / relative
@@ -78,6 +95,7 @@ class FormulaV3Test(unittest.TestCase):
                 self.assertEqual(digest, GEN.generate(srpp, True))
                 self.assertEqual({
                     "asset-management/backend/src/main/java/com/steven/assets/service/UsCompletedAssetValuation.java",
+                    "asset-management/backend/src/main/java/com/steven/assets/service/PriceQueryService.java",
                     "asset-management/backend/src/main/java/com/steven/assets/service/StockPriceService.java",
                     "asset-management/backend/src/main/java/com/steven/assets/service/srpp/us/UsReportCalendar.java",
                     "asset-management/backend/src/main/java/com/steven/assets/service/srpp/us/UsSessionTimes.java",
@@ -91,7 +109,11 @@ class FormulaV3Test(unittest.TestCase):
                                  set(value["calculations"]["dividendStabilization"]["sourceSha256"]))
                 self.assertEqual("ZERO_TARGET_HIGH_ZONE_EXIT_D236", value["calculations"]["zeroTargetHighZoneExit"]["calculationId"])
                 self.assertIn("SRPP/scripts/correction_dip.py", value["calculations"]["zeroTargetHighZoneExit"]["sourceSha256"])
-                external = "external-materials-service/src/main/java/com/steven/assets/externalmaterials/"
+                for scope, paths in session_sources.items():
+                    for name in paths:
+                        with self.subTest(scope=scope, session_source=name):
+                            self.assertEqual(hashlib.sha256((root / name).read_bytes()).hexdigest(),
+                                             value["calculations"][scope]["sourceSha256"]["asset-management/" + name])
                 day_sources = (external + "service/port/UsDividendDaySource.java",
                                external + "client/NasdaqDividendCalendarClient.java",
                                external + "service/DividendPersister.java")
@@ -100,6 +122,8 @@ class FormulaV3Test(unittest.TestCase):
                                   value["calculations"]["zeroTargetHighZoneExit"]["sourceSha256"])
                 planning = value["calculations"]["cathayUsFundingPlanning"]
                 self.assertEqual("CATHAY_US_FUNDING_PLANNING", planning["calculationId"])
+                self.assertIn("asset-management/" + service + "us/UsTacticalCalculator.java",
+                              planning["sourceSha256"])
                 self.assertEqual({"asset-management/" + source for source in GEN.CATHAY_PLANNING_JAVA_SOURCES}
                                  | {"SRPP/" + GEN.CATHAY_PLANNING_PYTHON_SOURCE,
                                     "SRPP/scripts/trade_blocker_policy.py",
@@ -119,6 +143,7 @@ class FormulaV3Test(unittest.TestCase):
                         *GEN.ASSET_JAVA_SOURCES,
                         GEN.ZERO_TARGET_JAVA_SOURCES[0],
                         *day_sources,
+                        *(path for paths in session_sources.values() for path in paths),
                         *GEN.CATHAY_PLANNING_JAVA_SOURCES,
                         "bff/src/main/java/com/steven/assets/bff/publicsrpp/SrppCompletionReserveAllocation.java"):
                     source = root / name

@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = "ASSET_MGMT_SRPP_V3"
 CALCULATION_ID = "DIVIDEND_TOPUP_D218_COMPLETED_TWO_SESSIONS_FIXED_WAVE_CUMULATIVE_BUDGET"
 ASSET_JAVA_SOURCES = (
+    "backend/src/main/java/com/steven/assets/service/PriceQueryService.java",
     "backend/src/main/java/com/steven/assets/service/StockPriceService.java",
     "backend/src/main/java/com/steven/assets/service/UsCompletedAssetValuation.java",
     "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportCalendar.java",
@@ -61,6 +62,7 @@ ZERO_TARGET_JAVA_SOURCES = (
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/HistoricalBackfillService.java",
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/UsCanonicalCashVerifier.java",
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/UsPriceBasisEvidenceStore.java",
+    "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/PricePoller.java",
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/UsPriceBasisProducer.java",
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/UsPriceBasisProof.java",
     # Task 670: the background day calendar supplies the current-session radar gate.
@@ -78,6 +80,8 @@ CATHAY_PLANNING_JAVA_SOURCES = (
     "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportPublisher.java",
     "backend/src/main/java/com/steven/assets/service/srpp/report/CathayUsFundingPlanning.java",
     "backend/src/main/java/com/steven/assets/service/srpp/report/SrppPooledFunding.java",
+    # D-186 checks verified settlement funding and fees for the individual US order.
+    "backend/src/main/java/com/steven/assets/service/srpp/us/UsTacticalCalculator.java",
     "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportCaptureAdapter.java",
     "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportEnvelopeValidator.java",
     "bff/src/main/java/com/steven/assets/bff/publicsrpp/SrppUsReportResponseValidator.java",
@@ -163,6 +167,8 @@ def expected(srpp_root: Path) -> str:
         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppSatelliteBuildCalculator.java",
         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppSatelliteBuildPolicy.java",
         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppSatelliteBuildCapture.java",
+        # The final D-175 price check and 009826 quote-gap recovery run in the projection.
+        "backend/src/main/java/com/steven/assets/service/srpp/report/SrppOrderPlanV2.java",
         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportModuleCalculator.java",
         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportProducerScheduler.java",
     )

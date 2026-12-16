@@ -97,7 +97,10 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
                 continue;
             }
             boolean reuse="台股".equals(m)&&reused.contains(code)&&frozenSources.has("daily:"+code);
-            if(reuse){JsonNode q=frozenSources.path("quote:"+code);body.set("quote",q.path("rawQuote"));body.set("nav",q.path("rawNav"));body.set("book",frozenSources.path("book:"+code));body.set("radar",frozenSources.path("radar:"+code));body.set("dividends",frozenSources.path("dividends:"+code));body.set("daily",frozenSources.path("daily:"+code).deepCopy());for(JsonNode row:body.path("daily")){if(row instanceof ObjectNode object){boolean trusted=false;try{trusted=prices.isTrustedClose(mapper.treeToValue(row,StockPriceHistory.class));}catch(Exception invalid){}object.put("trusted",trusted);}}body.set("indicators",JsonNodeFactory.instance.arrayNode());}
+            if(reuse){
+                JsonNode q=frozenSources.path("quote:"+code);
+                body.set("volumeUnit",q.get("rawVolumeUnit"));
+                body.set("quote",q.path("rawQuote"));body.set("nav",q.path("rawNav"));body.set("book",frozenSources.path("book:"+code));body.set("radar",frozenSources.path("radar:"+code));body.set("dividends",frozenSources.path("dividends:"+code));body.set("daily",frozenSources.path("daily:"+code).deepCopy());for(JsonNode row:body.path("daily")){if(row instanceof ObjectNode object){boolean trusted=false;try{trusted=prices.isTrustedClose(mapper.treeToValue(row,StockPriceHistory.class));}catch(Exception invalid){}object.put("trusted",trusted);}}body.set("indicators",JsonNodeFactory.instance.arrayNode());}
             List<com.steven.assets.model.StockDividendHistory> currentDividends=null;
             if(reuse){currentDividends=optional.read(() -> dividends.findByStockSinceYear(code,m,date.getYear()-2));
                 if(!financialDividends(currentDividends,model,code,date)

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.steven.assets.service.UsdTwdLiveRateService.LiveRate;
+import com.steven.assets.srpp.SrppJcs;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -19,6 +20,34 @@ class CathayUsFundingPlanningTest {
     private static final Instant CUTOFF = Instant.parse("2026-11-04T01:30:00Z");
     private static final LocalDate NY_SESSION = LocalDate.parse("2026-11-03");
     private static final LocalDate TAIPEI_DATE = LocalDate.parse("2026-11-04");
+
+    @Test void bothSharedTwdModesKeepStrategyEvidenceAndOnlyExemptAuthenticatedCandidates() {
+        var model = JSON.objectNode();
+        var execution = model.putObject("execution_policy");
+        execution.putObject("self_managed_funding_d238").put("enabled", true).put("d218_stage_budget_required", false)
+                .put("pending_orders_never_required_all_legs_d239", true);
+        var policy = execution.putObject("cathay_us_funding_planning").put("enabled", true);
+        assertThat(CathayUsFundingPlanning.twdSettlement(model)).isFalse();
+        for (String mode : List.of("TWD", "TWD_OR_USD", "USD", "UNKNOWN")) {
+            boolean shared = "TWD".equals(mode) || "TWD_OR_USD".equals(mode);
+            policy.put("settlement_currency", mode).put("report_candidates_are_reservations", false);
+            assertThat(CathayUsFundingPlanning.twdSettlement(model)).as(mode).isEqualTo(shared);
+            assertThat(SrppStrategyAccountRules.enabled(model)).as(mode).isEqualTo(shared);
+            var manifest = JSON.objectNode();
+            manifest.putObject("files").put("assumptions/model_inputs.json", SrppJcs.sha256Hex(model.toString()));
+            String bundle = SrppJcs.hash(manifest);
+            manifest.put("POLICY_BUNDLE_SHA256", bundle);
+            var input = JSON.objectNode();
+            input.putObject("sources").putObject("policy").put("bundleHash", bundle)
+                    .put("rawModelBytes", model.toString()).put("rawManifestBytes", manifest.toString());
+            var snapshot = JSON.objectNode().put("inputBundleJcs", SrppJcs.canonicalize(input));
+            assertThat(SrppReportReservationCapture.nonReservingPolicy(snapshot, bundle)).as(mode).isEqualTo(shared);
+            policy.put("report_candidates_are_reservations", true);
+            assertThat(CathayUsFundingPlanning.twdSettlement(model)).isFalse();
+            policy.put("report_candidates_are_reservations", "false");
+            assertThat(CathayUsFundingPlanning.twdSettlement(model)).isFalse();
+        }
+    }
 
     @Test void projectsOriginalCurrencyBalancesKnownPayablesAndBankBuySide() {
         var plan = plan(assets("-500"), quote("BANK_OF_TAIWAN", CUTOFF.minusSeconds(6), null));

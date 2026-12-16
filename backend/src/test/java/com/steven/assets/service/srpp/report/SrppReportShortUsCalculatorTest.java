@@ -98,13 +98,69 @@ class SrppReportShortUsCalculatorTest {
     @Test void attributionUnknownAndConflictingFillNeverBecomeVerifiedEmpty()throws Exception{JsonNode original=golden().path("cases").get(0).path("input");ObjectNode missing=original.deepCopy();missing.remove("sleeve_ledger");assertThat(SrppReportShortUsCalculator.screen(missing,model(),"short_term_opportunity_d171").path("sleeve").path("status").asText()).isEqualTo("無法判定");ObjectNode changed=original.deepCopy();((ObjectNode)changed.path("sleeve_evidence")).put("ledger_sha256","0".repeat(64));assertThat(SrppReportShortUsCalculator.screen(changed,model(),"short_term_opportunity_d171").path("sleeve").path("reason").asText()).isEqualTo("SHORT_TERM_CONFIRMATION_UNVERIFIED");}
     @Test void publicTwModuleHasNoUsIndividualTradeAndUnknownSleeveIsUnavailable()throws Exception{var fixture=SrppReportModuleCalculatorTest.fixture();ObjectNode extra=M.createObjectNode();extra.putObject("us-tactical").put("verified",true).put("sessionApplicable",true).put("ownerUserId",7);JsonNode result=SrppReportShortUsCalculator.calculate(fixture.frozen(),model(),extra);assertThat(result.path("status").asText()).isEqualTo("UNAVAILABLE");assertThat(result.path("data").path("legs")).isEmpty();assertThat(result.path("receipts").toString()).contains("HORIZON_NOT_APPLICABLE");assertThat(result.path("missing").toString()).doesNotContain("CALCULATOR_SCOPE_NOT_VERIFIED");}
     private ObjectNode usFullItem()throws Exception{ObjectNode item=golden().path("cases").get(10).path("input").deepCopy();((ObjectNode)item.path("quote")).put("asOf","2026-09-25T14:00:00Z");ObjectNode radar=(ObjectNode)item.path("radar");radar.put("ruleVersion","US_RULES_V1").put("snapshotVerified",true).put("stale",false).put("indicatorsVerified",true);ObjectNode e=item.putObject("full_evidence");e.put("ownerUserId",7).put("radarDetailSuccessfulReads",1).put("radarListHit",true).put("radarListDetailConsistent",true);
-        e.putObject("market").put("verified",true).put("completedSessionVerified",true).put("close","110").put("ma200","100").put("previousMa200","99").put("peak","120").put("riskMode","NORMAL");e.putObject("drawdown").put("verified",true).put("materialDrawdown",true).put("stabilizationVerified",true);e.putObject("fundamentals").put("verified",true).put("latestFinancialReportRef","official-report").put("guidanceRef","official-guidance").put("permanentImpairment",false).put("unresolvedMaterialEvent",false);e.putObject("valuation").put("verified",true).put("basis","qualified-evaluation").put("reasonable",true).put("pessimisticPrice","80").put("probabilityWeightedNetReturnPct","20").put("invalidationConditions","guidance-impaired");e.putObject("priceCrossCheck").put("verified",true).put("session","2026-09-25").put("source","INDEPENDENT").put("consistent",true).put("maximumUnitsByVolumeAndSpread",1000);e.putObject("positions").put("verified",true).put("ownerUserId",7).put("tradeId","ISOLATED-US-1").put("companyOpenTradeIds",0).put("batchCount",0);e.putObject("pending").put("verified",true).put("ownerUserId",7).putArray("orders");e.putObject("funding").put("verified",true).put("ownerUserId",7).put("bucket","CATHAY_TWD_US_TACTICAL").put("broker","國泰").put("account","ISOLATED").put("settlementDateVerified",true).put("brokerFxTwdPerUsd","32").put("availableTwd","50000").put("termTwd","1000000").put("totalDepositsTwd","5000000").put("inflationAdjustedTermFloorTwd","800000").put("inflationAdjustedTotalFloorTwd","1550000").put("minimumCommissionUsd","3").put("platformFeeUsd","1");return item;}
+        e.putObject("market").put("verified",true).put("completedSessionVerified",true).put("close","110").put("ma200","100").put("previousMa200","99").put("peak","120").put("riskMode","NORMAL");e.putObject("drawdown").put("verified",true).put("materialDrawdown",true).put("stabilizationVerified",true);e.putObject("fundamentals").put("verified",true).put("latestFinancialReportRef","official-report").put("guidanceRef","official-guidance").put("permanentImpairment",false).put("unresolvedMaterialEvent",false);e.putObject("valuation").put("verified",true).put("basis","qualified-evaluation").put("reasonable",true).put("pessimisticPrice","80").put("probabilityWeightedNetReturnPct","20").put("invalidationConditions","guidance-impaired");e.putObject("priceCrossCheck").put("verified",true).put("session","2026-09-25").put("source","INDEPENDENT").put("consistent",true).put("maximumUnitsByVolumeAndSpread",1000);e.putObject("positions").put("verified",true).put("ownerUserId",7).put("tradeId","ISOLATED-US-1").put("companyOpenTradeIds",0).put("batchCount",0);e.putObject("pending").put("verified",true).put("ownerUserId",7).putArray("orders");e.putObject("funding").put("verified",true).put("ownerUserId",7).put("bucket","CATHAY_TWD_US_TACTICAL").put("broker","國泰").put("account","ISOLATED").put("currency","TWD").put("settlementDateVerified",true).put("brokerFxTwdPerUsd","32").put("availableTwd","50000").put("termTwd","1000000").put("totalDepositsTwd","5000000").put("inflationAdjustedTermFloorTwd","800000").put("inflationAdjustedTotalFloorTwd","1550000").put("minimumCommissionUsd","3").put("platformFeeUsd","1");return item;}
     @Test void isolatedUsFullPositiveHasWholeUnitsActualCostsAndProtectedTwdFunding()throws Exception{JsonNode result=SrppReportShortUsCalculator.usFull(usFullItem(),"2026-09-25",Instant.parse("2026-09-25T14:00:00Z"),new BigDecimal("20000000"),7,model());assertThat(result.path("status").asText()).isEqualTo("PASS_FOR_REPORT_REVIEW");assertThat(result.path("units").asLong()).isPositive();assertThat(new BigDecimal(result.path("settlement_twd").asText())).isLessThanOrEqualTo(new BigDecimal("50000"));assertThat(new BigDecimal(result.path("amount_usd").asText())).isEqualByComparingTo(new BigDecimal(result.path("checked_limit_price").asText()).multiply(BigDecimal.valueOf(result.path("units").asLong())));assertThat(new BigDecimal(result.path("fees_usd").asText())).isPositive();}
     @Test void fullUsUnknownOwnerBullFloorAndPendingRemainLocalBlocks()throws Exception{for(String kind:new String[]{"owner","bull","funding","pending","fundamental"}){ObjectNode item=usFullItem();ObjectNode e=(ObjectNode)item.path("full_evidence");switch(kind){case "owner"->e.put("ownerUserId",8);case "bull"->((ObjectNode)e.path("market")).put("riskMode","RISK_OFF");case "funding"->((ObjectNode)e.path("funding")).put("termTwd","799999");case "pending"->((ObjectNode)e.path("pending")).put("verified",false);case "fundamental"->((ObjectNode)e.path("fundamentals")).put("permanentImpairment",true);}JsonNode result=SrppReportShortUsCalculator.usFull(item,"2026-09-25",Instant.parse("2026-09-25T14:00:00Z"),new BigDecimal("20000000"),7,kind.equals("pending")?legacyModel():model());assertThat(result.path("status").asText()).as(kind).isEqualTo("NO_EXECUTABLE_ORDER");assertThat(result.path("units").asLong()).isZero();assertThat(result.path("amount_usd").isNull()).isTrue();}
         // D-239 (embedded bundle): unverified unfilled orders are never read, so they cannot block.
         ObjectNode item=usFullItem();((ObjectNode)item.path("full_evidence").path("pending")).put("verified",false);
         assertThat(SrppReportShortUsCalculator.usFull(item,"2026-09-25",Instant.parse("2026-09-25T14:00:00Z"),new BigDecimal("20000000"),7,model()).path("reasons").toString()).doesNotContain("PENDING");}
     private static ObjectNode legacyModel()throws Exception{ObjectNode m=((JsonNode)model()).deepCopy();((ObjectNode)m.path("execution_policy").path("self_managed_funding_d238")).put("pending_orders_never_required_all_legs_d239",false);return m;}
+    private static ObjectNode settlementPolicy(String mode) throws Exception {
+        ObjectNode policy = model().deepCopy();
+        policy.withObject("/execution_policy/cathay_us_funding_planning").put("enabled", true)
+                .put("settlement_currency", mode).put("report_candidates_are_reservations", false);
+        return policy;
+    }
+
+    private static ObjectNode fullReview(ObjectNode item, ObjectNode policy) {
+        return SrppReportShortUsCalculator.usFull(item, "2026-09-25", Instant.parse("2026-09-25T14:00:00Z"),
+                new BigDecimal("20000000"), 7, policy);
+    }
+
+    @Test void isolatedUsdSettlementHonorsMinimumFeesAndRiskWithoutUsingTwd() throws Exception {
+        var item = usFullItem();
+        var policy = settlementPolicy("TWD_OR_USD");
+        var funding = item.withObject("/full_evidence/funding").put("currency", "USD").put("availableUsd", "104.15");
+        funding.remove(java.util.List.of("availableTwd", "termTwd", "totalDepositsTwd"));
+        var result = fullReview(item, policy);
+        assertThat(result.path("status").asText()).isEqualTo("PASS_FOR_REPORT_REVIEW");
+        assertThat(result.path("units").asInt()).isOne();
+        assertThat(result.path("amount_usd").asText()).isEqualTo("100");
+        assertThat(result.path("fees_usd").asText()).isEqualTo("4.15");
+        assertThat(result.path("settlement_twd").isNull()).isTrue();
+        assertThat(result.path("max_notional_twd").asText()).isEqualTo("3332.8");
+        funding.put("availableUsd", "104.149999").put("availableTwd", "1000000");
+        assertThat(fullReview(item, policy).path("reasons").toString()).contains("US_FUNDING_OR_VOLUME_CAPACITY_EXHAUSTED");
+        funding.put("availableUsd", "1000000");
+        var capped = fullReview(item, policy);
+        assertThat(capped.path("max_notional_twd").asText()).isEqualTo("40000");
+        assertThat(capped.path("units").asInt()).isEqualTo(12);
+    }
+
+    @Test void isolatedCurrencyMustBeExplicitOnlyTheLegacyBucketCanOmitIt() throws Exception {
+        var item = usFullItem();
+        var policy = settlementPolicy("TWD_OR_USD");
+        var old = settlementPolicy("TWD");
+        var funding = item.withObject("/full_evidence/funding").put("availableUsd", "1000");
+        funding.remove("currency");
+        assertThat(fullReview(item, old).path("status").asText()).isEqualTo("PASS_FOR_REPORT_REVIEW");
+        assertThat(fullReview(item, policy).path("status").asText()).isEqualTo("NO_EXECUTABLE_ORDER");
+        funding.put("currency", "EUR");
+        assertThat(fullReview(item, policy).path("status").asText()).isEqualTo("NO_EXECUTABLE_ORDER");
+        funding.put("currency", "USD");
+        assertThat(fullReview(item, old).path("status").asText()).isEqualTo("NO_EXECUTABLE_ORDER");
+        assertThat(fullReview(item, settlementPolicy("UNKNOWN")).path("status").asText()).isEqualTo("NO_EXECUTABLE_ORDER");
+        for (String field : new String[]{"availableUsd", "brokerFxTwdPerUsd", "account", "minimumCommissionUsd",
+                "platformFeeUsd", "ownerUserId", "verified", "settlementDateVerified"}) {
+            var missing = item.deepCopy();
+            missing.withObject("/full_evidence/funding").remove(field);
+            var blocked = fullReview(missing, policy);
+            assertThat(blocked.path("status").asText()).as(field).isEqualTo("NO_EXECUTABLE_ORDER");
+            assertThat(blocked.path("amount_usd").isNull()).as(field).isTrue();
+            assertThat(blocked.path("units").asInt()).as(field).isZero();
+        }
+    }
+
     @Test void frozenShortModuleSizesExecutableSharesAndConfinesExitsToSleeve()throws Exception{
         var base=SrppReportModuleCalculatorTest.fixture();for(int scenario=0;scenario<2;scenario++){
             ObjectNode bundle=golden().path("cases").get(scenario==0?0:4).path("input").deepCopy();String today=bundle.path("trading_date").asText();Instant now=Instant.parse("2026-09-22T07:00:00Z");bundle.put("policyKey","short_term_opportunity_d171");bundle.putObject("funding").put("verified",true).put("ownerUserId",7).put("availableTwd","1000000");ObjectNode gates=bundle.putObject("executionGates").putObject("00881");for(String key:new String[]{"portfolio","group","protectedCash","deduplication","intraday","aggregateFloors"})gates.putObject(key).put("verified",true).put("pass",true);

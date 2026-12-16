@@ -220,8 +220,53 @@ class SrppReportModuleCalculatorTest {
     @Test void optionalTradabilityReceiptConservativelyTightensPriceWithoutDroppingQuantity()throws Exception{
         FrozenFixture base=fixture();Input old=base.frozen.facts();Map<String,Symbol>symbols=new TreeMap<>(old.symbols());Symbol v=symbols.get("00865B");symbols.put(v.code(),new Symbol(v.code(),v.quote(),v.book(),v.closes(),v.distributions(),v.distributionVerified(),v.currentValue(),v.position(),v.pending(),v.radar(),v.valuation(),new Evidence("UNAVAILABLE","TRADABILITY_SOURCE_UNAVAILABLE"),v.mediumAction(),v.mediumCandidateAction(),v.intraday()));Input facts=new Input(old.date(),old.slot(),old.capturedAt(),old.sessions(),old.totalAssets(),old.totalDeposits(),old.termDeposits(),old.bondValue(),old.fx(),old.fxEvidence(),old.bearWindow(),symbols,old.budget(),old.subaccounts(),old.emergencyValue());var frozen=new DecisionInputCapturePort.Frozen(facts,base.frozen.input(),base.frozen.sourceVector(),1,base.frozen.assetGeneratedAt());JsonNode bond=SrppReportModuleCalculator.calculateShared(frozen,base.policy,model(),base.registered,base.frozen.input().path("sources")).get(5),leg=bond.path("data").path("legs").get(0);assertThat(leg.path("lots").asInt()).isEqualTo(2);assertThat(leg.path("status").asText()).isEqualTo("ACTIONABLE_FOR_REPORT");assertThat(leg.path("limitPrice").asText()).isEqualTo("9.81");assertThat(leg.path("receipts").toString()).contains("TRADABILITY_SOURCE_UNAVAILABLE","NOT_EVALUATED","HORIZON_NOT_APPLICABLE","SHORT_ONLY");for(JsonNode receipt:leg.path("receipts"))if(!"D215_FX".equals(receipt.path("ruleId").asText()))for(JsonNode value:receipt.path("values"))assertThat(value.path("value").isNull()).isFalse();
     }
-    @Test void reportQuoteFreshnessUsesExactSharesAndKeepsUnknownOrFractionalVolumesOnOrdinaryLimit()throws Exception{
-        FrozenFixture fixture=fixture();JsonNode model=model();ObjectNode body=MAPPER.createObjectNode();body.put("symbol","00713").put("market","台股").put("volumeUnit","SHARES");ObjectNode q=body.putObject("quote");q.put("stockCode","00713").put("market","台股").put("tradingDate",fixture.frozen.facts().date().toString()).put("quoteStatus","LIVE").put("closed",false).put("source","FUBON").put("price","20").put("previousClose","20");for(long shares:List.of(1000000L,1001000L,1500000L,1501000L,1000001L)){int maximum=shares<=1500000&&shares%1000==0?shares<=1000000?20:15:5;for(int excess:List.of(0,1)){q.put("volume",shares).put("updatedAt",fixture.frozen.facts().capturedAt().minusSeconds(maximum*60L+excess).toString());if(excess==0)assertThat(SrppReportModuleCalculator.quoteFreshness(body,fixture.frozen,model,false)).isNotBlank();else assertThatThrownBy(()->SrppReportModuleCalculator.quoteFreshness(body,fixture.frozen,model,false)).hasMessage("LIVE_QUOTE_STALE");}}q.putNull("volume").put("updatedAt",fixture.frozen.facts().capturedAt().minusSeconds(301).toString());assertThatThrownBy(()->SrppReportModuleCalculator.quoteFreshness(body,fixture.frozen,model,false)).hasMessage("LIVE_QUOTE_STALE");
+    @Test void reportQuoteAgeExemptionRequiresExactSameRowLotsAtBothStagesAndSlots()throws Exception{
+        FrozenFixture fixture=fixture();
+        Input old=fixture.frozen.facts();
+        JsonNode model=model();
+        for(String slot:List.of("09:05","12:00")){
+            Instant captured=old.date().atTime(LocalTime.parse(slot)).atZone(ZoneId.of("Asia/Taipei")).toInstant();
+            Input facts=new Input(old.date(),slot,captured,old.sessions(),old.totalAssets(),old.totalDeposits(),old.termDeposits(),old.bondValue(),old.fx(),old.fxEvidence(),old.bearWindow(),old.symbols(),old.budget(),old.subaccounts(),old.emergencyValue());
+            var frozen=new DecisionInputCapturePort.Frozen(facts,fixture.frozen.input(),fixture.frozen.sourceVector(),1,fixture.frozen.assetGeneratedAt());
+            for(boolean finalStage:List.of(false,true)){
+                int seconds=finalStage?600:300;
+                ObjectNode body=MAPPER.createObjectNode().put("symbol","00713").put("market","台股").put("volumeUnit","SHARES");
+                ObjectNode q=body.putObject("quote").put("stockCode","00713").put("market","台股").put("tradingDate",old.date().toString())
+                        .put("quoteStatus","LIVE").put("closed",false).put("source","FUBON").put("price","20").put("previousClose","19");
+                for(long shares:List.of(0L,999L,1000L,599000L,599001L,600000L,1000000L,1001000L,1500000L,1501000L)){
+                    q.put("volume",shares).put("updatedAt",captured.minusSeconds(seconds).toString());
+                    boolean exempt=shares==1000||shares==599000;
+                    assertThat(SrppReportModuleCalculator.quoteFreshness(body,frozen,model,finalStage))
+                            .isEqualTo(exempt?"EARLY_TRADED_PRICE_NO_AGE_LIMIT":"LIVE_QUOTE_FRESH");
+                    q.put("updatedAt",captured.minusSeconds(seconds).minusNanos(1).toString());
+                    if(exempt)assertThat(SrppReportModuleCalculator.quoteFreshness(body,frozen,model,finalStage)).isEqualTo("EARLY_TRADED_PRICE_NO_AGE_LIMIT");
+                    else assertThatThrownBy(()->SrppReportModuleCalculator.quoteFreshness(body,frozen,model,finalStage)).hasMessage("LIVE_QUOTE_STALE");
+                }
+                q.put("volume","599");
+                body.remove("volumeUnit");
+                assertThatThrownBy(()->SrppReportModuleCalculator.quoteFreshness(body,frozen,model,finalStage)).hasMessage("LIVE_QUOTE_STALE");
+                body.put("volumeUnit","LOTS");
+                assertThat(SrppReportModuleCalculator.quoteFreshness(body,frozen,model,finalStage)).isEqualTo("EARLY_TRADED_PRICE_NO_AGE_LIMIT");
+                assertThat(SrppReportModuleCalculator.lowVolumeTrade(body,"11:40",model.at("/execution_policy/bond_trade_price_policy/quote_freshness_policy"))).isFalse();
+                for(String previous:List.of("20.00","0","-1","invalid")){
+                    q.put("previousClose",previous);
+                    assertThatThrownBy(()->SrppReportModuleCalculator.quoteFreshness(body,frozen,model,finalStage)).hasMessage("LIVE_QUOTE_STALE");
+                }
+                q.put("previousClose","19").putNull("volume");
+                assertThatThrownBy(()->SrppReportModuleCalculator.quoteFreshness(body,frozen,model,finalStage)).hasMessage("LIVE_QUOTE_STALE");
+                q.put("volume",599);
+                for(Instant invalid:List.of(captured.minusSeconds(86400),captured.plusNanos(1))){
+                    q.put("updatedAt",invalid.toString());
+                    assertThatThrownBy(()->SrppReportModuleCalculator.quoteFreshness(body,frozen,model,finalStage)).hasMessage("LIVE_QUOTE_TIMESTAMP_UNVERIFIED");
+                }
+                q.put("updatedAt",captured.toString());
+                for(String field:List.of("source","closed","quoteStatus","price","tradingDate")){
+                    JsonNode value=q.remove(field);
+                    assertThatThrownBy(()->SrppReportModuleCalculator.quoteFreshness(body,frozen,model,finalStage)).hasMessage("LIVE_QUOTE_IDENTITY_UNVERIFIED");
+                    q.set(field,value);
+                }
+            }
+        }
     }
     @Test void sgovMissingOneExDateCloseCannotRaiseItsAverage()throws Exception{
         JsonNode golden=MAPPER.readTree(getClass().getResourceAsStream("/srpp/report-same-input-golden.json"));JsonNode c=java.util.stream.StreamSupport.stream(golden.path("cases").spliterator(),false).filter(v->v.path("body").path("symbol").asText().equals("SGOV")).findFirst().orElseThrow();ObjectNode body=c.path("body").deepCopy();String day=body.path("dividends").get(0).path("exDividendDate").asText();for(JsonNode row:body.path("daily"))if(row.path("tradingDate").asText().equals(day))((ObjectNode)row).putNull("closePrice");assertThatThrownBy(()->SrppReportModuleCalculator.strategicGate(body,LocalDate.parse(c.path("date").asText()),model().path("execution_policy").path("strategic_buy_high_gate_d188"))).hasMessage("EX_DIVIDEND_HISTORY_INSUFFICIENT");

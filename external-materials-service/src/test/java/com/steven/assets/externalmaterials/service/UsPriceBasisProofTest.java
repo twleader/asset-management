@@ -30,6 +30,21 @@ class UsPriceBasisProofTest {
     }
 
     @Test
+    void distinguishesAnExplicitNullCompletedCloseFromOtherInvalidHistory() {
+        String valid = chart().toString();
+        for (String missing : List.of(valid.replace("[100,101]", "[100,null]"),
+                valid.replace("[99,101]", "[99,null]"))) {
+            assertThatThrownBy(() -> UsPriceBasisProof.chart(json(missing), "AVGO", SESSIONS, CLOSE, CASH))
+                    .hasMessage("US_CHART_COMPLETED_CLOSE_MISSING");
+        }
+        for (String malformed : List.of(valid.replace("[100,101]", "[null,101]"),
+                valid.replace("[99,101]", "[99,0]"))) {
+            assertThatThrownBy(() -> UsPriceBasisProof.chart(json(malformed), "AVGO", SESSIONS, CLOSE, CASH))
+                    .hasMessage("US_PRICE_BASIS_NUMBER_INVALID");
+        }
+    }
+
+    @Test
     void rejectsRealDateMismatchEvenWhenBarCountMatches() {
         assertThatThrownBy(() -> UsPriceBasisProof.chart(
                 chart(), "AVGO", List.of(START.minusDays(1), END), CLOSE, CASH))

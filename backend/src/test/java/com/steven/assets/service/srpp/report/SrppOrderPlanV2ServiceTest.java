@@ -258,6 +258,21 @@ class SrppOrderPlanV2ServiceTest {
     }
 
     // ---- golden 15 / 16: D-175 final age and the 35-minute deadline ----
+    @Test void exactLowVolumeTradeKeepsPackageEvidenceWithoutFinalAgeLimit() throws Exception {
+        var saved = publish(frame(true, true, null, s -> {
+            ObjectNode body = (ObjectNode) s.path("market:台股:00865B");
+            body.put("volumeUnit", "SHARES");
+            ((ObjectNode) body.path("quote")).put("updatedAt", AT.minusSeconds(20 * 60).toString())
+                    .put("previousClose", "10").put("volume", "599000");
+        }), model());
+        JsonNode plan = run(saved, normal(saved, adoptAll(saved, Set.of())));
+        JsonNode leg = leg(plan, "BOND_D130_D195.0");
+        assertThat(leg.path("finalLots").asInt()).isEqualTo(2);
+        assertThat(leg.path("freshness").path("source").asText()).isEqualTo("PACKAGE");
+        assertThat(leg.path("freshness").path("status").asText()).isEqualTo("EARLY_TRADED_PRICE_NO_AGE_LIMIT");
+        assertThat(leg.path("freshness").path("maxAgeMinutes").isNull()).isTrue();
+        assertThat(leg.path("refreshCaptureRefs")).isEmpty();
+    }
     @Test void staleFrozenQuoteIsReadOnceAndKeepsThePackageLimit() throws Exception {
         var saved = publish(frame(true, true, null, s -> ((ObjectNode) s.path("market:台股:00865B").path("quote")).put("updatedAt", AT.minusSeconds(20 * 60).toString())), model());
         JsonNode plan = run(saved, normal(saved, adoptAll(saved, Set.of())));

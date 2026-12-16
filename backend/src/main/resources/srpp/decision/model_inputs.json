@@ -587,7 +587,7 @@
       "VT_target": 0.025,
       "VT_lower_band": 0.015,
       "VT_upper_band": 0.035,
-      "VOO_role": "Primary global-equity core. Continue existing USD installments using all-bank USD deposits; separate strategic purchases may use Cathay TWD sub-brokerage only from eligible excess cash or a verified stock-rotation reserve and only when radar, valuation, FX, price and settlement evidence are compatible.",
+      "VOO_role": "Primary global-equity core. Continue existing USD installments using all-bank USD deposits; separate strategic purchases may use Cathay TWD or USD sub-brokerage only from eligible excess cash or a verified stock-rotation reserve and only when radar, valuation, FX, price and settlement evidence are compatible.",
       "VT_role": "Existing position retained as a secondary global-diversification satellite (developed ex-US and emerging-market exposure that VOO does not carry). D-234 (2026-11-22): built to its 2.5% target through 2027-06-30 under global_equity_build_cadence_d141.VT (whole shares, at least 5 per order, Cathay TWD sub-brokerage); ordinary rebalancing, withdrawals and the age-70-to-80 disposal window apply.",
       "009826_role": "Taiwan-listed accumulating satellite only. No purchase before 2026-11-02; stop new buying at 2.00% (D-224). Passive market drift above 2.00% is reported and may be trimmed only at a favorable high, never by selling low solely to restore the cap. 009826 is paired with VT (not VOO) below because both are global all-cap total-world index funds; VOO is a separate US-only S&P 500 holding and was never part of this fund-family pair (D-139).",
       "fx_direction": "Both wrappers are unhedged global-equity exposure: TWD strength is favorable for buying and adverse for selling; TWD weakness is favorable for selling. FX is a timing input, never a sole trigger.",
@@ -1988,21 +1988,17 @@
       "missing_required_price_data_action": "D-124 tiered gates: L0 (whole-round stop) only for trading-calendar failure, unreadable shared spec, or no current holdings/cash baseline from /api/assets/latest. Missing qualified session price, valid direction-opposite best five and cumulative depth, holdings/cash, settlement dedup, USD/TWD or deployable cash remains fail_closed_no_trade for that symbol (L1). Missing or unqualified premiumDiscountPct is L2, must be disclosed as null and cannot be derived; a qualified non-null value still enters direction analysis and the bond pause rule.",
       "quote_freshness_policy": {
         "decision": "D-175",
-        "early_low_volume_rule": "Only at the exact 09:05 slot, a same-row verified positive integer volume below 600 lots, positive previousClose, and positive price different from previousClose prove that a trade occurred today; that traded price is accepted without an updatedAt age limit and requires status EARLY_TRADED_PRICE_NO_AGE_LIMIT. A historical automation identifier containing 0930 or 0915 does not designate an execution slot.",
-        "midday_low_volume_rule": "Only at the exact 12:00 slot, a same-row verified positive integer volume at most 1000 lots permits price freshness of at most 20 minutes and requires status MIDDAY_VOLUME_LE_1000_20M; volume from 1001 through 1500 lots permits at most 15 minutes and requires status MIDDAY_VOLUME_1001_1500_15M.",
+        "early_low_volume_rule": "In both the 09:05 and 12:00 reports, a same-row verified positive integer volume below 600 lots, positive previousClose, and positive price different from previousClose prove that a trade occurred today. That traded price is accepted without an updatedAt age limit and requires status EARLY_TRADED_PRICE_NO_AGE_LIMIT. A historical automation identifier containing 0930 or 0915 does not designate an execution slot.",
+        "low_volume_report_slots": ["09:05", "12:00"],
         "default_acquisition_max_minutes": 5,
         "early_volume_below_lots": 600,
         "early_price_age_limit_minutes": null,
-        "midday_volume_at_most_1000_max_minutes": 20,
-        "midday_volume_1001_through_1500_max_minutes": 15,
         "default_final_limit_max_minutes": 10,
         "tiered_price_age_limits_apply_to_final_limit": true,
         "not_relaxed_for": [
           "volume_missing_or_noninteger",
-          "09:05_volume_zero_or_at_least_600_lots",
-          "09:05_previous_close_missing_nonpositive_or_equal_to_price",
-          "12:00_volume_zero",
-          "12:00_volume_above_1500_lots",
+          "volume_zero_or_at_least_600_lots",
+          "previous_close_missing_nonpositive_or_equal_to_price",
           "any_other_slot"
         ]
       },
@@ -2190,7 +2186,7 @@
       "currencies": ["TWD", "USD"],
       "deposit_basis": "ALL_BANKS_DEMAND_AND_TERM",
       "valuation_basis": "LIVE_BANK_SPOT_BUY_TWD_PER_USD",
-      "settlement_currency": "TWD",
+      "settlement_currency": "TWD_OR_USD",
       "report_candidates_are_reservations": false,
       "domestic_tw_buy_funding": "TWD_ONLY",
       "planning_only": true,
@@ -2896,7 +2892,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "86aeb62ade0e7dbffed0940d861b2d59505540a62254899c38944b9f58dc5ae6"
+          "source_sha256": "64ba74f1534f4004383a8754d9dfa94e1ee171b9ce9cda017d009496182c4be8"
         },
         {
           "stock_code": "GOOGL",
@@ -2904,7 +2900,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "86aeb62ade0e7dbffed0940d861b2d59505540a62254899c38944b9f58dc5ae6"
+          "source_sha256": "64ba74f1534f4004383a8754d9dfa94e1ee171b9ce9cda017d009496182c4be8"
         },
         {
           "stock_code": "MSFT",
@@ -2912,7 +2908,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "86aeb62ade0e7dbffed0940d861b2d59505540a62254899c38944b9f58dc5ae6"
+          "source_sha256": "64ba74f1534f4004383a8754d9dfa94e1ee171b9ce9cda017d009496182c4be8"
         },
         {
           "stock_code": "AVGO",
@@ -2920,7 +2916,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "86aeb62ade0e7dbffed0940d861b2d59505540a62254899c38944b9f58dc5ae6"
+          "source_sha256": "64ba74f1534f4004383a8754d9dfa94e1ee171b9ce9cda017d009496182c4be8"
         },
         {
           "stock_code": "NVDA",
@@ -2928,7 +2924,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "86aeb62ade0e7dbffed0940d861b2d59505540a62254899c38944b9f58dc5ae6"
+          "source_sha256": "64ba74f1534f4004383a8754d9dfa94e1ee171b9ce9cda017d009496182c4be8"
         },
         {
           "stock_code": "AAPL",
@@ -2936,7 +2932,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "86aeb62ade0e7dbffed0940d861b2d59505540a62254899c38944b9f58dc5ae6"
+          "source_sha256": "64ba74f1534f4004383a8754d9dfa94e1ee171b9ce9cda017d009496182c4be8"
         },
         {
           "stock_code": "AMZN",
@@ -2944,7 +2940,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "86aeb62ade0e7dbffed0940d861b2d59505540a62254899c38944b9f58dc5ae6"
+          "source_sha256": "64ba74f1534f4004383a8754d9dfa94e1ee171b9ce9cda017d009496182c4be8"
         }
       ],
       "final_report_composition": {

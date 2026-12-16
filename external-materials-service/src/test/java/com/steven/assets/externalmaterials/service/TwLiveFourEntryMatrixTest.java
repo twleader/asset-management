@@ -114,7 +114,8 @@ class TwLiveFourEntryMatrixTest {
                 ? new FubonTwLiveQuoteProvider(fubon, writer, source, counters)
                 : new ExistingTwLiveQuoteProvider(mis, writer, source, counters);
         TwLiveQuoteDispatcher dispatcher = new TwLiveQuoteDispatcher(clock, selected, counters);
-        PricePoller poller = new PricePoller(clientOrMock(mis), writer, source, source, clock, dispatcher, Runnable::run);
+        PricePoller poller = new PricePoller(clientOrMock(mis), writer, source, source, clock, dispatcher,
+                mock(UsPriceBasisProducer.class), Runnable::run);
 
         invoke(entry, poller, taiex, source, clock);
 

@@ -211,7 +211,18 @@ public final class UsTacticalCalculator {
             for (JsonNode order : body.path("orders")) { require(!order.path("orderId").asText().isBlank() && ids.add(order.path("orderId").asText()) && nonnegative(order.get("reservedTwd")) && "國泰".equals(order.path("broker").asText()) && !order.path("account").asText().isBlank(), "US_PENDING_ORDERS_UNVERIFIED"); if (UsNamedDrawdownD215.sameCompany(item.path("stock_code").asText(), order.path("symbol").asText()) && "BUY".equals(order.path("side").asText()) && !Set.of("FILLED", "CANCELLED", "REJECTED").contains(order.path("status").asText()) && n(order.get("reservedTwd")).signum() > 0) unique(blocks, "US_EXACT_PENDING_BUY_EXISTS"); } return;
         }
         if (id.equals("CATHAY_TWD_US_TACTICAL")) {
-            require("CATHAY_TWD_US_TACTICAL".equals(body.path("bucket").asText()) && "國泰".equals(body.path("broker").asText()) && "TWD".equals(body.path("currency").asText()) && !body.path("account").asText().isBlank() && nonnegative(body.get("termTwd")) && nonnegative(body.get("totalDepositsTwd")) && nonnegative(body.get("availableTwd")), "US_CATHAY_TWD_FUNDING_UNVERIFIED");
+            require(body.has("currency"), "US_CATHAY_SETTLEMENT_UNVERIFIED");
+            if (SrppReportShortUsCalculator.usdSettlement(model, body)) {
+                require(Long.toString(owner).equals(body.path("ownerUserId").asText())
+                        && positive(body.get("brokerFxTwdPerUsd")) && nonnegative(body.get("availableUsd"))
+                        && nonnegative(body.get("minimumCommissionUsd")) && nonnegative(body.get("platformFeeUsd")),
+                        "US_CATHAY_USD_FUNDING_UNVERIFIED");
+                require(!LocalDate.parse(body.path("settlementDate").asText()).isBefore(LocalDate.parse(day)), "US_SETTLEMENT_DATE_UNVERIFIED");
+                if (n(body.get("availableUsd")).signum() == 0) unique(blocks, "US_FUNDING_OR_VOLUME_CAPACITY_EXHAUSTED");
+                return;
+            }
+            require(nonnegative(body.get("termTwd")) && nonnegative(body.get("totalDepositsTwd"))
+                    && nonnegative(body.get("availableTwd")), "US_CATHAY_TWD_FUNDING_UNVERIFIED");
             JsonNode execution = model.path("execution_policy"), floors = execution.path("stock_purchase_funding_policy_d150"); long elapsed = ChronoUnit.DAYS.between(LocalDate.parse(execution.path("twd_policy_amount_basis_d150").path("base_date").asText()), LocalDate.parse(day));
             BigDecimal inflation = BigDecimal.valueOf(StrictMath.pow(ONE.add(n(execution.get("annual_inflation_rate"))).doubleValue(), elapsed / 365.25));
             if (n(body.get("termTwd")).compareTo(n(floors.get("twd_term_deposit_floor_twd")).multiply(inflation)) < 0) unique(blocks, "US_PROTECTED_TERM_FLOOR");
@@ -255,8 +266,9 @@ public final class UsTacticalCalculator {
             if ("BUY".equals(order.path("side").asText()) && !Set.of("FILLED", "CANCELLED", "REJECTED").contains(order.path("status").asText())) { pendingTotal = pendingTotal.add(n(order.get("reservedTwd"))); if (UsNamedDrawdownD215.sameCompany(item.path("stock_code").asText(), order.path("symbol").asText())) pendingCompany = pendingCompany.add(n(order.get("reservedTwd"))); }
         }
         if (pendingCompany.signum() > 0) unique(reasons, "US_EXACT_PENDING_BUY_EXISTS");
-        require("CATHAY_TWD_US_TACTICAL".equals(funding.path("bucket").asText()) && "國泰".equals(funding.path("broker").asText()) && !funding.path("account").asText().isBlank()
-            && "TWD".equals(funding.path("currency").asText()) && positive(funding.get("brokerFxTwdPerUsd")) && nonnegative(funding.get("availableTwd")) && nonnegative(funding.get("termTwd")) && nonnegative(funding.get("totalDepositsTwd")) && nonnegative(funding.get("minimumCommissionUsd")) && nonnegative(funding.get("platformFeeUsd")), "US_CATHAY_TWD_FUNDING_UNVERIFIED");
+        boolean usd = SrppReportShortUsCalculator.usdSettlement(model, funding);
+        require(positive(funding.get("brokerFxTwdPerUsd")) && nonnegative(funding.get("minimumCommissionUsd"))
+                && nonnegative(funding.get("platformFeeUsd")), "US_CATHAY_SETTLEMENT_UNVERIFIED");
         LocalDate settlement = LocalDate.parse(funding.path("settlementDate").asText()); require(!settlement.isBefore(LocalDate.parse(day)), "US_SETTLEMENT_DATE_UNVERIFIED");
         require("VERIFIED".equals(cross.path("sourceIndependence").asText()) && cross.path("primaryFeedIds").isArray() && !cross.path("primaryFeedIds").isEmpty() && cross.path("secondaryFeedIds").isArray() && !cross.path("secondaryFeedIds").isEmpty()
             && !cross.path("independenceEvidenceSha256").asText().isBlank() && positive(cross.get("secondaryPrice")) && nonnegative(cross.get("maximumUnitsByVolumeAndSpread")), "US_INDEPENDENT_QUOTE_UNVERIFIED");
@@ -276,25 +288,45 @@ public final class UsTacticalCalculator {
             if (!accepted) unique(reasons, "US_TACTICAL_REVIEW_DUE");
         }
         JsonNode execution = model.path("execution_policy"), cfg = execution.path("us_megacap_tactical_policy_d133").path("order_check_d186"), floors = execution.path("stock_purchase_funding_policy_d150");
-        long elapsed = ChronoUnit.DAYS.between(LocalDate.parse(execution.path("twd_policy_amount_basis_d150").path("base_date").asText()), LocalDate.parse(day));
-        BigDecimal inflation = BigDecimal.valueOf(StrictMath.pow(ONE.add(n(execution.get("annual_inflation_rate"))).doubleValue(), elapsed / 365.25));
-        BigDecimal termFloor = n(floors.get("twd_term_deposit_floor_twd")).multiply(inflation), depositFloor = n(floors.get("twd_total_deposit_floor_twd")).multiply(inflation);
-        if (n(funding.get("termTwd")).compareTo(termFloor) < 0) unique(reasons, "US_PROTECTED_TERM_FLOOR");
-        BigDecimal room = n(cfg.get("batch_cap")).multiply(total).min(n(cfg.get("company_cap")).multiply(total).subtract(company).subtract(pendingCompany)).min(n(cfg.get("tactical_total_cap")).multiply(total).subtract(sleeve).subtract(pendingTotal)).min(n(item.get("proposed_notional_twd"))).min(n(funding.get("availableTwd"))).min(n(funding.get("totalDepositsTwd")).subtract(depositFloor)).max(ZERO);
+        BigDecimal fx = n(funding.get("brokerFxTwdPerUsd"));
+        BigDecimal availableUsd = usd ? n(funding.get("availableUsd")) : null;
+        BigDecimal room = n(cfg.get("batch_cap")).multiply(total)
+                .min(n(cfg.get("company_cap")).multiply(total).subtract(company).subtract(pendingCompany))
+                .min(n(cfg.get("tactical_total_cap")).multiply(total).subtract(sleeve).subtract(pendingTotal))
+                .min(n(item.get("proposed_notional_twd")));
+        if (usd) {
+            room = room.min(availableUsd.multiply(fx));
+        } else {
+            long elapsed = ChronoUnit.DAYS.between(LocalDate.parse(execution.path("twd_policy_amount_basis_d150").path("base_date").asText()), LocalDate.parse(day));
+            BigDecimal inflation = BigDecimal.valueOf(StrictMath.pow(ONE.add(n(execution.get("annual_inflation_rate"))).doubleValue(), elapsed / 365.25));
+            BigDecimal termFloor = n(floors.get("twd_term_deposit_floor_twd")).multiply(inflation), depositFloor = n(floors.get("twd_total_deposit_floor_twd")).multiply(inflation);
+            if (n(funding.get("termTwd")).compareTo(termFloor) < 0) unique(reasons, "US_PROTECTED_TERM_FLOOR");
+            room = room.min(n(funding.get("availableTwd"))).min(n(funding.get("totalDepositsTwd")).subtract(depositFloor));
+        }
+        room = room.max(ZERO);
         out.put("max_notional_twd", room.stripTrailingZeros().toPlainString());
-        BigDecimal price = n(out.get("checked_limit_price")), fx = n(funding.get("brokerFxTwdPerUsd")), minimum = n(funding.get("minimumCommissionUsd")), platform = n(funding.get("platformFeeUsd")), side = ZERO;
+        BigDecimal price = n(out.get("checked_limit_price")), minimum = n(funding.get("minimumCommissionUsd")), platform = n(funding.get("platformFeeUsd")), side = ZERO;
         for (String key : List.of("commission_each_side_pct", "spread_each_side_pct", "fx_spread_each_side_pct")) side = side.add(n(item.path("costs").get(key))); side = side.divide(H);
-        long units = room.divide(fx, MC).subtract(minimum).subtract(platform).max(ZERO).divide(price.multiply(ONE.add(side)), 0, RoundingMode.DOWN).longValueExact(); units = Math.min(units, n(cross.get("maximumUnitsByVolumeAndSpread")).longValueExact());
+        long volumeCap = n(cross.get("maximumUnitsByVolumeAndSpread")).longValueExact();
+        long units = usd ? SrppReportShortUsCalculator.usdSettlementUnits(room, fx, price, item.path("costs"), minimum, platform, volumeCap)
+                : Math.min(volumeCap, room.divide(fx, MC).subtract(minimum).subtract(platform).max(ZERO)
+                        .divide(price.multiply(ONE.add(side)), 0, RoundingMode.DOWN).longValueExact());
         if (units <= 0) unique(reasons, "US_FUNDING_OR_VOLUME_CAPACITY_EXHAUSTED");
         if (reasons.isEmpty()) {
             BigDecimal gross = price.multiply(BigDecimal.valueOf(units)), fees = actualFees(gross, item.path("costs"), minimum, platform);
-            while (units > 0 && gross.add(fees).multiply(fx).compareTo(room) > 0) { units--; gross = price.multiply(BigDecimal.valueOf(units)); fees = actualFees(gross, item.path("costs"), minimum, platform); }
+            while (units > 0 && (gross.add(fees).multiply(fx).compareTo(room) > 0
+                    || usd && gross.add(fees).compareTo(availableUsd) > 0)) {
+                units--; gross = price.multiply(BigDecimal.valueOf(units)); fees = actualFees(gross, item.path("costs"), minimum, platform);
+            }
             if (units == 0) { unique(reasons, "US_FUNDING_OR_VOLUME_CAPACITY_EXHAUSTED"); return; }
             BigDecimal targetGross = n(item.get("target_price")).multiply(BigDecimal.valueOf(units)), exitFee = actualFees(targetGross, item.path("costs"), minimum, platform), gain = targetGross.subtract(exitFee).subtract(gross.add(fees));
             if (gain.signum() > 0) gain = gain.multiply(ONE.subtract(n(item.path("costs").get("tax_on_gain_pct")).divide(H)));
             BigDecimal actualNet = gain.divide(gross.add(fees), MC).multiply(H); out.put("actual_size_net_profit_space_pct", actualNet.stripTrailingZeros().toPlainString());
             if (actualNet.compareTo(n(execution.path("us_megacap_tactical_policy_d133").path("minimum_profit_space_d185").get("minimum_pct"))) < 0) { unique(reasons, "ACTUAL_SIZE_PROFIT_SPACE_BELOW_15PCT"); return; }
-            out.put("units", units); out.put("amount_usd", gross.toPlainString()).put("fees_usd", fees.toPlainString()).put("settlement_twd", gross.add(fees).multiply(fx).toPlainString());
+            out.put("units", units).put("amount_usd", gross.stripTrailingZeros().toPlainString())
+                    .put("fees_usd", fees.stripTrailingZeros().toPlainString());
+            if (usd) out.putNull("settlement_twd");
+            else out.put("settlement_twd", gross.add(fees).multiply(fx).stripTrailingZeros().toPlainString());
         }
     }
     private static BigDecimal actualFees(BigDecimal gross, JsonNode costs, BigDecimal minimum, BigDecimal platform) { return gross.multiply(n(costs.get("commission_each_side_pct")).divide(H)).max(minimum).add(gross.multiply(n(costs.get("spread_each_side_pct")).add(n(costs.get("fx_spread_each_side_pct"))).divide(H))).add(platform); }
