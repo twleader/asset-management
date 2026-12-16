@@ -214,7 +214,7 @@
             </el-input>
           </el-form-item>
           <!--
-            Google Drive 同步（Requirement 51 / Task 243）：本機一律照寫，這裡只是額外多上傳一份副本。
+            Google Drive 同步（Requirement 51 / Task 243）：本機保留雙檔，雲端僅同步 JSON。
             僅「主要管理者」可見可設——rclone remote 全機只有一份且綁定某個 Google 帳號，
             若其他使用者能啟用，他的財務報表會被上傳到那個帳號的雲端硬碟。真正的閘門在後端。
           -->
@@ -235,8 +235,7 @@
                 </el-input>
               </div>
               <div style="font-size:12px; color:var(--el-text-color-secondary); line-height:1.7">
-                開啟後除了寫入上面的本機資料夾，會<strong>再上傳一份同樣的檔案</strong>到 Google Drive 的所選資料夾；
-                <strong>本機那一份永遠照寫、不受影響</strong>。
+                {{ driveSyncHint }}
                 <template v-if="scheduleDialog.draft.gdriveEnabled && scheduleDialog.draft.gdriveSubpath">
                   <br />Drive 落點：<code>{{ gdriveRemote || 'GDriveOutput' }}:{{ scheduleDialog.draft.gdriveSubpath }}</code>
                 </template>
@@ -458,7 +457,7 @@ import { ElMessage } from 'element-plus'
 import dayjs from 'dayjs'
 import { bffApi } from '@/api'
 import { showGdriveSelfCheckWarning } from '@/utils/gdriveSelfCheck'
-import { showDualExportResult } from '@/utils/dualExportMessage'
+import { driveSyncHint, showDualExportResult } from '@/utils/dualExportMessage'
 import { cloneExportSetting } from '@/utils/exportSettingDraft'
 import { filterByYearAndMarket, buildStockOptions, filterByStock, filterByTransactionType, pruneInvalidStockFilter } from '@/utils/transactionStockFilter'
 import { useAuthStore } from '@/stores/authStore'

@@ -304,6 +304,32 @@ class AssetTransactionExportScheduleServiceTest {
         assertThat(expectedFile(1L, "晚班", "out2")).exists();
     }
 
+    @Test
+    void runNow保留交易紀錄Excel並只上傳同名JSON() throws Exception {
+        givenCurrentUser(1L);
+        var s = sched(7L, 1L, "晚班", 22, 0, true, "out", yesterday());
+        s.setGdriveEnabled(true);
+        s.setGdriveSubpath("雲端");
+        when(settingRepo.findByIdAndOwnerUserId(7L, 1L)).thenReturn(Optional.of(s));
+        when(excelExportService.assetTransactionsDoc()).thenReturn(doc());
+        var admin = com.steven.assets.model.AppUser.builder().id(1L).email("admin@example.com").build();
+        when(appUserRepo.findById(1L)).thenReturn(Optional.of(admin));
+        when(userAdminService.isConfiguredAdmin(admin.getEmail())).thenReturn(true);
+        Path excel = expectedFile(1L, "晚班", "out");
+        Path json = jsonOf(excel);
+        String remote = "GDriveOutput:雲端/" + json.getFileName();
+        when(rcloneClient.copyTo("GDriveOutput", json, "雲端", json.getFileName().toString())).thenReturn(remote);
+
+        var result = service.runNowForCurrentUser(7L);
+        assertThat(excel).exists();
+        assertThat(json).exists();
+        assertThat(result.gdrivePath()).isNull();
+        assertThat(result.jsonGdrivePath()).isEqualTo(remote);
+        assertThat(result.gdriveStatus()).startsWith("json 成功：");
+        verify(rcloneClient).copyTo("GDriveOutput", json, "雲端", json.getFileName().toString());
+        org.mockito.Mockito.verifyNoMoreInteractions(rcloneClient);
+    }
+
     // ===== 背景排程 =====
 
     @Test

@@ -12,7 +12,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.UUID;
 
 /**
- * 把同一份匯出的兩種格式寫成兩個檔，並（啟用時）同步到 Google Drive（Requirement 55 / Task 269）。
+ * 把同一份匯出的兩種格式寫成兩個檔，並（啟用時）只將 JSON 同步到 Google Drive（Requirement 55 / Task 269）。
  *
  * <p><b>{@code baseName} 不含副檔名</b>——這是「主檔名完全相同」的結構性保證：呼叫端沒有機會讓兩份檔名分岔。
  * 十個匯出點原本各寫一份落檔邏輯（三份直接 {@code Files.write}、其餘 tmp＋{@code ATOMIC_MOVE}），
@@ -27,18 +27,8 @@ public class DualFormatExportWriter {
      * {@code stock_alert_export_setting} 為 512、{@code crawler_export_setting} 無此欄。<b>取最短者</b>。
      */
     private static final int LOCAL_STATUS_MAX = 500;
-    /** {@code gdrive_last_status} 為 {@code varchar(512)}（實測自運行中 DB，各表皆同）。 */
-    private static final int GDRIVE_STATUS_MAX = 512;
-
-    /**
-     * 合併狀態字串時，<b>兩半各自先截斷再合併</b>的每半上限。
-     *
-     * <p>直接把兩半接起來再從尾端截，會在長路徑情境下把 {@code ／json …} 整段切掉——那正好違反
-     * 「必須能分辨是哪一份成功、哪一份失敗」的契約（兩半各自可能已達 512，相加超過 1000）。
-     * 扣掉 {@code "xlsx "} 與 {@code "／json "} 共 12 字元的固定開銷後對半分。
-     */
+    /** 兩份本機落點各自截斷再合併，避免長路徑蓋掉第二份結果。 */
     private static final int LOCAL_HALF_MAX = (LOCAL_STATUS_MAX - 12) / 2;
-    private static final int GDRIVE_HALF_MAX = (GDRIVE_STATUS_MAX - 12) / 2;
 
     private final GdriveOutputSupport gdrive;
 
@@ -51,14 +41,15 @@ public class DualFormatExportWriter {
      * @param xlsxFile       同上。呼叫端要判斷「兩份都成功」時，判準即 {@code jsonFile != null && xlsxFile != null}
      * @param localStatus    已截斷至 500 字元內
      * @param gdriveStatus   已截斷至 512 字元內；未啟用 Drive 時為 {@code null}（不碰狀態欄）
-     * @param xlsxGdrivePath Drive 落點，供 run-now 回報；未上傳為 {@code null}
+     * @param xlsxGdrivePath 保留既有 Excel 欄位，現在固定為 {@code null}
+     * @param jsonGdrivePath 成功上傳的 JSON 落點
      */
     public record DualResult(Path jsonFile, Path xlsxFile,
                              String localStatus, String gdriveStatus,
                              String xlsxGdrivePath, String jsonGdrivePath) {}
 
     /**
-     * 寫兩份檔並（啟用時）同步 Drive。
+     * 寫兩份檔並（啟用時）同步本輪 JSON 到 Drive。
      *
      * <p><b>{@code jsonBytes}／{@code xlsxBytes} 允許為 {@code null}</b>，代表該份 render 失敗——
      * 本元件跳過該份、照寫另一份。這是「一份 render 失敗不得中斷另一份」那條驗收條件的落腳點：
@@ -83,26 +74,14 @@ public class DualFormatExportWriter {
         String localStatus = truncate(xlsxStatus.toString(), LOCAL_HALF_MAX)
                 + "／" + truncate(jsonStatus.toString(), LOCAL_HALF_MAX);
 
-        String gdriveStatus = null;
-        String xlsxGdrivePath = null;
-        String jsonGdrivePath = null;
-        // 順序不可顛倒：本機那一份是既有的留存機制，兩份都寫成功才上傳。
-        if (gdriveEnabled && xlsxFile != null && jsonFile != null) {
-            GdriveOutputSupport.SyncResult x = gdrive.syncQuietly(ownerUserId, gdriveSubpath, xlsxFile);
-            GdriveOutputSupport.SyncResult j = gdrive.syncQuietly(ownerUserId, gdriveSubpath, jsonFile);
-            xlsxGdrivePath = x.path();
-            jsonGdrivePath = j.path();
-            // 字串契約（t270／t271／t272 的斷言都依賴它）：必須能分辨是哪一份成功、哪一份失敗。
-            // 兩半各自先截斷再合併——GdriveOutputSupport 已把單邊截到 512，相加會超過 1000，
-            // 合併後才從尾端截會把 ／json 那一整段切掉。
-            gdriveStatus = "xlsx " + truncate(x.status(), GDRIVE_HALF_MAX)
-                    + "／json " + truncate(j.status(), GDRIVE_HALF_MAX);
-        } else if (gdriveEnabled) {
-            gdriveStatus = truncate("略過：本機未兩份皆成功，不上傳", GDRIVE_STATUS_MAX);
+        if (!gdriveEnabled) {
+            return new DualResult(jsonFile, xlsxFile, localStatus, null, null, null);
         }
-
-        return new DualResult(jsonFile, xlsxFile, localStatus, gdriveStatus,
-                xlsxGdrivePath, jsonGdrivePath);
+        // 只使用 writeOne 本次成功的回傳值，失敗時不能用相同檔名取回上次的 JSON。
+        var upload = jsonFile == null
+                ? GdriveOutputSupport.SyncResult.missingJson()
+                : gdrive.syncQuietly(ownerUserId, gdriveSubpath, jsonFile);
+        return new DualResult(jsonFile, xlsxFile, localStatus, upload.jsonStatus(), null, upload.path());
     }
 
     /**

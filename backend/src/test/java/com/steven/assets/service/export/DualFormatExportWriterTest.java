@@ -5,7 +5,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.mockito.ArgumentCaptor;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -22,14 +21,14 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
  * {@link DualFormatExportWriter} 的單元測試（Requirement 55 / Task 269）。
  *
- * <p>重點：主檔名一致性、一份失敗另一份仍寫出、狀態欄截斷、Drive 兩份且可分辨、路徑逃脫。
+ * <p>重點：主檔名一致性、一份失敗另一份仍寫出、狀態欄截斷、Drive 只上傳 JSON、路徑逃脫。
  */
 class DualFormatExportWriterTest {
 
@@ -159,38 +158,48 @@ class DualFormatExportWriterTest {
         // 兩半各自先截斷再合併：合併後才從尾端截，會把 ／json 那一整段切掉，
         // 讓「必須能分辨是哪一份」的契約在長路徑下失效。
         assertThat(r.localStatus()).as("json 那一半不得被整段切掉").contains("／json ");
-        assertThat(r.gdriveStatus()).startsWith("xlsx ").contains("／json ");
+        assertThat(r.gdriveStatus()).startsWith("json 成功：").endsWith("…").doesNotContain("xlsx");
     }
 
     @Test
-    @DisplayName("啟用 Drive 時上傳兩份、子路徑相同、副檔名各一，狀態能分辨哪一份")
-    void drive上傳兩份() throws Exception {
+    void 本機雙檔只上傳JSON且雲端失敗不影響本機() throws Exception {
         when(gdrive.syncQuietly(anyLong(), anyString(), any()))
-                .thenReturn(new GdriveOutputSupport.SyncResult("成功：X（1 bytes）", "remote:X"))
                 .thenReturn(new GdriveOutputSupport.SyncResult("失敗：quota", null));
-
         var r = writer.write(1L, tmp, "交易雷達_1_20260801", JSON, XLSX, true, "資產管理");
 
-        ArgumentCaptor<String> sub = ArgumentCaptor.forClass(String.class);
-        ArgumentCaptor<Path> files = ArgumentCaptor.forClass(Path.class);
-        verify(gdrive, times(2)).syncQuietly(anyLong(), sub.capture(), files.capture());
-
-        assertThat(sub.getAllValues()).containsExactly("資產管理", "資產管理");
-        assertThat(files.getAllValues().stream().map(p -> p.getFileName().toString()))
-                .anyMatch(n -> n.endsWith(".xlsx"))
-                .anyMatch(n -> n.endsWith(".json"));
-        // 字串契約：xlsx <status>／json <status>
-        assertThat(r.gdriveStatus()).isEqualTo("xlsx 成功：X（1 bytes）／json 失敗：quota");
-        assertThat(r.xlsxGdrivePath()).isEqualTo("remote:X");
+        verify(gdrive).syncQuietly(1L, "資產管理", r.jsonFile());
+        verifyNoMoreInteractions(gdrive);
+        assertThat(r.jsonFile()).hasBinaryContent(JSON);
+        assertThat(r.xlsxFile()).hasBinaryContent(XLSX);
+        assertThat(r.gdriveStatus()).isEqualTo("json 失敗：quota");
+        assertThat(r.xlsxGdrivePath()).isNull();
         assertThat(r.jsonGdrivePath()).isNull();
     }
 
     @Test
-    @DisplayName("本機未兩份皆成功時完全不上傳")
-    void 本機未兩份成功則不上傳() throws Exception {
-        var r = writer.write(1L, tmp, "交易雷達_1_20260801", null, XLSX, true, "資產管理");
+    void Excel產生失敗仍同步JSON() throws Exception {
+        when(gdrive.syncQuietly(anyLong(), anyString(), any()))
+                .thenReturn(new GdriveOutputSupport.SyncResult("成功：remote:X.json", "remote:X.json"));
+        var r = writer.write(1L, tmp, "X", JSON, null, true, "資產管理");
+
+        verify(gdrive).syncQuietly(1L, "資產管理", tmp.resolve("X.json"));
+        verifyNoMoreInteractions(gdrive);
+        assertThat(r.xlsxFile()).isNull();
+        assertThat(r.localStatus()).contains("xlsx render 失敗", "json 成功");
+        assertThat(r.gdriveStatus()).isEqualTo("json 成功：remote:X.json");
+        assertThat(r.xlsxGdrivePath()).isNull();
+        assertThat(r.jsonGdrivePath()).isEqualTo("remote:X.json");
+    }
+
+    @Test
+    void 本機JSON未成功時不讀同名舊檔也不傳Excel() throws Exception {
+        Path old = Files.writeString(tmp.resolve("X.json"), "舊資料");
+        var r = writer.write(1L, tmp, "X", null, XLSX, true, "資產管理");
         verify(gdrive, never()).syncQuietly(anyLong(), anyString(), any());
-        assertThat(r.gdriveStatus()).contains("略過");
+        assertThat(r.gdriveStatus()).startsWith("json 略過");
+        assertThat(r.jsonFile()).isNull();
+        assertThat(r.xlsxFile()).hasBinaryContent(XLSX);
+        assertThat(Files.readString(old)).isEqualTo("舊資料");
     }
 
     @Test

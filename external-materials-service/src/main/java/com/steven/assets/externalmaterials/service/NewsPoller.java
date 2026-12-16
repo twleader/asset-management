@@ -76,6 +76,7 @@ public class NewsPoller {
 
     /** 排程設定的爬蟲代號（Requirement 38）。 */
     private static final String CRAWLER_KEY = "news-poller";
+    private static final int GDRIVE_STATUS_MAX = 512;
 
     /** DB 讀取失敗時的 fallback 執行時間（等同原寫死 08:20 / 11:30 / 18:00），避免爬蟲靜默停擺（Requirement 38）。 */
     private static final int[][] DEFAULT_TIMES = {{8, 20}, {11, 30}, {18, 0}};
@@ -130,8 +131,8 @@ public class NewsPoller {
                          String jsonGdrivePath, String xlsxGdrivePath, String gdriveStatus,
                          String message) {}
 
-    /** Drive 同步結果（Task 280）；未啟用（或連設定都讀不到）時三欄皆為 null。 */
-    record GdriveOutcome(String jsonPath, String xlsxPath, String status) {}
+    /** Task 678 起只同步本輪 JSON。未啟用或讀不到設定時，兩欄皆為 null。 */
+    record GdriveOutcome(String jsonPath, String status) {}
 
     /**
      * 手動觸發一輪的結果（Requirement 63 / Task 280），由 ext 的兩支 {@code /internal/news-poller/*}
@@ -147,6 +148,7 @@ public class NewsPoller {
      * @param upserted  只有 {@code FETCH_AND_EXPORT} 有值；{@code EXPORT_ONLY} 一律 null
      *                  （不是 {@code 0}——那會被讀成「抓了但一筆都沒進」，與「根本沒抓」是不同的事）
      * @param failed    同上
+     * @param xlsxGdrivePath 保留原 API 欄位，Excel 僅留本機，固定為 null
      */
     public record ManualRunResult(
             String status,
@@ -301,7 +303,7 @@ public class NewsPoller {
 
     /**
      * 手動「立即匯出」（Requirement 63 / Task 280）：<b>只重產檔案</b>——不抓取、不寫 {@code news_headline}，
-     * 直接由 DB 現有資料走 {@link #exportPublicInfoJson(String)} 產出兩份檔案並（啟用時）同步 Drive，
+     * 直接由 DB 現有資料走 {@link #exportPublicInfoJson(String)} 產出兩份本機檔案並（啟用時）只同步 JSON 到 Drive，
      * {@code trigger} 標為 {@code manual-export}。用途是改完輸出資料夾／Drive 設定後立刻驗證落點。
      *
      * <p><b>刻意不看 {@code news-scraper.enabled}</b>：那是「要不要自動抓取」的開關，與重產檔案無關；
@@ -310,7 +312,7 @@ public class NewsPoller {
      * 的判斷在該方法第一行、單一來源），<b>不在這裡複製一份判斷、也不比對訊息字串</b>。
      *
      * <p><b>同樣要取得 {@link #running}</b>：它與排程輪寫的是<b>同一組檔名</b>，共用同一個閘門才不會出現
-     * 「排程輪寫到一半、手動輪同時覆寫」的交錯情境。持有時間極短（不抓取），Drive 啟用時上限為兩份各 45 秒。
+     * 「排程輪寫到一半、手動輪同時覆寫」的交錯情境。持有時間極短（不抓取），Drive 啟用時只上傳 JSON，上限 45 秒。
      */
     public ManualRunResult exportNow() {
         if (!running.compareAndSet(false, true)) {
@@ -465,7 +467,7 @@ public class NewsPoller {
 
         // Drive 同步刻意放在上面 try-catch **之外**：本機寫檔失敗時也要能記錄「跳過」狀態，
         // 否則設定頁會停留在上一次的「成功」，顯示過期的好消息（Requirement 50）。
-        GdriveOutcome gdrive = syncToGdrive(writtenFile, xlsxFile, today, trigger);
+        GdriveOutcome gdrive = syncToGdrive(writtenFile, today, trigger);
 
         // outcome 依 writtenFile 決定（已排除 DISABLED——那在方法第一行就早退了）：
         // 非 null → OK；null → FAILED。不得只看「路徑是不是 null」而不分辨早退，那會把 DISABLED 併吃掉。
@@ -473,7 +475,7 @@ public class NewsPoller {
                 writtenFile == null ? ExportStatus.FAILED : ExportStatus.OK,
                 writtenFile == null ? null : writtenFile.toAbsolutePath().toString(), jsonSize,
                 xlsxFile == null ? null : xlsxFile.toAbsolutePath().toString(), xlsxSize,
-                exported, gdrive.jsonPath(), gdrive.xlsxPath(), gdrive.status(), failure);
+                exported, gdrive.jsonPath(), null, gdrive.status(), failure);
     }
 
     /**
@@ -547,21 +549,19 @@ public class NewsPoller {
      * 排程輪與 warmup 忽略這個回傳值。
      *
      * @param localFile 已寫成功的本機 JSON 檔；{@code null} 表示本機這一步就失敗了
-     * @param xlsxFile  已寫成功的本機 Excel 檔；{@code null} 表示那一份沒產出——
-     *                  <b>此時 JSON 那一份仍照常上傳</b>（JSON 是 SRPP 的契約，不能因為 Excel 壞掉就不同步）
-     * @return Drive 落點與狀態；未啟用（或連設定都讀不到）時三欄皆為 {@code null}
+     * @return JSON 的 Drive 落點與狀態，未啟用或讀不到設定時兩欄皆為 {@code null}
      */
-    GdriveOutcome syncToGdrive(Path localFile, Path xlsxFile, LocalDate today, String trigger) {
+    GdriveOutcome syncToGdrive(Path localFile, LocalDate today, String trigger) {
         CrawlerExportPathQuery.GdriveConfig cfg;
         try {
             cfg = exportPathQuery.gdriveConfig(CRAWLER_KEY);
         } catch (Exception e) {
             // 連設定都讀不到就無從得知使用者是否啟用；此時不寫狀態欄（避免在「其實沒啟用」時留下誤導訊息）
             log.warn("讀取 Drive 同步設定失敗（{}），本輪跳過上傳：{}", trigger, e.getMessage());
-            return new GdriveOutcome(null, null, null);
+            return new GdriveOutcome(null, null);
         }
         // 未啟用：完全不呼叫 rclone，也不動狀態欄
-        if (!cfg.enabled()) return new GdriveOutcome(null, null, null);
+        if (!cfg.enabled()) return new GdriveOutcome(null, null);
 
         // 以下都是「已啟用」的情境——無論成功、失敗或跳過，都必須寫狀態欄，
         // 讓 gdrive_last_run_at 恆為「最近一次判斷結果」而非「最近一次成功」。
@@ -575,68 +575,42 @@ public class NewsPoller {
                 // 縱深防禦：business 於 PUT 時已驗過，但 DB 值可能被 psql 直改或跨環境還原繞過 API。
                 // 刻意**不** fallback 到某個預設 Drive 目錄——把檔案倒進使用者雲端硬碟的非預期位置，
                 // 比不上傳更糟（本機的 fallback 是為了「不要不寫」，Drive 沒有這個理由）。
-                skip = "跳過：Drive 目標資料夾不合法（" + cfg.subpath() + "）";
+                skip = "跳過：Drive 目標資料夾不合法";
             }
             if (skip != null) {
                 log.warn("Drive 同步{}（{}）", skip, trigger);
-                recordGdriveStatusQuietly(skip);
-                return new GdriveOutcome(null, null, skip);
+                return recordGdriveStatusQuietly(null, skip);
             }
 
             String jsonDest = gdriveUploader.upload(localFile, cfg.subpath(), "public_info_" + today + ".json");
-            long jsonSize = Files.size(localFile);
-            log.info("Drive 同步成功（{}）：{}（{} bytes）", trigger, jsonDest, jsonSize);
-            String jsonStatus = "成功：" + jsonDest + "（" + jsonSize + " bytes）";
-
-            // xlsx 那一份（Requirement 55 / Task 272）：沒產出就記「跳過」，但 JSON 已上傳的事實不受影響。
-            String xlsxStatus;
-            String xlsxDest = null;
-            if (xlsxFile == null) {
-                xlsxStatus = "跳過：本輪未產生 Excel";
-            } else {
-                try {
-                    String dest = gdriveUploader.upload(xlsxFile, cfg.subpath(), "public_info_" + today + ".xlsx");
-                    long size = Files.size(xlsxFile);
-                    log.info("Drive 同步成功（{}）：{}（{} bytes）", trigger, dest, size);
-                    xlsxStatus = "成功：" + dest + "（" + size + " bytes）";
-                    xlsxDest = dest;
-                } catch (Exception e) {
-                    log.error("Drive 同步 Excel 失敗（{}）：{}", trigger, e.getMessage(), e);
-                    xlsxStatus = "失敗：" + e.getMessage();
-                }
+            if (jsonDest == null || jsonDest.isBlank()) {
+                return recordGdriveStatusQuietly(null, "失敗：未取得 Drive 上傳路徑");
             }
-            // 字串契約沿用 backend 共用元件的 "xlsx …／json …"，且**必須能分辨是哪一份**；
-            // 兩半各自先截斷再合併——合併後才截尾會把 ／json 那一整段切掉。
-            // 注意：正常分支一律以 "xlsx " 起頭，故「xlsx 失敗、json 成功」時整串**不以「失敗」開頭**——
-            // 呼叫端判斷部分失敗必須用「包含」而非「開頭」（Requirement 63）。
-            String merged = halfOf(xlsxStatus, "xlsx ") + "／" + halfOf(jsonStatus, "json ");
-            recordGdriveStatusQuietly(merged);
-            return new GdriveOutcome(jsonDest, xlsxDest, merged);
+            Long jsonSize = sizeOrNull(localFile);
+            String size = jsonSize == null ? "" : "（" + jsonSize + " bytes）";
+            log.info("Drive 同步成功（{}）：{}{}", trigger, jsonDest, size);
+            return recordGdriveStatusQuietly(jsonDest, "成功：" + jsonDest + size);
         } catch (Exception e) {
             log.error("Drive 同步失敗（{}）：{}", trigger, e.getMessage(), e);
-            String status = "失敗：" + e.getMessage();
-            recordGdriveStatusQuietly(status);
-            return new GdriveOutcome(null, null, status);
+            String reason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            return recordGdriveStatusQuietly(null, "失敗：" + reason);
         }
     }
 
-    /** 合併前每半的上限：扣掉 {@code "xlsx "} 與 {@code "／json "} 共 12 字元的固定開銷後對半分。 */
-    private static String halfOf(String status, String prefix) {
-        int max = (512 - 12) / 2;
-        String s = status == null ? "" : status;
-        return prefix + (s.length() <= max ? s : s.substring(0, max - 1) + "…");
-    }
-
-    /**
-     * 回寫狀態欄，<b>其自身的失敗也必須被吞掉</b>（DB 短暫不可用時 UPDATE 會擲例外）。
-     * 「回報上傳結果」這件事本身不能成為新的失敗來源。
-     */
-    private void recordGdriveStatusQuietly(String status) {
+    /** 回應與資料庫顯示同一份狀態，路徑另以完整欄位回傳。回寫失敗不影響同步結果。 */
+    private GdriveOutcome recordGdriveStatusQuietly(String jsonPath, String detail) {
+        String status = "json " + detail;
+        if (status.length() > GDRIVE_STATUS_MAX) {
+            int end = GDRIVE_STATUS_MAX - 1;
+            if (Character.isHighSurrogate(status.charAt(end - 1))) end--;
+            status = status.substring(0, end) + "…";
+        }
         try {
             exportPathQuery.recordGdriveResult(CRAWLER_KEY, status);
         } catch (Exception e) {
             log.warn("回寫 Drive 上傳狀態失敗（不影響本機檔與入庫）：{}", e.getMessage());
         }
+        return new GdriveOutcome(jsonPath, status);
     }
 
     /**

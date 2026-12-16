@@ -28,8 +28,14 @@ public interface RcloneClient {
      */
     List<String> listDirs(String remote, String subpath);
 
+    /** 報表的匯出目的地只接受 JSON。資料庫備份使用獨立的 client。 */
+    static boolean isJsonReport(Path source) {
+        return source != null && source.getFileName() != null
+                && source.getFileName().toString().endsWith(".json");
+    }
+
     /**
-     * 上傳單一檔案並覆寫同名檔，回傳實際落點（{@code <remote>:<subpath>/<destFileName>}）。
+     * 上傳單一 JSON 檔案並覆寫同名檔，回傳實際落點（{@code <remote>:<subpath>/<destFileName>}）。
      *
      * <p>用 {@code copyto}（而非 {@code copy}）以明確指定目的檔名。<b>Drive 側刻意不做本機那套
      * 「tmp ＋ atomic rename」</b>：Drive API 未完成的上傳不會產生可見檔案，且 tmp＋改名會需要

@@ -12,6 +12,8 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.IOException;
@@ -49,8 +51,7 @@ import static org.mockito.Mockito.when;
  *       （只斷言回傳 {@code BUSY} 在「根本沒有互斥」的實作下也會偶然通過，是假綠燈）；</li>
  *   <li>本機寫檔失敗回 {@code FAILED} 而非 {@code OK}——沒有這一條，一次什麼檔都沒產生的匯出
  *       會在前端顯示綠色成功，而驗證落點正是這兩顆按鈕最主要的用途；</li>
- *   <li>「xlsx 上傳失敗、json 上傳成功」時狀態字串<b>不以「失敗」開頭</b>但<b>包含</b>「失敗」——
- *       顯示層若以「開頭」當判準，最常見的那種部分失敗會顯示成完全成功。</li>
+ *   <li>啟用 Drive 後本機繼續寫兩份，同步只傳本輪 JSON，失敗時保留本機檔案。</li>
  * </ul>
  *
  * <p>rclone 一律以 {@link GdriveUploader} 替身注入，不實際連網；DB 一律以 {@link StockSourceQuery}
@@ -391,8 +392,9 @@ class NewsPollerManualExportTest {
         assertThat(ref.get().xlsxPath()).isNull();
         assertThat(outDir.resolve(JSON_NAME)).exists();
         assertThat(outDir.resolve(XLSX_NAME)).doesNotExist();
-        verify(uploader).upload(any(), eq(SUBPATH), eq(JSON_NAME));
-        verify(uploader, never()).upload(any(), anyString(), eq(XLSX_NAME));
+        assertThat(ref.get().gdriveStatus()).startsWith("json 成功：").doesNotContain("xlsx");
+        assertThat(ref.get().xlsxGdrivePath()).isNull();
+        verifyOnlyJsonUploaded();
     }
 
     /** JSON 寫失敗時 xlsx 不寫（Requirement 55 明列的唯一具名例外：本機 JSON 是 SRPP 的權威來源）。 */
@@ -410,41 +412,69 @@ class NewsPollerManualExportTest {
 
     // ===== Drive =====
 
-    /** 兩份都上傳到同一個子路徑，檔名分別為兩個副檔名。 */
-    @Test
-    void Drive啟用時兩份都上傳(@TempDir Path dir) {
-        outputTo(dir);
-        gdriveEnabled();
-        when(uploader.upload(any(), anyString(), anyString())).thenReturn("GDriveOutput:" + SUBPATH);
-
-        NewsPoller.ManualRunResult r = poller.exportNow();
-
-        verify(uploader).upload(any(), eq(SUBPATH), eq(JSON_NAME));
-        verify(uploader).upload(any(), eq(SUBPATH), eq(XLSX_NAME));
-        assertThat(r.gdriveStatus()).contains("xlsx 成功").contains("json 成功");
+    private void verifyOnlyJsonUploaded() {
+        verify(uploader).upload(any(), any(), any());
+        verify(uploader).upload(outDir.resolve(JSON_NAME), SUBPATH, JSON_NAME);
     }
 
-    /**
-     * 「xlsx 上傳失敗、json 上傳成功」時狀態字串為 {@code xlsx 失敗：…／json 成功：…}——
-     * <b>不以「失敗」開頭</b>但<b>包含</b>「失敗」。
-     *
-     * <p>這是顯示層「判準必須是包含而非開頭」的探針：以「開頭」判斷的實作會把這種<b>最常見的
-     * 部分失敗</b>顯示成完全成功，而 {@code xlsxPath} 此時又非 null（本機那份有產出、只是沒上傳成功），
-     * 也不會落進「xlsx 未產出」那個分支。
-     */
-    @Test
-    void xlsx上傳失敗時狀態字串包含失敗但不以失敗開頭(@TempDir Path dir) {
+    @ParameterizedTest
+    @ValueSource(strings = {"manual-export", "manual", "public-rescan"})
+    void 手動匯出與公開資訊重新搜尋均保留本機雙檔並只上傳JSON(String trigger, @TempDir Path dir) {
         outputTo(dir);
         gdriveEnabled();
-        when(uploader.upload(any(), anyString(), eq(JSON_NAME))).thenReturn("GDriveOutput:" + SUBPATH);
-        when(uploader.upload(any(), anyString(), eq(XLSX_NAME))).thenThrow(new RuntimeException("rclone 逾時"));
+        String dest = "GDriveOutput:" + SUBPATH + "/" + JSON_NAME;
+        when(uploader.upload(any(), anyString(), anyString())).thenReturn(dest);
+
+        NewsPoller.ManualRunResult r = switch (trigger) {
+            case "manual-export" -> poller.exportNow();
+            case "manual" -> poller.fetchAndExportNow();
+            case "public-rescan" -> poller.publicRescan();
+            default -> throw new AssertionError(trigger);
+        };
+
+        verifyOnlyJsonUploaded();
+        assertThat(r.status()).isEqualTo("OK");
+        assertThat(Path.of(r.jsonPath())).isEqualTo(outDir.resolve(JSON_NAME)).isNotEmptyFile();
+        assertThat(Path.of(r.xlsxPath())).isEqualTo(outDir.resolve(XLSX_NAME)).isNotEmptyFile();
+        assertThat(r.jsonGdrivePath()).isEqualTo(dest);
+        assertThat(r.xlsxGdrivePath()).isNull();
+        assertThat(r.gdriveStatus()).startsWith("json 成功：" + dest).doesNotContain("xlsx");
+        verify(exportPathQuery).recordGdriveResult(anyString(), eq(r.gdriveStatus()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"scheduled", "warmup"})
+    void 排程與啟動匯出只同步當輪JSON(String trigger, @TempDir Path dir) throws IOException {
+        outputTo(dir);
+        gdriveEnabled();
+        when(uploader.upload(any(), anyString(), anyString())).thenReturn("GDriveOutput:" + SUBPATH + "/" + JSON_NAME);
+        when(xlsxWriter.build(any())).thenAnswer(inv -> realXlsxWriter.build(inv.getArgument(0)));
+
+        ReflectionTestUtils.invokeMethod(poller, "runGuarded", trigger);
+
+        assertThat(triggerInJson(dir)).isEqualTo(trigger);
+        assertThat(triggerInXlsx(dir)).isEqualTo(trigger);
+        verifyOnlyJsonUploaded();
+    }
+
+    @Test
+    void 這輪JSON未產出時不能上傳舊檔或改傳Excel(@TempDir Path dir) throws IOException {
+        outputTo(dir);
+        gdriveEnabled();
+        Files.createDirectories(outDir);
+        Files.writeString(outDir.resolve(JSON_NAME), "{}");
+        Files.writeString(outDir.resolve(XLSX_NAME), "old Excel");
+        when(source.loadTodayPublicInfoForExport(any(), any())).thenThrow(new IllegalStateException("讀取失敗"));
 
         NewsPoller.ManualRunResult r = poller.exportNow();
 
-        assertThat(r.status()).isEqualTo("OK");        // 本機成功、Drive 失敗是可分辨的正常狀態
-        assertThat(r.xlsxPath()).isNotNull();          // 本機 xlsx 有產出，只是沒上傳成功
-        assertThat(r.gdriveStatus()).contains("失敗").doesNotStartWith("失敗");
-        assertThat(r.gdriveStatus()).startsWith("xlsx ");
+        assertThat(r.status()).isEqualTo("FAILED");
+        assertThat(r.gdriveStatus()).startsWith("json 跳過：");
+        assertThat(r.jsonGdrivePath()).isNull();
+        assertThat(r.xlsxGdrivePath()).isNull();
+        verifyNoInteractions(uploader, xlsxWriter);
+        assertThat(Files.readString(outDir.resolve(JSON_NAME))).isEqualTo("{}");
+        assertThat(Files.readString(outDir.resolve(XLSX_NAME))).isEqualTo("old Excel");
     }
 
     /**
@@ -463,6 +493,9 @@ class NewsPollerManualExportTest {
         assertThat(ref.get().status()).isEqualTo("OK");
         assertThat(outDir.resolve(JSON_NAME)).exists();
         assertThat(outDir.resolve(XLSX_NAME)).exists();
-        assertThat(ref.get().gdriveStatus()).contains("失敗");
+        assertThat(ref.get().gdriveStatus()).isEqualTo("json 失敗：授權失效");
+        assertThat(ref.get().jsonGdrivePath()).isNull();
+        assertThat(ref.get().xlsxGdrivePath()).isNull();
+        verifyOnlyJsonUploaded();
     }
 }

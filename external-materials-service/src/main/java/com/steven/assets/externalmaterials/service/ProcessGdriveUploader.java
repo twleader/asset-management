@@ -156,6 +156,11 @@ public class ProcessGdriveUploader implements GdriveUploader {
      */
     @Override
     public String upload(Path localFile, String subpath, String destFileName) {
+        // 僅接受本機同名 JSON，避免把 Excel 改名上傳，並在讀取 rclone 設定前拒絕。
+        if (localFile == null || localFile.getFileName() == null || destFileName == null
+                || !destFileName.endsWith(".json") || !destFileName.equals(localFile.getFileName().toString())) {
+            throw new IllegalArgumentException("Google Drive 只上傳同名 JSON 檔案");
+        }
         ensureConfigCurrent();
         String dest = remote + ":" + (subpath == null || subpath.isBlank() ? "" : subpath + "/") + destFileName;
         List<String> cmd = new ArrayList<>(List.of("rclone", "copyto", localFile.toString(), dest));

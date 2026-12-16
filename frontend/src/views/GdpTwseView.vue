@@ -167,6 +167,7 @@
             </el-input>
           </div>
         </el-form-item>
+        <div v-if="auth.isConfiguredAdmin" class="schedule-hint">{{ driveSyncHint }}</div>
         <div v-if="schedule.gdriveEnabled && schedule.gdriveSubpath" class="schedule-hint">
           Drive 落點：{{ schedule.gdriveRemote || 'GDriveOutput' }}:{{ schedule.gdriveSubpath }}
         </div>
@@ -265,7 +266,7 @@ import {
 import VChart from 'vue-echarts'
 import { bffApi, apiErrorMessage } from '@/api'
 import { showGdriveSelfCheckWarning } from '@/utils/gdriveSelfCheck'
-import { showDualExportResult } from '@/utils/dualExportMessage'
+import { driveSyncHint, showDualExportResult } from '@/utils/dualExportMessage'
 import { useAuthStore } from '@/stores/authStore'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { View, Hide } from '@element-plus/icons-vue'

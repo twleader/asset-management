@@ -81,7 +81,7 @@ public class TradingCalendarExportService {
      * {@link #buildDays(int, CalendarAuthoritySnapshot)}，而 {@link #buildJson} 的輸出是對外契約、形狀不得改變。改接中介模型
      * 只會改變既有輸出、沒有任何好處。只把落檔換成共用元件（取得 tmp＋atomic move 與統一狀態字串）。
      *
-     * <p>Drive 上傳<b>不在此處</b>：本方法沒有 owner 與 Drive 設定，由排程服務負責上傳兩份。
+     * <p>Drive 上傳<b>不在此處</b>：本方法沒有 owner 與 Drive 設定，由排程服務負責同步 JSON。
      *
      * @param year   西元年（1970..2100）
      * @param subpath 相對家目錄根的子路徑（空＝家目錄根）
@@ -100,18 +100,29 @@ public class TradingCalendarExportService {
             String validSubpath,
             CalendarAuthoritySnapshot snapshot) {
         List<DayRow> days = buildDays(year, snapshot);
+        // 兩種格式獨立產生。Excel 渲染失敗時仍要讓排程服務取得本輪 JSON。
+        byte[] json = null;
+        byte[] xlsx = null;
         try {
-            byte[] json = buildJson(year, days, snapshot);
-            byte[] xlsx = buildExcel(year, days);
+            json = buildJson(year, days, snapshot);
+        } catch (IOException | RuntimeException e) {
+            log.warn("交易日曆 JSON 產生失敗 year={}", year, e);
+        }
+        try {
+            xlsx = buildExcel(year, days);
+        } catch (IOException | RuntimeException e) {
+            log.warn("交易日曆 Excel 產生失敗 year={}", year, e);
+        }
+        try {
             // gdriveEnabled=false：本方法只寫本機兩份，Drive 由排程服務處理（見 271.3.2.1）
             var r = dualWriter.write(null, resolveDir(validSubpath), "交易日曆_" + year, json, xlsx, false, null);
             log.info("交易日曆匯出 year={} → {}", year, r.localStatus());
             return TradingCalendarExportDto.RunResponse.builder()
                     // 既有欄位語意不變：指 xlsx 那一份
                     .path(r.xlsxFile() == null ? null : r.xlsxFile().toString())
-                    .sizeBytes(r.xlsxFile() == null ? 0 : (int) Files.size(r.xlsxFile()))
+                    .sizeBytes(r.xlsxFile() == null ? 0 : xlsx.length)
                     .jsonPath(r.jsonFile() == null ? null : r.jsonFile().toString())
-                    .jsonSizeBytes(r.jsonFile() == null ? 0 : (int) Files.size(r.jsonFile()))
+                    .jsonSizeBytes(r.jsonFile() == null ? 0 : json.length)
                     .localStatus(r.localStatus())
                     .year(year)
                     .totalDays(days.size())

@@ -277,6 +277,47 @@ class StockAlertTriggerExportTest {
 
     // ===== 254.10.6 Drive 合併去抖 =====
 
+    private void verifyJsonUploads(int calls) {
+        var paths = ArgumentCaptor.forClass(Path.class);
+        verify(gdrive, times(calls)).syncQuietly(eq(OWNER_A), eq("投資理財/資產管理"), paths.capture());
+        assertThat(paths.getAllValues()).allSatisfy(path ->
+                assertThat(path).isEqualTo(tmp.resolve("input/alert_triggers_1.json")).exists());
+    }
+
+    @Test
+    void JSON寫入失敗時不排上傳也不改傳Excel() throws Exception {
+        var setting = setting(OWNER_A, true, true);
+        when(settingRepo.findByOwnerUserId(OWNER_A)).thenReturn(Optional.of(setting));
+        when(triggerRepo.findByOwnerAndCreatedAtAfter(eq(OWNER_A), any())).thenReturn(List.of());
+        Files.createDirectories(tmp.resolve("input/alert_triggers_1.json"));
+
+        var result = service.runNow(OWNER_A);
+        assertThat(result.file()).isNull();
+        assertThat(result.sizeBytes()).isZero();
+        assertThat(result.xlsxFile()).exists();
+        assertThat(result.gdriveStatus()).startsWith("json 略過");
+        service.exportForTrigger(OWNER_A);
+        assertThat(setting.getGdriveLastStatus()).startsWith("json 略過");
+        verify(gdrive, never()).syncQuietly(anyLong(), any(), any());
+    }
+
+    @Test
+    void 到期重查設定時不得誤傳新目錄內的舊JSON() throws Exception {
+        var original = setting(OWNER_A, true, true);
+        var changed = setting(OWNER_A, true, true);
+        changed.setOutputSubpath("other");
+        Files.writeString(Files.createDirectories(tmp.resolve("other")).resolve("alert_triggers_1.json"), "{}");
+        when(settingRepo.findByOwnerUserId(OWNER_A)).thenReturn(Optional.of(original))
+                .thenReturn(Optional.of(original)).thenReturn(Optional.of(changed));
+        when(triggerRepo.findByOwnerAndCreatedAtAfter(eq(OWNER_A), any())).thenReturn(List.of());
+
+        service.exportForTrigger(OWNER_A);
+
+        await().atMost(java.time.Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(changed.getGdriveLastStatus()).startsWith("json 略過"));
+        verify(gdrive, never()).syncQuietly(anyLong(), any(), any());
+    }
+
     @Test
     void 間隔內連續觸發只上傳一次() {
         enabled(OWNER_A, true);
@@ -291,7 +332,7 @@ class StockAlertTriggerExportTest {
 
         // 三次觸發合併成一次上傳（本機那三次都已即時寫完）
         await().atMost(java.time.Duration.ofSeconds(10))
-                .untilAsserted(() -> verify(gdrive, times(2)).syncQuietly(eq(OWNER_A), any(), any()));   // 1 輪 × 兩份
+                .untilAsserted(() -> verifyJsonUploads(1));
     }
 
     @Test
@@ -306,11 +347,11 @@ class StockAlertTriggerExportTest {
 
         service.exportForTrigger(OWNER_A);   // 立刻上傳（距上次上傳已超過間隔）
         await().atMost(java.time.Duration.ofSeconds(5))
-                .untilAsserted(() -> verify(gdrive, times(2)).syncQuietly(eq(OWNER_A), any(), any()));   // 1 輪 × 兩份
+                .untilAsserted(() -> verifyJsonUploads(1));
 
         service.exportForTrigger(OWNER_A);   // 落在間隔內，且此刻沒有任何執行中的任務
         await().atMost(java.time.Duration.ofSeconds(5))
-                .untilAsserted(() -> verify(gdrive, times(4)).syncQuietly(eq(OWNER_A), any(), any()));   // 2 輪 × 兩份
+                .untilAsserted(() -> verifyJsonUploads(2));
     }
 
     @Test
@@ -325,7 +366,8 @@ class StockAlertTriggerExportTest {
         // 第一次觸發：距上次上傳已超過間隔 → 立刻上傳（延遲 0），這一次寫狀態欄是正確的
         service.exportForTrigger(OWNER_A);
         await().atMost(java.time.Duration.ofSeconds(10))
-                .untilAsserted(() -> verify(gdrive, times(2)).syncQuietly(eq(OWNER_A), any(), any()));   // 1 輪 × 兩份
+                .untilAsserted(() -> assertThat(s.getGdriveLastStatus()).startsWith("json 成功："));
+        verifyJsonUploads(1);
 
         // 擺一個哨兵值，代表「前一次真正成功的落點與時刻」
         LocalDateTime sentinel = LocalDateTime.of(2026, 7, 28, 20, 30);
@@ -336,7 +378,7 @@ class StockAlertTriggerExportTest {
         service.exportForTrigger(OWNER_A);
 
         // 被合併期間兩欄必須原封不動（寫「跳過」「失敗」或任何字樣都會覆蓋掉真正的成功紀錄）
-        verify(gdrive, times(2)).syncQuietly(eq(OWNER_A), any(), any());   // 1 輪 × 兩份
+        verifyJsonUploads(1);
         assertThat(s.getGdriveLastRunAt()).isEqualTo(sentinel);
         assertThat(s.getGdriveLastStatus()).contains("成功：").contains("舊檔.json");
     }
@@ -356,8 +398,11 @@ class StockAlertTriggerExportTest {
 
         assertThat(r.file()).exists();
         assertThat(s.isEnabled()).isFalse();                       // run-now 不改變 enabled
-        verify(gdrive, times(2)).syncQuietly(eq(OWNER_A), any(), any());   // 同步上傳、未被去抖壓住   // 1 輪 × 兩份
+        verifyJsonUploads(1);
         assertThat(r.gdrivePath()).isEqualTo("GDriveOutput:x");
+        assertThat(r.gdriveStatus()).startsWith("json 成功：");
+        assertThat(r.xlsxFile()).exists();
+        assertThat(r.xlsxGdrivePath()).isNull();
     }
 
     @Test
@@ -373,7 +418,7 @@ class StockAlertTriggerExportTest {
 
         // run-now 那次不更新 lastUploadAt，故觸發路徑的排定延遲為 0、立刻上傳（共兩次）
         await().atMost(java.time.Duration.ofSeconds(10))
-                .untilAsserted(() -> verify(gdrive, times(4)).syncQuietly(eq(OWNER_A), any(), any()));   // 2 輪 × 兩份
+                .untilAsserted(() -> verifyJsonUploads(2));
     }
 
     // ===== 254.10.5 匯出失敗不影響觸發本身 =====

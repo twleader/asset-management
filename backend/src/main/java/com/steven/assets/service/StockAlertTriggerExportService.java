@@ -176,7 +176,7 @@ public class StockAlertTriggerExportService {
 
     /** per-owner 的 Drive 去抖狀態：是否已有排定中的任務 ＋ 最近一次<b>實際上傳完成</b>的時刻。 */
     private static final class DriveDebounceState {
-        boolean scheduled;
+        Path pendingJson;  // 非空表示已排定，合併期間只更新本輪成功寫入的路徑
         long lastUploadAtMillis;
     }
 
@@ -250,9 +250,14 @@ public class StockAlertTriggerExportService {
                     triggerRepo.findByOwnerAndCreatedAtAfter(ownerUserId, since);
             // 一次組 payload，兩種格式共用——JSON 是對外契約，xlsx 由同一份 payload 攤出來
             ObjectNode payload = buildPayload(ownerUserId, since, triggers);
-            byte[] data = toJsonBytes(payload);
-            // xlsx 的 render 單獨包 try/catch：新加的 POI 產檔若擲例外而沒被接住，
-            // 會連既有的 JSON（Requirement 54 的對外契約檔）一起弄丟。
+            // 兩種格式獨立產生，任一失敗仍保留另一份本機檔。
+            byte[] data = null;
+            try {
+                data = objectMapper.writerWithDefaultPrettyPrinter()
+                        .writeValueAsString(payload).getBytes(StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                log.warn("警示觸發 JSON 序列化失敗 owner={}：{}", ownerUserId, e.getMessage(), e);
+            }
             byte[] xlsx = null;
             try {
                 xlsx = excelDocRenderer.render(alertTriggersDoc(payload));
@@ -286,25 +291,18 @@ public class StockAlertTriggerExportService {
             s.setLastRunStatus(truncate(dual.localStatus() + "（" + triggers.size() + " 筆觸發）"));
             settingRepo.save(s);
 
-            // 本機檔寫成功之後才上傳，順序不可顛倒。
-            String gdrivePath = null;
-            String gdriveStatus = null;
-            String xlsxGdrivePath = null;
+            GdriveOutputSupport.SyncResult upload = null;
             if (s.isGdriveEnabled()) {
-                if (debounceDriveUpload) {
-                    scheduleDriveUpload(ownerUserId);
+                if (debounceDriveUpload && file != null) {
+                    scheduleDriveUpload(ownerUserId, file);
                 } else {
-                    // run-now：立即上傳，且同樣要上傳兩份
-                    BothUploaded r = uploadBothNow(ownerUserId, s.getGdriveSubpath(),
-                            file, dual.xlsxFile(), false);
-                    gdrivePath = r.jsonPath();
-                    gdriveStatus = r.status();
-                    xlsxGdrivePath = r.xlsxPath();
+                    // 未寫出 JSON 時只回報略過，不能排定延後上傳或拾取上次同名檔。
+                    upload = uploadJsonNow(ownerUserId, s.getGdriveSubpath(), file, false);
                 }
             }
-            return new ExportResult(file, data.length, triggers.size(), gdrivePath, gdriveStatus,
-                    dual.xlsxFile(),
-                    dual.xlsxFile() == null ? 0L : Files.size(dual.xlsxFile()), xlsxGdrivePath);
+            return new ExportResult(file, file == null ? 0L : data.length, triggers.size(),
+                    upload == null ? null : upload.path(), upload == null ? null : upload.jsonStatus(),
+                    dual.xlsxFile(), dual.xlsxFile() == null ? 0L : xlsx.length, null);
         } finally {
             lock.unlock();
         }
@@ -365,16 +363,6 @@ public class StockAlertTriggerExportService {
             putDecimal(n, "dValue", t.getDValue());
         }
         return root;
-    }
-
-    /** 序列化那三行：原地搬出來，一字未改。 */
-    private byte[] toJsonBytes(ObjectNode root) {
-        try {
-            return objectMapper.writerWithDefaultPrettyPrinter()
-                    .writeValueAsString(root).getBytes(StandardCharsets.UTF_8);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
-            throw new IllegalStateException("警示觸發 JSON 序列化失敗：" + e.getMessage(), e);
-        }
     }
 
     /**
@@ -495,39 +483,36 @@ public class StockAlertTriggerExportService {
      * 排定一次 Drive 上傳（觸發路徑專用）。
      *
      * <p><b>一律是「延後至間隔到期的單一排定任務」</b>：該 owner 沒有排定中的任務就 schedule 一個
-     * （延遲 = 距上次上傳完成滿一個間隔所需的時間，已滿則為 0）；已有排定中的任務就<b>什麼都不做</b>
+     * （延遲 = 距上次上傳完成滿一個間隔所需的時間，已滿則為 0）；已有排定中的任務就<b>只更新待上傳路徑</b>
      * ——那個任務到期時會讀最新的檔案，內容自然是最新的。
      *
      * <p><b>被合併的那幾次不碰 {@code gdriveLastRunAt} / {@code gdriveLastStatus}</b>：那兩欄的語意是
      * 「上次<b>上傳</b>的結果」，寫進去會覆蓋掉前一次真正成功的落點與 bytes，並把時間欄寫成一個根本
      * 沒發生過上傳的時刻。使用者要知道「本機即時、Drive 最多延遲約一分鐘」，走 UI 常駐文案，不入庫。
      */
-    private void scheduleDriveUpload(Long ownerUserId) {
+    private void scheduleDriveUpload(Long ownerUserId, Path json) {
         DriveDebounceState st = debounce.computeIfAbsent(ownerUserId, k -> new DriveDebounceState());
         long delay;
         synchronized (st) {
-            if (st.scheduled) return;   // 已有任務排定中：到期時會讀到最新的檔案，不必再排一個
-            st.scheduled = true;
+            boolean scheduled = st.pendingJson != null;
+            st.pendingJson = json;
+            if (scheduled) return;
             long since = System.currentTimeMillis() - st.lastUploadAtMillis;
             delay = Math.max(0L, debounceIntervalMillis - since);
         }
         driveExecutor.schedule(() -> {
+            Path pending;
             synchronized (st) {
-                st.scheduled = false;   // 先清旗標再上傳：上傳期間若有新觸發，會排下一個任務
+                pending = st.pendingJson;
+                st.pendingJson = null;   // 上傳期間若有新觸發，會排下一個任務
             }
             try {
                 StockAlertExportSetting cur = settingRepo.findByOwnerUserId(ownerUserId).orElse(null);
                 if (cur == null || !cur.isGdriveEnabled()) return;
-                // 兩個 Path 在任務內以固定檔名重新解析，**不捕捉排定當下的值**：
-                // 檔名固定、內容為當日全量重寫，故到期時磁碟上那一份必然是最新的。
-                // 若捕捉排定當下的 xlsxFile，第一次觸發剛好 render 失敗（null）時，該視窗內
-                // 後續觸發全被合併掉，到期仍以 null 執行——那天最後一次觸發就再也補不回來。
-                Path dir = resolveDir(cur.getOutputSubpath());
-                Path json = dir.resolve("alert_triggers_" + ownerUserId + ".json");
-                Path xlsx = dir.resolve("alert_triggers_" + ownerUserId + ".xlsx");
-                uploadBothNow(ownerUserId, cur.getGdriveSubpath(),
-                        Files.exists(json) ? json : null,
-                        Files.exists(xlsx) ? xlsx : null, true);
+                // 設定變動時，不能改撿新目錄中未由這一輪寫出的舊檔。
+                Path current = resolveDir(cur.getOutputSubpath()).resolve("alert_triggers_" + ownerUserId + ".json");
+                boolean ready = current.equals(pending) && Files.isRegularFile(pending);
+                uploadJsonNow(ownerUserId, cur.getGdriveSubpath(), ready ? pending : null, ready);
             } catch (Exception e) {
                 log.warn("警示觸發匯出的 Drive 上傳失敗 owner={}：{}", ownerUserId, e.getMessage(), e);
             }
@@ -544,15 +529,11 @@ public class StockAlertTriggerExportService {
      * @param updateDebounceClock run-now 傳 {@code false}——按一次「立即匯出」不該讓觸發路徑的 Drive
      *                            同步靜默停一個間隔
      */
-    private BothUploaded uploadBothNow(Long ownerUserId, String subpath,
-                                       Path jsonFile, Path xlsxFile, boolean updateDebounceClock) {
-        GdriveOutputSupport.SyncResult j = gdrive.syncQuietly(ownerUserId, subpath, jsonFile);
-        GdriveOutputSupport.SyncResult x = xlsxFile == null
-                ? new GdriveOutputSupport.SyncResult(gdrive.skipped("本輪未產生 xlsx"), null)
-                : gdrive.syncQuietly(ownerUserId, subpath, xlsxFile);
-        // 字串契約沿用共用元件的 "xlsx …／json …"；兩半各自先截斷再合併——合併後才截尾會把
-        // ／json 那一整段切掉，違反「必須能分辨是哪一份成功、哪一份失敗」。
-        String merged = truncate("xlsx " + half(x.status()) + "／json " + half(j.status()));
+    private GdriveOutputSupport.SyncResult uploadJsonNow(Long ownerUserId, String subpath,
+                                                         Path jsonFile, boolean updateDebounceClock) {
+        var upload = jsonFile == null
+                ? GdriveOutputSupport.SyncResult.missingJson()
+                : gdrive.syncQuietly(ownerUserId, subpath, jsonFile);
         if (updateDebounceClock) {
             DriveDebounceState st = debounce.computeIfAbsent(ownerUserId, k -> new DriveDebounceState());
             synchronized (st) {
@@ -561,20 +542,10 @@ public class StockAlertTriggerExportService {
         }
         settingRepo.findByOwnerUserId(ownerUserId).ifPresent(cur -> {
             cur.setGdriveLastRunAt(LocalDateTime.now(TW_ZONE));
-            cur.setGdriveLastStatus(merged);
+            cur.setGdriveLastStatus(upload.jsonStatus());
             settingRepo.save(cur);
         });
-        return new BothUploaded(merged, x.path(), j.path());
-    }
-
-    /** 兩份的 Drive 落點與合併後的狀態字串。 */
-    private record BothUploaded(String status, String xlsxPath, String jsonPath) {}
-
-    /** 合併前每半的上限：扣掉 {@code "xlsx "} 與 {@code "／json "} 共 12 字元的固定開銷後對半分。 */
-    private static String half(String s) {
-        if (s == null) return "";
-        int max = (512 - 12) / 2;
-        return s.length() <= max ? s : s.substring(0, max - 1) + "…";
+        return upload;
     }
 
     // ===== 設定讀寫（供 controller）=====

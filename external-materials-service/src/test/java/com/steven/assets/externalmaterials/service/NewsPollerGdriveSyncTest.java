@@ -77,8 +77,10 @@ class NewsPollerGdriveSyncTest {
         when(exportPathQuery.gdriveConfig(anyString()))
                 .thenReturn(CrawlerExportPathQuery.GdriveConfig.disabled());
 
-        poller.syncToGdrive(writtenFile(dir), null, TODAY, "test");
+        var result = poller.syncToGdrive(writtenFile(dir), TODAY, "test");
 
+        assertThat(result.jsonPath()).isNull();
+        assertThat(result.status()).isNull();
         verifyNoInteractions(uploader);
         verify(exportPathQuery, never()).recordGdriveResult(anyString(), anyString());
     }
@@ -89,7 +91,7 @@ class NewsPollerGdriveSyncTest {
         when(exportPathQuery.gdriveConfig(anyString())).thenThrow(new RuntimeException("DB down"));
 
         Path file = writtenFile(dir);
-        assertThatCode(() -> poller.syncToGdrive(file, null, TODAY, "test")).doesNotThrowAnyException();
+        assertThatCode(() -> poller.syncToGdrive(file, TODAY, "test")).doesNotThrowAnyException();
 
         verifyNoInteractions(uploader);
         verify(exportPathQuery, never()).recordGdriveResult(anyString(), anyString());
@@ -105,9 +107,11 @@ class NewsPollerGdriveSyncTest {
         when(uploader.upload(eq(file), eq(SUBPATH), eq("public_info_" + TODAY + ".json")))
                 .thenReturn("GDriveOutput:" + SUBPATH + "/public_info_" + TODAY + ".json");
 
-        poller.syncToGdrive(file, null, TODAY, "test");
+        var result = poller.syncToGdrive(file, TODAY, "test");
 
-        verify(exportPathQuery).recordGdriveResult(anyString(), contains("成功："));
+        assertThat(result.jsonPath()).isEqualTo("GDriveOutput:" + SUBPATH + "/" + file.getFileName());
+        assertThat(result.status()).isEqualTo("json 成功：" + result.jsonPath() + "（" + Files.size(file) + " bytes）");
+        verify(exportPathQuery).recordGdriveResult(anyString(), eq(result.status()));
         assertThat(file).exists();
     }
 
@@ -120,9 +124,9 @@ class NewsPollerGdriveSyncTest {
         when(uploader.upload(any(), anyString(), anyString()))
                 .thenThrow(new RuntimeException("rclone 上傳逾時（45 秒）"));
 
-        assertThatCode(() -> poller.syncToGdrive(file, null, TODAY, "test")).doesNotThrowAnyException();
+        assertThatCode(() -> poller.syncToGdrive(file, TODAY, "test")).doesNotThrowAnyException();
 
-        verify(exportPathQuery).recordGdriveResult(anyString(), contains("失敗："));
+        verify(exportPathQuery).recordGdriveResult(anyString(), contains("json 失敗："));
         assertThat(file).exists();
     }
 
@@ -135,7 +139,7 @@ class NewsPollerGdriveSyncTest {
         doThrow(new RuntimeException("DB down"))
                 .when(exportPathQuery).recordGdriveResult(anyString(), anyString());
 
-        assertThatCode(() -> poller.syncToGdrive(file, null, TODAY, "test")).doesNotThrowAnyException();
+        assertThatCode(() -> poller.syncToGdrive(file, TODAY, "test")).doesNotThrowAnyException();
 
         assertThat(file).exists();
     }
@@ -144,10 +148,10 @@ class NewsPollerGdriveSyncTest {
     void 本機寫檔失敗時跳過上傳但仍寫狀態欄() {
         enabled(SUBPATH);
 
-        poller.syncToGdrive(null, null, TODAY, "test");
+        poller.syncToGdrive(null, TODAY, "test");
 
         verify(uploader, never()).upload(any(), anyString(), anyString());
-        verify(exportPathQuery).recordGdriveResult(anyString(), contains("跳過"));
+        verify(exportPathQuery).recordGdriveResult(anyString(), contains("json 跳過："));
     }
 
     @Test
@@ -157,10 +161,10 @@ class NewsPollerGdriveSyncTest {
         when(uploader.isAvailable()).thenReturn(false);
         when(uploader.remoteName()).thenReturn("GDriveOutput");
 
-        poller.syncToGdrive(writtenFile(dir), null, TODAY, "test");
+        poller.syncToGdrive(writtenFile(dir), TODAY, "test");
 
         verify(uploader, never()).upload(any(), anyString(), anyString());
-        verify(exportPathQuery).recordGdriveResult(anyString(), contains("跳過"));
+        verify(exportPathQuery).recordGdriveResult(anyString(), contains("json 跳過："));
     }
 
     /**
@@ -177,10 +181,11 @@ class NewsPollerGdriveSyncTest {
             when(uploader.isAvailable()).thenReturn(true);
             when(uploader.remoteName()).thenReturn("GDriveOutput");
 
-            poller.syncToGdrive(file, null, TODAY, "test");
+            var result = poller.syncToGdrive(file, TODAY, "test");
 
+            assertThat(result.status()).startsWith("json 跳過：").doesNotContain("null");
             verify(uploader, never()).upload(any(), anyString(), anyString());
-            verify(exportPathQuery).recordGdriveResult(anyString(), contains("跳過"));
+            verify(exportPathQuery).recordGdriveResult(anyString(), contains("json 跳過："));
         }
     }
 
@@ -191,47 +196,47 @@ class NewsPollerGdriveSyncTest {
         Path file = writtenFile(dir);
         when(uploader.upload(any(), anyString(), anyString())).thenReturn("GDriveOutput:投資理財/a..b/x.json");
 
-        poller.syncToGdrive(file, null, TODAY, "test");
+        poller.syncToGdrive(file, TODAY, "test");
 
         verify(uploader).upload(eq(file), eq("投資理財/a..b"), eq("public_info_" + TODAY + ".json"));
     }
 
-    // ===== 雙格式（Requirement 55 / Task 272）=====
-
     @Test
-    void 兩份都存在時上傳兩份且狀態能分辨哪一份(@TempDir Path dir) throws IOException {
-        when(exportPathQuery.gdriveConfig(anyString()))
-                .thenReturn(new CrawlerExportPathQuery.GdriveConfig(true, SUBPATH));
-        when(uploader.isAvailable()).thenReturn(true);
-        when(uploader.upload(any(), anyString(), anyString())).thenReturn("GDriveOutput:x");
+    void 取不到雲端路徑時不回報成功(@TempDir Path dir) throws IOException {
+        enabled(SUBPATH);
+        when(uploader.upload(any(), anyString(), anyString())).thenReturn(null);
 
-        Path json = writtenFile(dir);
-        Path xlsx = dir.resolve("public_info_" + TODAY + ".xlsx");
-        java.nio.file.Files.writeString(xlsx, "xlsx");
+        var result = poller.syncToGdrive(writtenFile(dir), TODAY, "test");
 
-        poller.syncToGdrive(json, xlsx, TODAY, "test");
-
-        // 兩份都上傳，且檔名分別為兩個副檔名
-        org.mockito.ArgumentCaptor<String> names = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(uploader, org.mockito.Mockito.times(2))
-                .upload(any(), org.mockito.ArgumentMatchers.eq(SUBPATH), names.capture());
-        assertThat(names.getAllValues()).anyMatch(n -> n.endsWith(".json")).anyMatch(n -> n.endsWith(".xlsx"));
-        verify(exportPathQuery).recordGdriveResult(anyString(),
-                org.mockito.ArgumentMatchers.matches("(?s)xlsx 成功：.*／json 成功：.*"));
+        assertThat(result.jsonPath()).isNull();
+        assertThat(result.status()).startsWith("json 失敗：").doesNotContain("null");
+        verify(exportPathQuery).recordGdriveResult(anyString(), eq(result.status()));
     }
 
     @Test
-    void xlsx沒產出時JSON那一份仍照常上傳(@TempDir Path dir) throws IOException {
-        // JSON 是 SRPP 的契約，不能因為 Excel 壞掉就不同步
-        when(exportPathQuery.gdriveConfig(anyString()))
-                .thenReturn(new CrawlerExportPathQuery.GdriveConfig(true, SUBPATH));
-        when(uploader.isAvailable()).thenReturn(true);
-        when(uploader.upload(any(), anyString(), anyString())).thenReturn("GDriveOutput:x");
+    void 長路徑僅截斷狀態且回應與資料庫一致(@TempDir Path dir) throws IOException {
+        enabled(SUBPATH);
+        Path file = writtenFile(dir);
+        String destination = "GDriveOutput:" + "路".repeat(500) + "/" + file.getFileName();
+        when(uploader.upload(any(), anyString(), anyString())).thenReturn(destination);
 
-        poller.syncToGdrive(writtenFile(dir), null, TODAY, "test");
+        var result = poller.syncToGdrive(file, TODAY, "test");
 
-        verify(uploader, org.mockito.Mockito.times(1)).upload(any(), anyString(), anyString());
-        verify(exportPathQuery).recordGdriveResult(anyString(), contains("json 成功："));
-        verify(exportPathQuery).recordGdriveResult(anyString(), contains("xlsx 跳過："));
+        assertThat(result.jsonPath()).isEqualTo(destination);
+        assertThat(result.status()).startsWith("json 成功：").hasSize(512).endsWith("…");
+        assertThat(result.status().substring(0, 511)).isEqualTo(("json 成功：" + destination).substring(0, 511));
+        verify(exportPathQuery).recordGdriveResult(anyString(), eq(result.status()));
+    }
+
+    @Test
+    void 長錯誤訊息仍保留失敗原因且不會誤報成功(@TempDir Path dir) throws IOException {
+        enabled(SUBPATH);
+        when(uploader.upload(any(), anyString(), anyString())).thenThrow(new RuntimeException("逾時".repeat(300)));
+
+        var result = poller.syncToGdrive(writtenFile(dir), TODAY, "test");
+
+        assertThat(result.jsonPath()).isNull();
+        assertThat(result.status()).startsWith("json 失敗：逾時").hasSize(512).endsWith("…");
+        verify(exportPathQuery).recordGdriveResult(anyString(), eq(result.status()));
     }
 }

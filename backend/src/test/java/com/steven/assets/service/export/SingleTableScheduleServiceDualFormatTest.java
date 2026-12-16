@@ -53,7 +53,7 @@ import static org.mockito.Mockito.when;
  *
  * <p><b>這四支在 main 上完全沒有測試類</b>（交易紀錄那支另有既有的
  * {@code AssetTransactionExportScheduleServiceTest}），故 270.4 的 (a) 主檔名一致性、
- * (b) 單次查詢、(h) Drive 兩份、(j) owner 隔離對它們是新建。
+ * (b) 單次查詢、(h) Drive 只傳 JSON、(j) owner 隔離對它們是新建。
  *
  * <p>兩個 renderer 與 {@link DualFormatExportWriter} 一律注入<b>真實實例</b>：
  * 換成 mock 就驗不到「兩份檔真的被寫出來」。rclone 以介面替身注入、不實際連網。
@@ -179,11 +179,11 @@ class SingleTableScheduleServiceDualFormatTest {
         verify(excelExportService, never()).exportExchangeRates(anyString(), any(), any());
     }
 
-    // ===== (h) Drive 兩份 =====
+    // ===== (h) Drive 只傳 JSON =====
 
     @Test
-    @DisplayName("啟用 Drive 時上傳兩份、子路徑相同、副檔名各一，狀態能分辨是哪一份")
-    void drive上傳兩份() throws Exception {
+    @DisplayName("啟用 Drive 時只上傳同名 JSON")
+    void drive只傳JSON() throws Exception {
         when(appUserRepo.findById(1L)).thenReturn(Optional.of(adminUser()));
         when(userAdminService.isConfiguredAdmin("admin@example.com")).thenReturn(true);
 
@@ -198,13 +198,11 @@ class SingleTableScheduleServiceDualFormatTest {
         var files = org.mockito.ArgumentCaptor.forClass(Path.class);
         var subs = org.mockito.ArgumentCaptor.forClass(String.class);
         var names = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(rcloneClient, times(2))
-                .copyTo(anyString(), files.capture(), subs.capture(), names.capture());
-        assertThat(subs.getAllValues()).containsExactly("資產管理", "資產管理");
-        assertThat(names.getAllValues()).anyMatch(n -> n.endsWith(".xlsx")).anyMatch(n -> n.endsWith(".json"));
-        assertThat(files.getAllValues().stream().map(f -> f.getFileName().toString()))
-                .anyMatch(n -> n.endsWith(".xlsx")).anyMatch(n -> n.endsWith(".json"));
-        assertThat(s.getGdriveLastStatus()).startsWith("xlsx ").contains("／json ");
+        verify(rcloneClient).copyTo(anyString(), files.capture(), subs.capture(), names.capture());
+        assertThat(subs.getValue()).isEqualTo("資產管理");
+        assertThat(names.getValue()).endsWith(".json");
+        assertThat(files.getValue()).exists().hasFileName(names.getValue());
+        assertThat(s.getGdriveLastStatus()).startsWith("json 成功：").doesNotContain("xlsx");
     }
 
     @Test

@@ -3240,7 +3240,7 @@ BFF（`TodayMarketAnalysisBffController`，`/api/bff/today-market-analysis`）�
       **併發**：兩顆都必須取得既有的 `NewsPoller.running`（`AtomicBoolean`，warmup 與排程輪共用）；取不到即回 `BUSY`、不排隊、不啟第二輪。手動輪持有旗標期間落在同一分鐘的排程輪照既有規則被跳過——既有行為，不增設補償邏輯。
       **逾時**：business→ext 設 **50 秒上限**（`< nginx /api/ 的 proxy_read_timeout 60s`，確保由 business 決定回什麼而非 nginx 回無語意的 504）。逾時回 `RUNNING` 而**非失敗**——ext 是 servlet 容器，request 執行緒不因 client 斷線而中止，那一輪會跑完、檔案照寫。**ext 端不得為配合此上限而中斷抓取、縮短各來源逾時或縮短 Drive 上傳逾時**。逾時分支必須寫在 reactive chain 內（`Mono.timeout` 送出的是 checked `TimeoutException`，`block()` 會把它包成 `RuntimeException`——外層 `catch (TimeoutException)` 是編譯錯誤，`catch (Exception)` 則會把逾時誤判為失敗）；proxy 方法**刻意不加 `@Transactional`**，不把數十秒的 HTTP 呼叫包進資料庫交易。
       **狀態值域**：ext 產生 `OK`（跑完且本機 JSON 寫成功）／`FAILED`（跑了但本機 JSON **寫檔失敗**——判準為結構化的 `ExportStatus` 列舉，即「`jsonPath == null` **且非 `export-enabled=false` 早退**」，不得只看 `jsonPath == null`，那會把 `DISABLED` 併吃掉）／`BUSY`／`DISABLED`；business 於逾時／連線失敗時合成 `RUNNING`／`ERROR`。**`FAILED` 不可省略**——本機寫檔失敗是既有的 graceful 行為（只 `log.warn`、不擲例外），沒有這個值就會把「什麼檔都沒產生」回成 `OK` 並在前端顯示綠色成功。**`DISABLED` 的判準兩顆不同**：「完整跑一輪」看 `news-scraper.enabled`、「只重產檔案」只看 `news-scraper.export-enabled`（前者是「要不要自動抓取」，與重產檔案無關），且一律**直接讀欄位／列舉**、不比對訊息字串。**`enabled=true` 但 `export-enabled=false` 時「完整跑一輪」照跑**（抓取與 upsert 都完成），產檔那一步早退，回 `DISABLED` ＋ `upserted`／`failed` 有值、`jsonPath`／`xlsxPath` 為 null。
-      **顯示層**：`OK` 只代表本機 JSON 那一份成功。`xlsxPath == null`（xlsx 產檔失敗、JSON 照寫）與 `gdriveStatus` **包含**「失敗」／「跳過」（Drive 上傳失敗仍回 `OK`）兩種部分成功，前端一律降為警示樣式並說明是哪一半沒成，**任何分支都不得把 `null` 印進訊息**。**Drive 的判準是「包含」不是「開頭」**——狀態字串一律為 `xlsx …／json …` 的合併格式，「xlsx 上傳失敗、json 成功」時是 `xlsx 失敗：…／json 成功：…`、不以「失敗」開頭，用「開頭」判會讓最常見的部分失敗顯示為完全成功。
+      **顯示層**。OK 只代表本機 JSON 成功。缺少 Excel、Drive 同步失敗或跳過要說明原因，雲端結果只判定 JSON，不顯示空路徑或 null。
       **執行結果不落 DB**（同步回傳前端顯示），故本需求無 Liquibase changeset；Drive 上傳結果仍照既有機制寫 `gdrive_last_run_at`／`gdrive_last_status`。
     - **同步上傳 Google Drive（Requirement 50 / Task 245）**：同頁可另外開啟「同步上傳 Google Drive」並指定 Drive 目標資料夾（樹狀選擇器挑選）。**本機那一份照寫不變**——SRPP 依賴本機 `public_info_<日期>.json`，故 Drive 是附加副本而非替代目標，刻意不提供「只寫 Drive」選項。本機檔寫成功後才以 `rclone copyto` 上傳同一份檔案；上傳為 best-effort（失敗只記 ERROR log ＋ `gdrive_last_status`，不 rollback 本機檔、不中斷 `news_headline` 入庫、不擲例外中斷排程），無 retry queue（每輪重新產檔重新上傳＝天然重試）。設定同樣每輪即時讀取、免重啟。
       - **路徑模型＝Requirement 34／39／41／42 那一套**：DB 只存**相對子路徑** `output_subpath`，實際目錄 = 容器內基底 `EXPORT_OUTPUT_DIR`（預設 `/home/steven`）resolve 之。**關鍵前提：`external-materials-service` 也掛上 `${EXPORT_OUTPUT_DIR_HOST:-/Users/steven}:/home/steven`**（原本只有 business-services 有），使「前端資料夾樹（由 business 的 `browse` 列舉）看得到的目錄」＝「ext 爬蟲寫得到的目錄」；兩服務基底路徑同為 `/home/steven`、同一 host 掛載，否則同義的「輸出資料夾」會在兩服務指向不同實體目錄。原 `/srpp-input` 掛載與 `news-scraper.export-dir` 一併移除（其預設目的地 `/Users/steven/Project/SRPP/data/input` 已落在家目錄內，改以 seed 子路徑 `Project/SRPP/data/input` 表達，host 落點完全相同）。
@@ -4252,9 +4252,9 @@ runScheduled(setting, today)
 
 `buildDays(year, snapshot)` 的三市交易旗標都直接使用 `非週末 && !snapshot.<market>.containsKey(date)`，不得逐日再回呼 `MarketDataService.isXxxTradingDay`；`buildJson(year, days, snapshot)` 的 holidays 也 defensive copy 同一 maps，Excel 只吃同一 `days`。這讓每一年度的 JSON 與 Excel 成為同一 authority version 的原子快照：即使第 2 次 mock 呼叫會失敗或 external 在產檔途中由 DGPA 升級 TWSE，該年度也不會出現前後半混版或 `tw=true` 同時帶 `twHoliday` 的矛盾。某年度建立 snapshot／產檔擲 `RuntimeException` 時仍只失敗該年並繼續另一年；故合法 batch 永遠含兩筆逐年結果並以 200 回報，不會出現第一年檔已落地卻因第二年例外只回整批 5xx，也不會吞掉既有路徑安全 400。
 
-Drive 沿用 Requirement 55 的年度雙檔守門：只有某年 `path` 與 `jsonPath` 都非空才把該年兩份交給 `syncGdriveBoth`；缺任一份時該年兩份都回 `xlsx 略過：…／json 略過：…`，絕不逐檔上傳或從檔名撿舊檔。另一年完整成功仍可成對上傳。聚合狀態先把可用長度公平分配給兩年（Drive 再分配到每年兩種格式），各片段保留 `{year} xlsx`／`{year} json` 前綴後再合併，最後做防禦性總長度截斷。
+Task 678 起兩年各依本輪 jsonPath 決定是否同步該年度 JSON。缺 JSON 的年度略過並顯示原因，不讀舊檔，不影響另一年。本機四檔與 Drive 兩份 JSON 分開聚合，截斷後保留兩年度及各格式結果。
 
-四次 Drive copy 維持同步串行；`ProcessRcloneClient.copyTo` 每次 45 秒上限，故手動鏈路需保留超過 180 秒的可證明預算。`frontend/nginx.conf` 在通用 `location /api/` 之前新增 exact `location = /api/bff/trading-calendar/export`，proxy headers 與 `$bff_upstream$request_uri` 完全同通用區塊，只把 `proxy_read_timeout` 設 240 秒；`bffApi.tradingCalendar.exportToDir` 的 Axios timeout 設 250000 ms。其餘 API 的 60 秒不變。BFF business WebClient 現況無 response timeout，本次不另加較短 gate。
+兩個年度的 JSON 依序上傳，`ProcessRcloneClient.copyTo` 每次上限 45 秒，合計最多 90 秒。保留既有 HTTP 逾時設定，讓查詢及本機產檔也有充裕時間。保留 `frontend/nginx-app.conf` 的精確路徑 `/api/bff/trading-calendar/export` 與 240 秒 `proxy_read_timeout`，由 `frontend/nginx.conf` 引入。Axios 該呼叫維持 250 秒，其餘通用 `/api/` 仍為 60 秒。測試須涵蓋精確路徑與客戶端逾時設定。
 
 `SchedulePublicBffController.JOBS` 的既有「當前年度交易日曆」說明同步改為「命中執行時間即為今年與明年各自同時產出 JSON 與 Excel 兩份（主檔名相同），共四檔」；只改描述，cron、friendly schedule、service 分類與 job 總數不變。`SchedulePublicBffControllerTest` 同時釘住「今年與明年」、「同時產出 JSON 與 Excel 兩份」、「共四檔」，並拒絕舊單年度字串，既有 Requirement 55 全體 Excel 描述守門不得放寬。
 
@@ -7390,6 +7390,12 @@ TransactionView 交易日期變更 / 幣別切到 USD
 
 ## Requirement 55（Task 269–272）：所有自動匯出一律同時產出 JSON 與 Excel（主檔名相同）
 
+### Task 678 報表同步設計（取代 Requirements 50、51、54、55、63 中的 Drive 雙檔上傳與雙檔成功判定）
+
+- 本機仍由同一份資料產出 JSON 和 Excel，各自保留落檔狀態。DualFormatExportWriter 只交出該次成功寫入的 JSON。交易日曆僅依每年 jsonPath 決定是否同步，無資料的年度仍說明原因。警示的立即與延後路徑只交出 JSON，維持原有合併事件與重新查設定機制。NewsPoller 的排程及手動入口共用 JSON 同步流程。匯出用上傳邊界防止非 JSON 檔案送到 rclone，不影響備份 remote、目錄查詢或授權檢查。
+- 既有欄位不改名也不換意義。原本對應 Excel 的 gdrivePath 或 xlsxGdrivePath 留空。警示的 gdrivePath 仍代表 JSON，其他以 jsonGdrivePath 提供 JSON 目的地。本機路徑與下載行為照舊。新單檔結果採「json 成功：…」或 json 加上原失敗、跳過、逾時等狀態，未啟用為 null。未產檔等整輪狀態可保留既有非成功原因。儲存狀態仍受欄長限制，日曆保留兩年度結果，沒有虛構的 Excel 同步段。
+- 前端各匯出頁說明本機保留兩份及雲端只同步 JSON，判定以明確成功前綴為準，保留歷史雙檔狀態的原義。缺本機檔仍警告，雲端失敗或跳過不得顯示成功。BFF 排程說明同步，維持原路由與時間。無資料庫、9090、SRPP 或備份契約異動。
+
 ### 為什麼需要中介模型（不是加一支 xlsx→json 轉換器）
 
 十個自動匯出點裡有七個只有 Excel。這七份的產生方式是 `ExcelExportService`（997 行）與
@@ -7529,8 +7535,7 @@ DualResult write(Long ownerUserId, Path dir, String baseName,
   （`AtomicMoveNotSupportedException` 時 fallback `REPLACE_EXISTING`，沿用既有寫法）。
 - **一份失敗不影響另一份**：兩份各自 try/catch，都嘗試；`localStatus` 如實記「成功／失敗」到副檔名層級。
 - **跨兩檔非原子，明文接受**（見 Requirement 55 驗收條件）。**不實作任何「失敗就刪掉另一份」的路徑。**
-- Drive：**兩份本機都寫成功才上傳**（順序不可顛倒，沿用 Requirement 51 的既有決定）；對同一
-  `gdriveSubpath` 呼叫 `GdriveOutputSupport.syncQuietly` 兩次，兩個結果合併成一句、能分辨是哪一份成功。
+- 已啟用 Drive 時，只對本次寫好的 JSON 呼叫一次 `GdriveOutputSupport.syncQuietly`，Excel 僅在本機保留。
 - **截斷在元件內做，不是呼叫端做**：`localStatus` ≤ 500、`gdriveStatus` ≤ 512（`varchar` 上限，
   實測自運行中 DB）。截斷優先保留「成功／失敗」與副檔名標記，路徑過長時截尾加 `…`。漏截斷的後果是
   JPA save 擲 `DataException`、把一次**本機其實已成功**的匯出記成失敗。
@@ -7590,26 +7595,11 @@ showDualExportResult({ jsonPath, xlsxPath, gdriveStatus, prefix })
   |---|---|---|
   | 1 | 兩個落點皆空 | `warning`「本輪未產出任何檔案」 |
   | 2 | 恰一個為空 | `warning`，列出成功那一份並明講缺哪一種格式 |
-  | 3 | 兩份都有、`gdriveStatus` 非「兩半皆成功」且含「失敗」／「略過」／「跳過」 | `warning` ＋狀態字串 |
-  | 4 | 兩份都有、`gdriveStatus` 非「兩半皆成功」的其餘情形（逾時／暫時未上傳） | `info` ＋狀態字串 |
-  | 5 | 其餘（`gdriveStatus` 為空＝未啟用，或兩半皆成功） | `success`，兩個落點都列出；`gdriveStatus` 非空時一併附上 |
+  | 3 | 兩份都有、`gdriveStatus` 非「JSON 同步成功」且含「失敗」／「略過」／「跳過」 | `warning` ＋狀態字串 |
+  | 4 | 兩份都有、`gdriveStatus` 非「JSON 同步成功」的其餘情形（逾時／暫時未上傳） | `info` ＋狀態字串 |
+  | 5 | 其餘（`gdriveStatus` 為空＝未啟用，或 JSON 同步成功） | `success`，兩個落點都列出；`gdriveStatus` 非空時一併附上 |
 
-- **Drive 的主判準是「兩半是否皆為成功」的白名單，不是列舉關鍵字的黑名單。** 單邊狀態有五種取值
-  （`GdriveOutputSupport`：`成功：…`／`逾時（N 秒）：Drive 端可能已完成…`／`暫時未上傳：Drive API 達每分鐘查詢上限…`／
-  `失敗：…`／`跳過：…`），另有 `DualFormatExportWriter:101` 的 `略過：本機未兩份皆成功，不上傳`。
-  以「含失敗或跳過」當黑名單，**逾時**與**暫時未上傳**會落進綠色 success——那正是本任務要修的同一類說謊。
-  判準：
-
-  ```js
-  const bothOk = /^xlsx 成功：/.test(gd) && gd.includes('／json 成功：')
-  ```
-
-  合併格式 `xlsx <狀態>／json <狀態>` 在三個產生點一致（`DualFormatExportWriter:98-99`、
-  `StockAlertTriggerExportService:553`、`TradingCalendarExportScheduleService:269-270`），
-  **警示觸發頁雖然 json 是主格式，合併字串仍是 `xlsx …／json …`**。
-  **不得簡化成 `gd.includes('成功')`**：「xlsx 失敗、json 成功」時為真，最常見的部分失敗會顯示成綠色。
-  **截斷不破壞此判準**：兩半各自從尾端截至 250 字元後才合併（`DualFormatExportWriter:40-41,170-172`），
-  `成功：` 前綴必存活；反之以尾端特徵（如 `bytes）`）判斷的寫法會在長路徑時失效。
+- 新 Drive 結果只接受 `json 成功：` 前綴，歷史雙檔結果仍以兩段皆成功為準，逾時與速率限制不可誤報成功。
 - **第 3 與第 4 分開，是因為兩者要求使用者做的事不同**：`失敗`／`跳過`／`略過` 是確定沒上去（要人介入）；
   `逾時` 的既有措辭明寫「Drive 端可能已完成，請於下一輪確認」、`暫時未上傳` 明寫「下一輪排程會自動重試」，
   塗成黃色警告等於要使用者為系統會自己處理的事採取行動。**分支 3／4 加上分支 5 末句的「非空時一併附上」，

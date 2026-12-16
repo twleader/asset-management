@@ -199,16 +199,16 @@ class TradingExportGdriveTest {
                 .thenReturn(Optional.of(radarSetting(ADMIN_ID, true, DRIVE_DIR)));
         givenSnapshots(ADMIN_ID);
         when(rcloneClient.copyTo(anyString(), any(), anyString(), anyString()))
-                .thenReturn("GDriveOutput:" + DRIVE_DIR + "/交易雷達_1_x.xlsx");
+                .thenReturn("GDriveOutput:" + DRIVE_DIR + "/交易雷達_1_x.json");
 
         radar.tick();
 
-        // 兩個時間點 × 每次兩份（xlsx ＋ json）＝ 4 次
-        verify(rcloneClient, times(4)).copyTo(anyString(), any(), eq(DRIVE_DIR), anyString());
+        // 兩個時間點各上傳一份 JSON。
+        verifyJsonUploads(2);
         ArgumentCaptor<TradingRadarExportSetting> cap =
                 ArgumentCaptor.forClass(TradingRadarExportSetting.class);
         verify(radarSettingRepo, org.mockito.Mockito.atLeastOnce()).save(cap.capture());
-        assertThat(cap.getValue().getGdriveLastStatus()).startsWith("xlsx 成功：").contains("／json ");
+        assertThat(cap.getValue().getGdriveLastStatus()).startsWith("json 成功：").doesNotContain("xlsx");
     }
 
     @Test
@@ -237,13 +237,15 @@ class TradingExportGdriveTest {
                 .thenReturn(Optional.of(radarSetting(ADMIN_ID, true, DRIVE_DIR)));
         givenSnapshots(ADMIN_ID);
         when(rcloneClient.copyTo(anyString(), any(), anyString(), anyString()))
-                .thenReturn("GDriveOutput:" + DRIVE_DIR + "/交易雷達_1_x.xlsx");
+                .thenReturn("GDriveOutput:" + DRIVE_DIR + "/交易雷達_1_x.json");
 
         TradingRadarExportDto.RunNowResponse r = radar.runNow();
 
         assertThat(Path.of(r.path())).exists();                  // 本機照寫
-        assertThat(r.gdrivePath()).startsWith("GDriveOutput:" + DRIVE_DIR);
-        assertThat(r.gdriveStatus()).startsWith("xlsx 成功：").contains("／json ");
+        assertThat(r.gdrivePath()).isNull();
+        assertThat(r.jsonGdrivePath()).startsWith("GDriveOutput:" + DRIVE_DIR).endsWith(".json");
+        verifyJsonUploads(1);
+        assertThat(r.gdriveStatus()).startsWith("json 成功：").doesNotContain("xlsx");
     }
 
     @Test
@@ -325,17 +327,63 @@ class TradingExportGdriveTest {
                 .thenReturn(Optional.of(calendarSetting(ADMIN_ID, true, DRIVE_DIR)));
         givenCalendarExportWrites();
         when(rcloneClient.copyTo(anyString(), any(), anyString(), anyString()))
-                .thenReturn("GDriveOutput:" + DRIVE_DIR + "/交易日曆_2026.json");
+                .thenAnswer(i -> "GDriveOutput:" + DRIVE_DIR + "/" + i.getArgument(3));
 
         TradingCalendarExportDto.RangeRunResponse r =
                 calendar.runManualForCurrentUser("Downloads");
 
-        assertThat(r.results()).allSatisfy(result -> assertThat(result.path()).contains("Downloads"));
+        assertThat(r.results()).allSatisfy(result -> {
+            assertThat(result.path()).contains("Downloads");
+            assertThat(Path.of(result.path())).exists();
+            assertThat(Path.of(result.jsonPath())).exists();
+            assertThat(result.gdrivePath()).isNull();
+            assertThat(result.jsonGdrivePath()).endsWith("交易日曆_" + result.year() + ".json");
+        });
         verify(calendarExportService).exportYearPairToDir(eq(today().getYear()), eq("Downloads"));
         verify(calendarExportService, never()).exportToDir(anyInt(), anyString());
-        verify(rcloneClient, times(4)).copyTo(anyString(), any(), eq(DRIVE_DIR), anyString());
+        verifyJsonUploads(2);
         assertThat(r.gdriveStatus())
-                .contains(String.valueOf(r.years().get(0)), String.valueOf(r.years().get(1)), "xlsx", "json");
+                .contains(String.valueOf(r.years().get(0)), String.valueOf(r.years().get(1)), "json").doesNotContain("xlsx");
+    }
+
+    private void verifyJsonUploads(int count) {
+        var files = ArgumentCaptor.forClass(Path.class);
+        var names = ArgumentCaptor.forClass(String.class);
+        verify(rcloneClient, times(count)).copyTo(anyString(), files.capture(), eq(DRIVE_DIR), names.capture());
+        for (int i = 0; i < count; i++) {
+            String name = names.getAllValues().get(i);
+            assertThat(name).endsWith(".json");
+            assertThat(files.getAllValues().get(i)).exists().hasFileName(name);
+        }
+        org.mockito.Mockito.verifyNoMoreInteractions(rcloneClient);
+    }
+
+    @Test
+    void 日曆_JSON獨立判斷且長路徑狀態保留兩年() throws Exception {
+        givenCurrentUser(ADMIN_ID);
+        givenUser(ADMIN_ID, "tw.leader@gmail.com", true);
+        when(calendarRepo.findByOwnerUserId(ADMIN_ID))
+                .thenReturn(Optional.of(calendarSetting(ADMIN_ID, true, DRIVE_DIR)));
+        int year = today().getYear();
+        var local = calendarRange(year, "Downloads", true);
+        var first = local.results().getFirst();
+        var next = local.results().getLast();
+        var onlyJson = TradingCalendarExportDto.RunResponse.builder()
+                .year(year).jsonPath(first.jsonPath()).localStatus("xlsx 失敗／json 成功").build();
+        // 即使上次成功的同名檔仍在也不可上傳第二年。
+        var onlyExcel = TradingCalendarExportDto.RunResponse.builder()
+                .year(year + 1).path(next.path()).localStatus("xlsx 成功／json 失敗").build();
+        when(calendarExportService.exportYearPairToDir(year, "Downloads")).thenReturn(
+                new TradingCalendarExportDto.RangeRunResponse(local.years(), List.of(onlyJson, onlyExcel), "部分成功", null));
+        when(rcloneClient.copyTo(anyString(), any(), anyString(), anyString()))
+                .thenReturn("GDriveOutput:" + "長".repeat(600) + "/交易日曆_" + year + ".json");
+
+        var result = calendar.runManualForCurrentUser("Downloads");
+        verifyJsonUploads(1);
+        assertThat(result.results().getFirst().jsonGdrivePath()).endsWith(year + ".json");
+        assertThat(result.results().getLast().jsonGdrivePath()).isNull();
+        assertThat(result.gdriveStatus()).hasSizeLessThanOrEqualTo(512)
+                .contains(year + " 年：json 成功", (year + 1) + " 年：json 略過").doesNotContain("xlsx");
     }
 
     @Test
@@ -359,15 +407,15 @@ class TradingExportGdriveTest {
         when(calendarRepo.findAll()).thenReturn(List.of(s));
         givenCalendarExportWrites();
         when(rcloneClient.copyTo(anyString(), any(), anyString(), anyString()))
-                .thenReturn("GDriveOutput:" + DRIVE_DIR + "/交易日曆_2026.json");
+                .thenAnswer(i -> "GDriveOutput:" + DRIVE_DIR + "/" + i.getArgument(3));
 
         calendar.selfHealOnStartup();
 
         assertThat(s.getLastRunStatus()).contains("xlsx", "json", "年");
-        assertThat(s.getGdriveLastStatus()).contains("xlsx", "json", "年");
+        assertThat(s.getGdriveLastStatus()).contains("json 成功", "年").doesNotContain("xlsx");
         verify(calendarExportService).exportYearPairToDir(eq(today().getYear()), eq("input"));
         verify(calendarExportService, never()).exportToDir(anyInt(), anyString());
-        verify(rcloneClient, times(4)).copyTo(anyString(), any(), eq(DRIVE_DIR), anyString());
+        verifyJsonUploads(2);
     }
 
     @Test
@@ -386,7 +434,7 @@ class TradingExportGdriveTest {
     }
 
     @Test
-    void 日曆_次年authority失敗時只上傳今年雙檔且狀態保留兩年與格式() throws Exception {
+    void 日曆_次年authority失敗時只上傳今年JSON且狀態保留兩年() throws Exception {
         givenCurrentUser(ADMIN_ID);
         givenUser(ADMIN_ID, "tw.leader@gmail.com", true);
         when(calendarRepo.findByOwnerUserId(ADMIN_ID))
@@ -398,10 +446,11 @@ class TradingExportGdriveTest {
 
         TradingCalendarExportDto.RangeRunResponse r = calendar.runManualForCurrentUser("Downloads");
 
-        verify(rcloneClient, times(2)).copyTo(anyString(), any(), eq(DRIVE_DIR), anyString());
-        assertThat(r.results().get(1).gdriveStatus()).contains("xlsx 略過", "json 略過");
+        verifyJsonUploads(1);
+        assertThat(r.results().getFirst().jsonGdrivePath()).endsWith(".json");
+        assertThat(r.results().get(1).gdriveStatus()).startsWith("json 略過");
         assertThat(r.gdriveStatus())
-                .contains(String.valueOf(r.years().get(0)), String.valueOf(r.years().get(1)), "xlsx", "json")
+                .contains(String.valueOf(r.years().get(0)), String.valueOf(r.years().get(1)), "json").doesNotContain("xlsx")
                 .hasSizeLessThanOrEqualTo(512);
     }
 
