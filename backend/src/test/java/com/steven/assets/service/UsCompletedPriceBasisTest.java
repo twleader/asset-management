@@ -164,6 +164,70 @@ class UsCompletedPriceBasisTest {
         assertThat(result.canUseLegacyWithoutEvents()).isFalse();
     }
 
+    @Test void asmlUsesCanonicalCashOnlyWhenTheSameChartProvesEachDeclaredDifference() {
+        for (String item : List.of("2025-07-29 1.856 1.847", "2026-02-10 1.9064 1.883",
+                "2026-04-27 3.16845 3.177", "2026-07-28 2.15072 2.138")) {
+            var fields = item.split(" ");
+            var evidence = body("ASML", DAY);
+            var event = (ObjectNode) evidence.at("/appliedCashEvents/0");
+            event.put("exDate", fields[0]).put("cash", fields[1]).put("chartCash", fields[2]).put("chartSource", "YAHOO");
+            var lookup = asml(evidence, fields[2]);
+            assertThat(lookup.available()).isTrue();
+            assertThat(lookup.snapshot().cashEvents()).singleElement().satisfies(result -> {
+                assertThat(result.cash()).isEqualByComparingTo(fields[1]);
+                assertThat(result.source()).isEqualTo("NASDAQ.stocks");
+            });
+            assertThat(asml(evidence, fields[2] + "0001").reason()).isEqualTo(INVALID);
+            assertThat(asml(evidence, fields[1]).reason()).isEqualTo(INVALID);
+            var old = evidence.deepCopy();
+            ((ObjectNode) old.at("/appliedCashEvents/0")).remove(List.of("chartSource", "chartCash"));
+            assertThat(asml(old, fields[2]).reason()).isEqualTo(INVALID);
+            assertThat(asml(old, fields[1]).available()).isTrue();
+            assertThat(asml(old, new BigDecimal(fields[1]).setScale(3, RoundingMode.HALF_UP).toPlainString())
+                    .available()).isTrue();
+        }
+    }
+
+    @Test void asmlDualEvidenceCannotMoveToAnotherSourceDateCashOrSymbol() {
+        var evidence = body("ASML", DAY);
+        var event = (ObjectNode) evidence.at("/appliedCashEvents/0");
+        event.put("exDate", "2026-07-28").put("cash", "2.15072").put("chartSource", "YAHOO").put("chartCash", "2.138");
+        for (var tampered : List.of(event.deepCopy().put("exDate", "2026-07-29"),
+                event.deepCopy().put("source", "NASDAQ.etf"), event.deepCopy().put("cash", "2.15071"),
+                event.deepCopy().put("chartSource", "OTHER"), event.deepCopy().put("chartCash", "2.139"))) {
+            var changed = evidence.deepCopy();
+            changed.putArray("appliedCashEvents").add(tampered);
+            assertThat(asml(changed, "2.138").reason()).isEqualTo(INVALID);
+        }
+        var other = body("AVGO", DAY);
+        other.set("appliedCashEvents", evidence.path("appliedCashEvents"));
+        var avgo = new Store(other);
+        assertThat(new UsCompletedPriceBasis(avgo, CALENDAR).find("AVGO", DAY, at).reason()).isEqualTo(INVALID);
+        var missing = new Store(evidence);
+        var asml = new UsCompletedPriceBasis(missing, CALENDAR);
+        assertThat(asml.find("ASML", DAY, at).reason()).isEqualTo(INVALID);
+        missing.chartBody = "{}";
+        assertThat(asml.find("ASML", DAY, at).reason()).isEqualTo(INVALID);
+    }
+
+    private Lookup asml(ObjectNode root, String amount) {
+        ObjectNode data = root.deepCopy();
+        var saved = new Store(data);
+        long epoch = LocalDate.parse(data.at("/appliedCashEvents/0/exDate").textValue())
+                .atTime(9, 30).atZone(java.time.ZoneId.of("America/New_York")).toEpochSecond();
+        saved.chartBody = """
+                {"chart":{"error":null,"result":[{"meta":{"symbol":"ASML","currency":"USD",
+                  "exchangeTimezoneName":"America/New_York","dataGranularity":"1d"},
+                  "events":{"dividends":{"%d":{"date":%d,"amount":%s}}}}]}}
+                """.formatted(epoch, epoch, amount);
+        String digest = SrppJcs.sha256Hex(saved.chartBody);
+        var meta = (ObjectNode) SrppJcs.parseStrict(saved.sources.get(2).body());
+        var chart = sourceRecord(meta.put("responseSha256", digest));
+        saved.sources.set(2, chart);
+        saved.receipt = receipt(data.put("chartReceiptSha256", chart.hash()).put("chartSnapshotSha256", digest));
+        return new UsCompletedPriceBasis(saved, CALENDAR).find("ASML", DAY, at);
+    }
+
     @Test void onlyAbsentSourcesOrShortHistoriesCanUseTheSeparateNoEventPath() {
         for (var reason : List.of(MISSING, "US_CHART_CALENDAR_MISMATCH", "FINMIND_STATUS_402", "YAHOO_HTTP_429",
                 "NASDAQ_NO_DATA", "NASDAQ_TRANSPORT_UNAVAILABLE", "FINMIND_COMPLETED_DATE_NOT_PUBLISHED")) {

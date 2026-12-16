@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -51,6 +52,14 @@ public class JdbcUsCompletedPriceBasisRepository implements UsCompletedPriceBasi
                 rs.getObject("attempt_id", UUID.class), rs.getString("symbol"), rs.getObject("completed_date", LocalDate.class),
                 rs.getString("provider"), instant(rs, "captured_at"), rs.getString("response_sha256"), rs.getInt("bytes")),
                 finmindHash, nasdaqHash, yahooHash);
+    }
+
+    @Override
+    public String yahooChart(String receiptHash) {
+        return jdbc.query("""
+                SELECT response_body FROM srpp_us_price_basis_receipt
+                 WHERE receipt_sha256 = ? AND provider = 'YAHOO' AND response_body IS NOT NULL
+                """, rs -> rs.next() ? new String(rs.getBytes(1), StandardCharsets.UTF_8) : null, receiptHash);
     }
 
     @Override

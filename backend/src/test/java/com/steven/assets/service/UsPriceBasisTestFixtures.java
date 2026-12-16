@@ -74,6 +74,7 @@ public final class UsPriceBasisTestFixtures {
 
     static final class Store implements UsCompletedPriceBasisReadPort {
         UsPriceBasisReceipt receipt;
+        String chartBody;
         List<Source> sources;
         List<Dividend> dividends;
 
@@ -97,6 +98,7 @@ public final class UsPriceBasisTestFixtures {
             return Optional.ofNullable(receipt);
         }
         public List<Source> sources(String finmindHash, String nasdaqHash, String yahooHash) { return sources; }
+        public String yahooChart(String hash) { return sources.get(2).hash().equals(hash) ? chartBody : null; }
         public List<Dividend> activeDividends(String symbol, LocalDate after, LocalDate through) { return dividends; }
     }
 

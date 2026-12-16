@@ -23,11 +23,18 @@ public class UsReportPublisher {
     private final UsReportRepository repository;private final UsReportCapturePort capture;private final SrppReportAuthority authority;private final UsReportCalendar calendar;
     private final SrppReportReservationCapture reservations;
     private final SrppStrategyAccountCapture accounts;
+    private final UsTacticalEvidenceCapture tacticalEvidence;
     @Autowired
     public UsReportPublisher(UsReportRepository repository,UsReportCapturePort capture,SrppReportAuthority authority,
-                             UsReportCalendar calendar,SrppReportReservationCapture reservations,SrppStrategyAccountCapture accounts){
+                             UsReportCalendar calendar,SrppReportReservationCapture reservations,SrppStrategyAccountCapture accounts,
+                             UsTacticalEvidenceCapture tacticalEvidence){
+        this.tacticalEvidence=tacticalEvidence;
         this.repository=repository;this.capture=capture;this.authority=authority;this.calendar=calendar;
         this.reservations=reservations;this.accounts=accounts;
+    }
+    UsReportPublisher(UsReportRepository repository,UsReportCapturePort capture,SrppReportAuthority authority,
+                      UsReportCalendar calendar,SrppReportReservationCapture reservations,SrppStrategyAccountCapture accounts){
+        this(repository,capture,authority,calendar,reservations,accounts,null);
     }
     public UsReportPublisher(UsReportRepository repository,UsReportCapturePort capture,SrppReportAuthority authority,UsReportCalendar calendar){
         this(repository,capture,authority,calendar,null,null);
@@ -46,8 +53,10 @@ public class UsReportPublisher {
         }catch(RuntimeException unavailable){
             LOG.warn("US report reservation source unavailable for session {}, keeping the unavailable receipt",date);
         }
+        var tactical = tacticalEvidence == null ? null : tacticalEvidence.read(owner, date);
         var frozen=capture.capture(owner,date,watched,earliest);if(!date.equals(frozen.capturedAt().atZone(UsReportCalendar.NY).toLocalDate())||!calendar.producerWindow(frozen.capturedAt()))throw new UsReportProblem("OUTSIDE_REPORT_WINDOW");
         if(twd)frozen=withOwnerEvidence(frozen,owner,date,model,policy.bundleHash(),reserved);
+        if(tactical!=null)frozen=tactical.bind(frozen,model);
         List<Saved> saved=new ArrayList<>();for(String consumer:List.of("Codex","Claude"))saved.add(publish(new Scope(owner,consumer,"US",date,UsReportRequest.SLOT,policy.bundleHash(),swagger,VERSION),frozen,states.get(consumer),Instant.now()));return List.copyOf(saved);
     }
     private UsReportCapturePort.Frozen withOwnerEvidence(UsReportCapturePort.Frozen frozen,long owner,LocalDate date,

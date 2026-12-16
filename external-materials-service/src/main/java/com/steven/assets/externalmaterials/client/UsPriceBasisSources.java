@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -33,7 +34,11 @@ public final class UsPriceBasisSources implements UsPriceBasisSourcePort {
         if ("NASDAQ".equals(request.provider())) builder.header("Referer", "https://www.nasdaq.com/");
         boolean authenticated = "FINMIND".equals(request.provider()) && !token.isEmpty();
         if (authenticated) builder.header("Authorization", "Bearer " + token);
-        var pending = http.sendAsync(builder.GET().build(), ignored -> new VanguardDividendClient.LimitedBody());
+        var status = new AtomicInteger();
+        var pending = http.sendAsync(builder.GET().build(), info -> {
+            status.set(info.statusCode());
+            return new VanguardDividendClient.LimitedBody();
+        });
         try {
             var response = pending.get(15, TimeUnit.SECONDS);
             byte[] body = response.body();
@@ -42,6 +47,11 @@ public final class UsPriceBasisSources implements UsPriceBasisSourcePort {
             }
             return new Source(response.statusCode(), body);
         } catch (ExecutionException | TimeoutException failure) {
+            // A received Nasdaq status, even with an oversized or truncated body, is not a transport retry.
+            if ("NASDAQ".equals(request.provider()) && (status.get() != 0
+                    || (failure instanceof ExecutionException && !(failure.getCause() instanceof IOException)))) {
+                return new Source(status.get(), null);
+            }
             throw new IOException("US_SOURCE_UNAVAILABLE");
         } finally {
             if (!pending.isDone()) pending.cancel(true);

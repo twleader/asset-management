@@ -147,13 +147,7 @@ class UsPriceBasisProducer {
             boolean etf = "ETF".equals(root.path("chart").path("result").path(0).path("meta")
                     .path("instrumentType").textValue());
             var finmind = official(attempt, "FINMIND", false, receipts);
-            Official nasdaq;
-            try {
-                nasdaq = official(attempt, "NASDAQ", etf, receipts);
-            } catch (Rejected first) {
-                if (!"NASDAQ_NO_DATA".equals(first.getMessage())) throw first;
-                nasdaq = official(attempt, "NASDAQ", !etf, receipts);
-            }
+            var nasdaq = nasdaq(attempt, etf, receipts);
             var close = finmind.price().normalizedClose();
             require(close.compareTo(nasdaq.price().normalizedClose()) == 0, "US_OFFICIAL_CLOSE_UNVERIFIED");
             var events = UsCanonicalCashVerifier.verify(store.cashRecords(symbol, sessions.getFirst(), date, now()));
@@ -164,8 +158,12 @@ class UsPriceBasisProducer {
                     .put("officialClose", decimal(close)).put("verificationMaxDiff", decimal(proof.maxDifference()));
             evidence.putArray("officialCloseReceiptSha256").add(finmind.hash()).add(nasdaq.hash());
             var cash = evidence.putArray("appliedCashEvents");
-            for (var event : events) cash.addObject().put("exDate", event.exDate().toString())
-                    .put("cash", decimal(event.cash())).put("source", event.source());
+            for (var event : events) {
+                var item = cash.addObject().put("exDate", event.exDate().toString())
+                        .put("cash", decimal(event.cash())).put("source", event.source());
+                var chartCash = proof.cashDifferences().get(event.exDate());
+                if (chartCash != null) item.put("chartSource", "YAHOO").put("chartCash", decimal(chartCash));
+            }
             var rows = evidence.putArray("rows");
             for (var bar : proof.rows()) rows.addObject().put("date", bar.date().toString())
                     .put("open", decimal(bar.open())).put("high", decimal(bar.high()))
@@ -179,6 +177,25 @@ class UsPriceBasisProducer {
     }
 
     private record Official(Close price, String hash) {}
+
+    /** One transport retry per attempt, independent of the existing no-data alternate-class lookup. */
+    private Official nasdaq(Attempt attempt, boolean etf, List<Receipt> receipts) throws InterruptedException {
+        boolean retried = false, alternate = false;
+        while (true) {
+            try {
+                return official(attempt, "NASDAQ", alternate ? !etf : etf, receipts);
+            } catch (Rejected failure) {
+                if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                if (!retried && "NASDAQ_TRANSPORT_UNAVAILABLE".equals(failure.getMessage())) {
+                    retried = true;
+                } else if (!alternate && "NASDAQ_NO_DATA".equals(failure.getMessage())) {
+                    alternate = true;
+                } else {
+                    throw failure;
+                }
+            }
+        }
+    }
 
     private Official official(Attempt attempt, String provider, boolean etf, List<Receipt> receipts)
             throws InterruptedException {
@@ -215,11 +232,14 @@ class UsPriceBasisProducer {
         byte[] body = null;
         int status = 0;
         boolean interrupted = false;
+        boolean transport = false;
         try {
             var source = sources.fetch(request);
             status = source.status();
             body = source.body();
-        } catch (IOException | RuntimeException failure) {
+        } catch (IOException unavailable) {
+            transport = true;
+        } catch (RuntimeException failure) {
             // Do not persist exception text. It may contain response headers or credentials.
         } catch (InterruptedException stop) {
             interrupted = true;
@@ -229,8 +249,13 @@ class UsPriceBasisProducer {
         if (body != null) metadata.put("responseSha256", sha256(body));
         var response = new Response(request, at, metadata, body);
         if (status == 200 && body != null && body.length != 0) return response;
+        // Preserve two failed calls even under an identical microsecond clock and with no body.
+        if ("NASDAQ".equals(request.provider())) {
+            metadata.put("requestNumber", 1 + receipts.stream().filter(r -> "NASDAQ".equals(r.provider())).count());
+        }
         String reason = interrupted ? "US_PRICE_BASIS_INTERRUPTED"
                 : status == 404 && "NASDAQ".equals(request.provider()) ? "NASDAQ_NO_DATA"
+                : status == 0 && !transport && "NASDAQ".equals(request.provider()) ? "NASDAQ_RESPONSE_UNAVAILABLE"
                 : status == 0 ? request.provider() + "_TRANSPORT_UNAVAILABLE"
                 : status == 200 ? request.provider() + "_EMPTY_RESPONSE" : request.provider() + "_HTTP_" + status;
         response.seal(receipts, reason);

@@ -166,6 +166,91 @@ class UsPriceBasisProducerTest {
     }
 
     @Test
+    void nasdaqTransportCanRecoverOnceWithoutChangingUrlOrReusingAnOlderAttempt() {
+        producer(request -> {
+            if (calls.size() == 3) throw new IOException("private transport details");
+            return fixture(request);
+        }).captureLatest(AT);
+        assertThat(calls).hasSize(4);
+        assertThat(calls.get(2)).isEqualTo(calls.getLast());
+        var saved = store.saved.getFirst();
+        assertThat(saved.json().path("status").asText()).isEqualTo("VERIFIED");
+        assertThat(saved.receipts()).hasSize(4).allSatisfy(receipt -> {
+            assertThat(receipt.json()).doesNotContain("private transport details");
+            assertThat(json(receipt.json()).path("attemptId").asText()).isEqualTo(saved.attempt().id().toString());
+        });
+        var nasdaq = saved.receipts().stream().filter(r -> "NASDAQ".equals(r.provider())).toList();
+        assertThat(nasdaq).hasSize(2);
+        assertThat(json(nasdaq.getFirst().json()).path("reason").asText()).isEqualTo("NASDAQ_TRANSPORT_UNAVAILABLE");
+        assertThat(nasdaq.getFirst().body()).isNull();
+        assertThat(json(nasdaq.getFirst().json()).path("requestNumber").intValue()).isEqualTo(1);
+        assertThat(json(nasdaq.getLast().json()).propertyStream().map(java.util.Map.Entry::getKey))
+                .containsExactlyInAnyOrder("symbol", "completedDate", "capturedAt", "attemptId", "provider",
+                        "requestStart", "requestEnd", "url", "responseSha256", "reason", "currency",
+                        "sourceCloseText", "normalizedClose");
+        assertThat(saved.json().at("/officialCloseReceiptSha256/1").asText()).isEqualTo(nasdaq.getLast().hash());
+    }
+
+    @Test
+    void exhaustedRetryRetainsBothFailuresEvenWithTheSameClock() {
+        producer(request -> {
+            if ("NASDAQ".equals(request.provider())) throw new IOException();
+            return fixture(request);
+        }).captureLatest(AT);
+        assertThat(calls).hasSize(4);
+        var saved = store.saved.getFirst();
+        assertThat(saved.json().path("reason").asText()).isEqualTo("NASDAQ_TRANSPORT_UNAVAILABLE");
+        assertThat(saved.json().has("rows")).isFalse();
+        assertThat(saved.receipts()).hasSize(4).extracting(Receipt::hash).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void alternateClassDoesNotResetTheTransportBudget() {
+        producer(request -> {
+            if (calls.size() == 4) return new Source(404, bytes("{}"));
+            if ("NASDAQ".equals(request.provider())) throw new IOException();
+            return fixture(request);
+        }).captureLatest(AT);
+        assertThat(calls).hasSize(5);
+        assertThat(calls.get(2)).isEqualTo(calls.get(3));
+        assertThat(calls.getLast().etf()).isFalse();
+        assertThat(store.saved.getFirst().json().path("reason").asText()).isEqualTo("NASDAQ_TRANSPORT_UNAVAILABLE");
+    }
+
+    @Test
+    void nasdaqHttpContentRuntimeAndInterruptErrorsDoNotCauseTransportRetries() {
+        for (var failed : List.of(new Source(429, bytes("{}")), new Source(503, null),
+                new Source(200, bytes("{")), new Source(200, null), new Source(200, bytes("{}")))) {
+            calls.clear();
+            store.saved.clear();
+            producer(r -> "NASDAQ".equals(r.provider()) ? failed : fixture(r)).captureLatest(AT);
+            assertThat(calls).hasSize(3);
+            assertThat(store.saved.getFirst().json().path("status").asText()).isEqualTo("UNAVAILABLE");
+        }
+        calls.clear();
+        store.saved.clear();
+        producer(r -> {
+            if ("NASDAQ".equals(r.provider())) throw new IllegalStateException();
+            return fixture(r);
+        }).captureLatest(AT);
+        assertThat(calls).hasSize(3);
+        assertThat(store.saved.getFirst().json().path("reason").asText()).isEqualTo("NASDAQ_RESPONSE_UNAVAILABLE");
+        calls.clear();
+        store.saved.clear();
+        try {
+            producer(r -> {
+                if ("NASDAQ".equals(r.provider())) throw new InterruptedException();
+                return fixture(r);
+            }).captureLatest(AT);
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+            assertThat(calls).hasSize(3);
+            assertThat(store.saved.getFirst().json().path("reason").asText()).isEqualTo("US_PRICE_BASIS_INTERRUPTED");
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
     void onlyAnAbsentNasdaqClassCanUseItsAlternate() {
         var producer = producer(request -> {
             if ("NASDAQ".equals(request.provider()) && request.etf()) return new Source(404, bytes("{}"));
