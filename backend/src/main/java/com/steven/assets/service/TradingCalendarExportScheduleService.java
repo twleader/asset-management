@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * 交易日曆每日排程自動匯出（Requirement 37 / Task 185）。
  *
- * <p>每個使用者可各自設定啟用開關、每日執行時分、格式（json/excel）、輸出相對子路徑。比照
+ * <p>每個使用者可各自設定啟用開關、每日執行時分、輸出相對子路徑。比照
  * {@link ExportScheduleService} 的「每分鐘 poll ＋ 當日 guard ＋ 開機自癒補跑」機制。
  *
  * <p>租戶隔離：GET/PUT 走 HTTP（BFF→business），由 {@code TenantFilterAspect} 自動 owner-scoped 到本人；
@@ -105,7 +105,7 @@ public class TradingCalendarExportScheduleService {
     }
 
     /**
-     * 手動匯出（{@code POST /api/trading-calendar-export/run}）：本機照寫，Drive 已啟用時另上傳一份。
+     * 手動匯出（{@code POST /api/trading-calendar-export/run}）：本機照寫，Drive 已啟用時只上傳每個年度的 JSON。
      *
      * <p><b>本頁沒有 run-now</b>，手動匯出就是這一支，故它也必須上傳——否則使用者只能等排程才知道
      * Drive 設定對不對（這正是 Task 241 在爬蟲頁缺 run-now 造成的實際不便）。
@@ -190,7 +190,10 @@ public class TradingCalendarExportScheduleService {
             // last_run_date 這個當日 guard 也寫不進去，該筆排程從到點起每分鐘重試到午夜。
             s.setLastRunStatus(truncate("失敗：" + e.getMessage(), STATUS_MAX));
             log.warn("交易日曆排程匯出失敗 owner={}：{}", s.getOwnerUserId(), e.getMessage(), e);
-            syncGdrive(s, null); // 本機失敗＝不上傳；已啟用時仍寫狀態欄，否則會停在上一次的成功
+            if (s.isGdriveEnabled()) {
+                s.setGdriveLastRunAt(LocalDateTime.now(TW_ZONE));
+                s.setGdriveLastStatus(gdrive.skipped("本輪未產生本機檔案"));
+            }
         } finally {
             s.setLastRunDate(today);
             s.setLastRunAt(LocalDateTime.now(TW_ZONE));
@@ -208,53 +211,22 @@ public class TradingCalendarExportScheduleService {
         return ctx.getEffectiveUserId();
     }
 
-    /**
-     * 本機檔寫成功後的 Drive 同步（best-effort，Requirement 51 / Task 244）。
-     *
-     * <p><b>順序不可顛倒</b>：本機那一份是既有的留存機制，必須先確定它寫成功才上傳；本機失敗時傳
-     * {@code null} ——完全不上傳，絕不上傳前一次的舊檔，但已啟用時仍寫狀態欄說明原因。
-     *
-     * <p>不擲例外、不改既有 {@code lastRunStatus}——「本機成功、Drive 失敗」是正常且必須可分辨的狀態。
-     * owner 權限在 {@code syncQuietly} 內<b>每一輪重驗</b>（背景排程沒有 request context）。
-     *
-     * <p><b>只改記憶體中的欄位、不自行 save</b>：排程路徑由 {@code runScheduled} 的 finally 一併寫入，
-     * 手動路徑由 {@link #saveQuietly} 寫入。
-     */
-    /** {@code last_run_status} 的欄位上限（實測自運行中 DB，{@code varchar(500)}）。 */
     private static final int STATUS_MAX = 500;
-    /** {@code gdrive_last_status} 的欄位上限（實測自運行中 DB）。 */
     private static final int GDRIVE_STATUS_MAX = 512;
-    /** 合併前每半的上限：扣掉 {@code "xlsx "} 與 {@code "／json "} 共 12 字元的固定開銷後對半分。 */
-    private static final int GDRIVE_HALF_MAX = (GDRIVE_STATUS_MAX - 12) / 2;
 
-    /**
-     * 上傳<b>兩份</b>到同一個 Drive 子路徑（Requirement 55 / Task 271.3.2.1）。
-     *
-     * <p>{@code exportToDir} 的簽章不含 owner 與 Drive 設定，結構上走不到
-     * {@code DualFormatExportWriter} 的 Drive 段，故本匯出點與警示觸發同型：狀態字串的合併與截斷
-     * 必須自己做。字串契約沿用共用元件的 {@code "xlsx …／json …"}，兩半<b>各自先截斷再合併</b>
-     * ——合併後才截尾會把 {@code ／json …} 整段切掉，違反「必須能分辨是哪一份」。
-     */
-    /** 兩份的 Drive 落點與合併後的狀態字串。 */
-    private record BothUploaded(String status, String xlsxPath, String jsonPath) {}
-
+    /** 本機每年保留雙格式，雲端只依各年本次 JSON 結果獨立判斷。 */
     private TradingCalendarExportDto.RangeRunResponse attachDrive(
             TradingCalendarExportDto.RangeRunResponse local, TradingCalendarExportSchedule setting) {
         if (setting == null || !setting.isGdriveEnabled()) return local;
         List<TradingCalendarExportDto.RunResponse> results = new ArrayList<>(2);
         for (TradingCalendarExportDto.RunResponse r : local.results()) {
-            BothUploaded uploaded;
-            if (r.path() != null && r.jsonPath() != null) {
-                uploaded = syncGdriveBoth(setting, Path.of(r.path()), Path.of(r.jsonPath()));
-            } else {
-                String skipped = "xlsx 略過：" + r.year() + " 年本機雙格式未完整／json 略過："
-                        + r.year() + " 年本機雙格式未完整";
-                uploaded = new BothUploaded(skipped, null, null);
-            }
+            var uploaded = r.jsonPath() == null || r.jsonPath().isBlank()
+                    ? GdriveOutputSupport.SyncResult.missingJson()
+                    : gdrive.syncQuietly(setting.getOwnerUserId(), setting.getGdriveSubpath(), Path.of(r.jsonPath()));
             results.add(TradingCalendarExportDto.RunResponse.builder()
                     .path(r.path()).sizeBytes(r.sizeBytes()).jsonPath(r.jsonPath()).jsonSizeBytes(r.jsonSizeBytes())
                     .year(r.year()).totalDays(r.totalDays()).localStatus(r.localStatus())
-                    .gdrivePath(uploaded.xlsxPath()).jsonGdrivePath(uploaded.jsonPath()).gdriveStatus(uploaded.status())
+                    .jsonGdrivePath(uploaded.path()).gdriveStatus(uploaded.jsonStatus())
                     .build());
         }
         String gdriveStatus = TradingCalendarExportService.aggregateStatus(
@@ -264,34 +236,9 @@ public class TradingCalendarExportScheduleService {
         return new TradingCalendarExportDto.RangeRunResponse(local.years(), results, local.localStatus(), gdriveStatus);
     }
 
-    private BothUploaded syncGdriveBoth(TradingCalendarExportSchedule s,
-                                        Path xlsxFile, Path jsonFile) {
-        if (!s.isGdriveEnabled()) return null;
-        GdriveOutputSupport.SyncResult x =
-                gdrive.syncQuietly(s.getOwnerUserId(), s.getGdriveSubpath(), xlsxFile);
-        GdriveOutputSupport.SyncResult j =
-                gdrive.syncQuietly(s.getOwnerUserId(), s.getGdriveSubpath(), jsonFile);
-        String merged = "xlsx " + truncate(x.status(), GDRIVE_HALF_MAX)
-                + "／json " + truncate(j.status(), GDRIVE_HALF_MAX);
-        s.setGdriveLastRunAt(LocalDateTime.now(TW_ZONE));
-        s.setGdriveLastStatus(merged);
-        // 兩個落點都要回：既有 gdrivePath 指 xlsx、新增的 jsonGdrivePath 指 json。
-        // 只回 xlsx 會讓 jsonGdrivePath 恆為 null，前端無從分辨「沒上傳」與「有上傳但沒回報」。
-        return new BothUploaded(merged, x.path(), j.path());
-    }
-
     private static String truncate(String s, int max) {
         if (s == null) return null;
         return s.length() <= max ? s : s.substring(0, max - 1) + "…";
-    }
-
-    private GdriveOutputSupport.SyncResult syncGdrive(TradingCalendarExportSchedule s, Path localFile) {
-        if (!s.isGdriveEnabled()) return null;
-        GdriveOutputSupport.SyncResult r =
-                gdrive.syncQuietly(s.getOwnerUserId(), s.getGdriveSubpath(), localFile);
-        s.setGdriveLastRunAt(LocalDateTime.now(TW_ZONE));
-        s.setGdriveLastStatus(r.status());
-        return r;
     }
 
     /** 「回報結果」這件事本身不能成為新的失敗來源（DB 短暫不可用時 save 會擲例外）。 */

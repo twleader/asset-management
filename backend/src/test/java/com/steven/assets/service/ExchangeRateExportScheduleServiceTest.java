@@ -207,11 +207,18 @@ class ExchangeRateExportScheduleServiceTest {
     @Test void getReturnsInvalidStoredDrivePathWithoutValidationOrSelfCheck() {
         var r=row(1,8);r.setGdriveSubpath("/bad");assertThat(service.getForCurrentUser().schedules().getFirst().gdriveSubpath()).isEqualTo("/bad");verifyNoInteractions(check);
     }
-    @Test void configuredAdminUploadsBothFormatsAndReportsDrivePaths() {
+    @Test void configuredAdminKeepsBothLocallyAndUploadsOnlyJson() {
         configured(1,true);var r=row(1,0);r.setGdriveEnabled(true);r.setGdriveSubpath("drive");
         when(rclone.copyTo(anyString(),any(),anyString(),anyString())).thenAnswer(i -> "GDriveOutput:drive/"+i.getArgument(3));
-        var result=service.runNowForCurrentUser(1L);assertThat(result.gdrivePath()).endsWith(".xlsx");assertThat(result.jsonGdrivePath()).endsWith(".json");
-        verify(rclone,times(2)).copyTo(eq("GDriveOutput"),any(),eq("drive"),anyString());assertThat(r.getGdriveLastStatus()).contains("成功");
+        var result = service.runNowForCurrentUser(1L);
+        assertThat(Path.of(result.path())).exists();
+        Path json = Path.of(result.jsonPath());
+        assertThat(json).exists();
+        assertThat(result.gdrivePath()).isNull();
+        assertThat(result.jsonGdrivePath()).endsWith(".json");
+        verify(rclone).copyTo("GDriveOutput", json, "drive", json.getFileName().toString());
+        verifyNoMoreInteractions(rclone);
+        assertThat(r.getGdriveLastStatus()).startsWith("json 成功：").doesNotContain("xlsx");
     }
     @Test void backgroundRechecksDriveOwnerButKeepsLocalFilesOnDenial() {
         configured(1,false);var r=row(1,0);r.setGdriveEnabled(true);r.setGdriveSubpath("drive");service.tick();

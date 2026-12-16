@@ -340,6 +340,31 @@ class IndexExportScheduleServiceTest {
     }
 
     @Test
+    void eachMarketKeepsItsExcelAndUploadsOnlyItsJson() {
+        var user = AppUser.builder().id(OWNER).email("owner@example.com").build();
+        when(appUserRepository.findById(OWNER)).thenReturn(Optional.of(user));
+        when(userAdminService.isConfiguredAdmin(user.getEmail())).thenReturn(true);
+        when(store.manual(77L, OWNER)).thenReturn(Optional.of(new IndexExportScheduleCapture(
+                77L, OWNER, "saved", false, 8, 15, null, "reports", true, "Reports", 6, List.of("SPX", "TWSE"))));
+        when(excelExportService.indexDailyDoc(eq("SPX"), any(), any())).thenReturn(doc("SPX"));
+        when(excelExportService.indexDailyDoc(eq("TWSE"), any(), any())).thenReturn(doc("TWSE"));
+        when(rcloneClient.copyTo(eq("TestDrive"), any(), eq("Reports"), any()))
+                .thenAnswer(i -> "TestDrive:Reports/" + i.getArgument(3));
+
+        var result = service.runNowForCurrentUser(77L);
+        assertThat(result.results()).hasSize(2).allSatisfy(row -> {
+            assertThat(Path.of(row.path())).exists();
+            Path json = Path.of(row.jsonPath());
+            assertThat(json).exists();
+            assertThat(row.gdrivePath()).isNull();
+            assertThat(row.jsonGdrivePath()).isEqualTo("TestDrive:Reports/" + json.getFileName()).endsWith(".json");
+            assertThat(row.gdriveStatus()).startsWith("json 成功：");
+            verify(rcloneClient).copyTo("TestDrive", json, "Reports", json.getFileName().toString());
+        });
+        org.mockito.Mockito.verifyNoMoreInteractions(rcloneClient);
+    }
+
+    @Test
     void placeholderRunNowReturnsBadRequestAndDoesNotWriteLastRun() {
         when(store.manual(88L, OWNER)).thenReturn(Optional.of(new IndexExportScheduleCapture(
                 88L, OWNER, null, false, 8, 0, null, "input", false, null, null, List.of())));

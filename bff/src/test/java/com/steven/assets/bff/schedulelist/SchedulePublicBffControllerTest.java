@@ -355,6 +355,15 @@ class SchedulePublicBffControllerTest {
     }
 
     @Test
+    void 九個報表排程都說明本機保留雙格式與雲端只同步JSON() {
+        assertThat(jobs()).filteredOn(j -> "每日匯出排程檢查".equals(j.name())
+                        || "交易日曆每日匯出排程檢查".equals(j.name()) || "財經新聞抓取".equals(j.name()))
+                .hasSize(9)
+                .allSatisfy(job -> assertThat(job.description())
+                        .contains("本機", "同時產出 JSON 與 Excel 兩份", "啟用 Google Drive 同步後只上傳 JSON"));
+    }
+
+    @Test
     @DisplayName("交易日曆那一條不得再宣稱「以其格式（JSON／Excel）」——二選一已被拆掉")
     void 交易日曆不再宣稱二選一() {
         assertThat(jobs()).noneMatch(j -> j.description() != null

@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 /**
  * {@link ProcessGdriveUploader} 的 config 重新載入行為，以及 invalid_client 分類判斷
@@ -46,6 +47,19 @@ class ProcessGdriveUploaderReloadTest {
 
     private static ProcessGdriveUploader newUploader() {
         return new ProcessGdriveUploader(REMOTE);
+    }
+
+    @Test
+    void 上傳入口在讀取設定前拒絕非JSON來源或目的檔名() {
+        ProcessGdriveUploader uploader = newUploader();
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> uploader.upload(tmp.resolve("test.xlsx"), "out", "test.xlsx"));
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> uploader.upload(tmp.resolve("test.xlsx"), "out", "test.json"));
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> uploader.upload(tmp.resolve("test.json"), "out", "test.xlsx"));
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> uploader.upload(tmp.resolve("test.json"), "out", "other.json"));
     }
 
     // ===== reloadIfSourceChanged（比照 443.7／ProcessRcloneClientReloadTest）=====

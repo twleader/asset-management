@@ -238,7 +238,16 @@ public class GdriveOutputSupport {
      * 同步結果。{@code status} 一律有值（成功／逾時／失敗／跳過皆須寫入狀態欄）；
      * {@code path} 只有實際上傳成功時才有值，供 run-now 回報落點。
      */
-    public record SyncResult(String status, String path) {}
+    public record SyncResult(String status, String path) {
+        /** 本機狀態仍分兩種格式。Drive 狀態只描述本輪 JSON，連同前綴一起限制長度。 */
+        public String jsonStatus() {
+            return truncate("json " + status);
+        }
+
+        public static SyncResult missingJson() {
+            return new SyncResult("略過：本輪未產生本機 JSON", null);
+        }
+    }
 
     /**
      * 本機檔已寫好之後的 Drive 同步：<b>絕不擲例外</b>，回傳可直接寫進 {@code gdrive_last_status} 的字串。
@@ -276,6 +285,9 @@ public class GdriveOutputSupport {
             return new SyncResult(skipped("未設定 Drive 目標資料夾"), null);
         }
 
+        if (!RcloneClient.isJsonReport(localFile)) {
+            return new SyncResult(skipped("報表僅同步 JSON"), null);
+        }
         String destFileName = localFile.getFileName().toString();
         try {
             String dest = rcloneClient.copyTo(remote, localFile, sub, destFileName);

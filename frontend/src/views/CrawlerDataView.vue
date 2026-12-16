@@ -187,7 +187,7 @@
 
         </div>
 
-        <!-- Google Drive 同步（Task 241）：本機照寫不變，這裡只是額外多上傳一份副本 -->
+        <!-- Google Drive 同步（Task 241）：本機保留雙檔，雲端僅同步 JSON -->
         <div class="path-row gdrive-row">
           <span class="field-label">同步 Google Drive</span>
           <el-switch v-model="outputSettingDialog.draft.gdriveEnabled" :disabled="savingExportPath || (!auth.isAdmin)" />
@@ -208,8 +208,7 @@
         </div>
 
         <div class="path-hint">
-          開啟後，每輪除了寫入上面的本機資料夾，會<strong>再上傳一份同樣的檔案</strong>到
-          Google Drive 的所選資料夾。<strong>本機那一份永遠照寫、不受影響</strong>（SRPP 退休規劃專案讀的是本機檔）。
+          {{ driveSyncHint }}SRPP 退休規劃專案讀取本機的 JSON。
           <template v-if="outputSettingDialog.draft.gdriveEnabled && outputSettingDialog.draft.gdriveSubpath">
             <br />Drive 落點：
             <code>{{ outputSettingDialog.draft.gdriveRemote }}:{{ outputSettingDialog.draft.gdriveSubpath }}/public_info_{{ today }}.json</code>
@@ -275,8 +274,7 @@
           <div class="path-hint">
             「立即匯出」＝<strong>只重產檔案</strong>（不重新抓取），內容與上一輪相同、適合改完設定後驗證落點，秒回；
             「立即抓取並匯出」＝<strong>完整跑一輪</strong>（重新抓新聞與公開資訊快照 → 入庫 → 產檔），會有最新資料。
-            兩者都會產出 <code>.json</code> 與 <code>.xlsx</code> <strong>兩份</strong>，檔名與目錄和排程輪完全相同
-            （同日覆寫當天那一份）；Google Drive 同步已啟用時，<strong>兩份都會上傳</strong>。
+            兩種操作都使用排程的檔名與目錄，當天重複匯出會覆寫同名檔案。{{ driveSyncHint }}
             上一輪還在跑時會提示「尚未結束」並略過，不會同時跑兩輪。
           </div>
         </template>
@@ -325,6 +323,7 @@ import { cloneExportSetting, replaceExportSetting } from '@/utils/exportSettingD
 import dayjs from 'dayjs'
 import { ElMessage } from 'element-plus'
 import { bffApi, apiErrorMessage } from '@/api'
+import { driveSyncHint, showDualExportResult } from '@/utils/dualExportMessage'
 import { showGdriveSelfCheckWarning } from '@/utils/gdriveSelfCheck'
 import { useAuthStore } from '@/stores/authStore'
 
@@ -417,7 +416,7 @@ async function saveSchedule() {
 // --- 輸出檔案路徑設定（Task 212；Drive 同步為 Task 241）---
 const exportPath = reactive({
   outputSubpath: '', baseDir: '', absolutePath: '', updatedAt: null,
-  // Google Drive 同步（Task 241）：本機一律照寫，這裡只控制「要不要多上傳一份副本」
+  // Google Drive 同步（Task 241）：僅控制 JSON 上傳
   gdriveEnabled: false, gdriveSubpath: '', gdriveRemote: '',
   gdriveLastRunAt: null, gdriveLastStatus: ''
 })
@@ -546,7 +545,8 @@ function showManualResult(r) {
     // FAILED（跑了但檔案沒寫成）／ERROR（根本沒呼叫到爬蟲服務）才是真的失敗；
     // BUSY（沒啟動）／RUNNING（還在背景跑）／DISABLED（功能被關）用紅色會讓人以為要補救。
     const fn = (r.status === 'FAILED' || r.status === 'ERROR') ? ElMessage.error : ElMessage.warning
-    fn(r.message || '爬蟲未執行')
+    const reason = r.message || '爬蟲未執行'
+    fn(r.gdriveStatus ? `${reason}；Google Drive：${r.gdriveStatus}` : reason)
     return
   }
 
@@ -555,20 +555,10 @@ function showManualResult(r) {
     r.upserted == null ? null : `入庫 ${r.upserted} 筆`
   ].filter(Boolean).join('、')
 
-  // OK 只代表「本機 JSON 那一份」寫成功，另有兩種部分成功必須看得出來：
-  // (a) xlsx 沒產出（產檔失敗時 JSON 仍照寫）；(b) Drive 上傳失敗或跳過。
-  if (!r.xlsxPath) {
-    ElMessage.warning(`${counts}；已匯出 ${r.jsonPath}，但 Excel 這一份本輪未產出（不影響 SRPP 讀的 JSON）`)
-    return
-  }
-  // 判準是「包含」不是「開頭」——狀態字串是 `xlsx …／json …` 的合併格式，
-  // 「xlsx 上傳失敗、json 成功」時整串以 `xlsx ` 起頭而非「失敗」，用開頭判會顯示成完全成功。
-  const gd = r.gdriveStatus || ''
-  if (gd.includes('失敗') || gd.includes('跳過')) {
-    ElMessage.warning(`${counts}；本機兩份已寫出，但 Google Drive 同步未全部成功：${gd}`)
-    return
-  }
-  ElMessage.success(`${counts}；已匯出 ${r.jsonPath} 與 ${r.xlsxPath}`)
+  // OK 只代表本機 JSON 已寫出，Excel 與雲端同步仍可能失敗。
+  showDualExportResult({
+    jsonPath: r.jsonPath, xlsxPath: r.xlsxPath, gdriveStatus: r.gdriveStatus, prefix: counts
+  })
 }
 
 function openDirPicker(mode = 'local') {

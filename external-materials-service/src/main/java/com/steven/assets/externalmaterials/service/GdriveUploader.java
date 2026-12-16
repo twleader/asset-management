@@ -3,7 +3,7 @@ package com.steven.assets.externalmaterials.service;
 import java.nio.file.Path;
 
 /**
- * 把已寫好的本機檔案上傳一份副本到 Google Drive（Requirement 50 / Task 241）。
+ * 把已寫好的本機 JSON 上傳一份副本到 Google Drive（Requirement 50 / Task 241）。
  *
  * <p><b>只有兩種操作：{@code copyto}（寫入指定子路徑）與 {@code lsd}（唯讀列目錄）。</b>
  * 本功能取得的是使用者 Drive 的完整讀寫權（{@code scope = drive}，這是能寫進使用者<b>手動建立</b>的
@@ -20,9 +20,9 @@ import java.nio.file.Path;
 public interface GdriveUploader {
 
     /**
-     * 上傳（覆寫）單一檔案至 {@code <remote>:<subpath>/<destFileName>}。
+     * 只上傳（覆寫）同名 JSON 檔案至 {@code <remote>:<subpath>/<destFileName>}。
      *
-     * @param localFile    已寫成功的本機檔案絕對路徑
+     * @param localFile    已寫成功的本機 JSON 絕對路徑
      * @param subpath      Drive 上的相對子路徑（呼叫端須已驗過合法性）
      * @param destFileName 目的檔名（本專案固定 {@code public_info_<date>.json}，不開放設定）
      * @return 成功時的目的地描述，供寫入 {@code gdrive_last_status}

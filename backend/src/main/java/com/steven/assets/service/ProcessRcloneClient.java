@@ -179,6 +179,10 @@ public class ProcessRcloneClient implements RcloneClient {
      */
     @Override
     public String copyTo(String remote, Path localFile, String subpath, String destFileName) {
+        if (!RcloneClient.isJsonReport(localFile) || !localFile.getFileName().toString().equals(destFileName)
+                || !Files.isRegularFile(localFile, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalArgumentException("報表只可上傳同名的 JSON 檔案");
+        }
         ensureConfigCurrent();
         String dest = remote + ":" + (subpath == null || subpath.isBlank() ? "" : subpath + "/") + destFileName;
         List<String> cmd = new ArrayList<>(List.of("rclone", "copyto", localFile.toString(), dest));

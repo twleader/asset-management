@@ -260,16 +260,36 @@ class GdriveOutputSupportTest {
     // ===== 同步：狀態措辭 =====
 
     @Test
+    void 報表出口只接受JSON且目的地不可改成Excel() throws IOException {
+        givenUser(ADMIN_ID, "tw.leader@gmail.com", true);
+        Path xlsx = localFile("a.xlsx");
+        Path json = localFile("a.json");
+        for (Path invalid : List.of(xlsx, localFile("a.xls"), localFile("a.json.tmp"))) {
+            var skipped = gdrive.syncQuietly(ADMIN_ID, "投資理財", invalid);
+            assertThat(skipped.jsonStatus()).contains("跳過", "JSON");
+            assertThat(skipped.path()).isNull();
+        }
+        verify(rcloneClient, never()).copyTo(anyString(), any(), anyString(), anyString());
+
+        // 不掛載 rclone 設定，檔名驗證應比讀取設定及啟動行程更早。
+        var process = new ProcessRcloneClient(new com.fasterxml.jackson.databind.ObjectMapper());
+        assertThatThrownBy(() -> process.copyTo(REMOTE, xlsx, "投資理財", "a.json"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("JSON");
+        assertThatThrownBy(() -> process.copyTo(REMOTE, json, "投資理財", "a.xlsx"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("JSON");
+    }
+
+    @Test
     void 上傳成功回落點與大小() throws IOException {
         givenUser(ADMIN_ID, "tw.leader@gmail.com", true);
-        Path f = localFile("資產總覽_1_20260728.xlsx");
+        Path f = localFile("資產總覽_1_20260728.json");
         when(rcloneClient.copyTo(eq(REMOTE), eq(f), eq("投資理財/資產管理"), eq(f.getFileName().toString())))
-                .thenReturn("GDriveOutput:投資理財/資產管理/資產總覽_1_20260728.xlsx");
+                .thenReturn("GDriveOutput:投資理財/資產管理/資產總覽_1_20260728.json");
 
         GdriveOutputSupport.SyncResult r = gdrive.syncQuietly(ADMIN_ID, "投資理財/資產管理", f);
 
         assertThat(r.status()).startsWith("成功：").contains("20 bytes");
-        assertThat(r.path()).isEqualTo("GDriveOutput:投資理財/資產管理/資產總覽_1_20260728.xlsx");
+        assertThat(r.path()).isEqualTo("GDriveOutput:投資理財/資產管理/資產總覽_1_20260728.json");
     }
 
     @Test
@@ -277,7 +297,7 @@ class GdriveOutputSupportTest {
         // 判準是「行程未在時限內 exit」而不是「檔案沒上去」：實測發生過狀態記逾時、
         // Drive 上檔案卻完整且與本機逐 byte 相同的假失敗。措辭混用會讓使用者白白重跑。
         givenUser(ADMIN_ID, "tw.leader@gmail.com", true);
-        Path f = localFile("a.xlsx");
+        Path f = localFile("a.json");
         when(rcloneClient.copyTo(anyString(), any(), anyString(), anyString()))
                 .thenThrow(new RcloneClient.RcloneTimeoutException("timeout", 45));
 
@@ -293,7 +313,7 @@ class GdriveOutputSupportTest {
         // 實測 [GDriveOutput] 未設 client_id ＝ 用 rclone 內建共用 OAuth client，全球使用者共用同一份
         // 每分鐘配額，故會間歇性撞到。寫成「失敗」會讓使用者去排查一個自己會好的狀況。
         givenUser(ADMIN_ID, "tw.leader@gmail.com", true);
-        Path f = localFile("a.xlsx");
+        Path f = localFile("a.json");
         when(rcloneClient.copyTo(anyString(), any(), anyString(), anyString()))
                 .thenThrow(new RcloneClient.RcloneRateLimitedException("Google Drive API 目前達到每分鐘查詢上限"));
 
@@ -310,7 +330,7 @@ class GdriveOutputSupportTest {
     @Test
     void rclone非零退出才寫失敗() throws IOException {
         givenUser(ADMIN_ID, "tw.leader@gmail.com", true);
-        Path f = localFile("a.xlsx");
+        Path f = localFile("a.json");
         when(rcloneClient.copyTo(anyString(), any(), anyString(), anyString()))
                 .thenThrow(new RuntimeException("rclone exit 3"));
 
@@ -331,7 +351,7 @@ class GdriveOutputSupportTest {
     void owner非主要管理者時跳過且不呼叫rclone() throws IOException {
         // 背景排程沒有 request context，PUT 當下的檢查在此不適用，故每一輪都要重驗。
         givenUser(OTHER_ID, "hi.steven@gmail.com", false);
-        Path f = localFile("a.xlsx");
+        Path f = localFile("a.json");
 
         GdriveOutputSupport.SyncResult r = gdrive.syncQuietly(OTHER_ID, "投資理財", f);
 
@@ -343,7 +363,7 @@ class GdriveOutputSupportTest {
     void 既有不合法子路徑寫成跳過而非擲例外() throws IOException {
         // DB 值可能被繞過 API 直改；產檔流程不能因此炸掉。
         givenUser(ADMIN_ID, "tw.leader@gmail.com", true);
-        Path f = localFile("a.xlsx");
+        Path f = localFile("a.json");
 
         GdriveOutputSupport.SyncResult r = gdrive.syncQuietly(ADMIN_ID, "/絕對路徑", f);
 
@@ -354,7 +374,7 @@ class GdriveOutputSupportTest {
     @Test
     void 未設定Drive資料夾時跳過() throws IOException {
         givenUser(ADMIN_ID, "tw.leader@gmail.com", true);
-        Path f = localFile("a.xlsx");
+        Path f = localFile("a.json");
 
         assertThat(gdrive.syncQuietly(ADMIN_ID, "   ", f).status()).contains("未設定");
     }

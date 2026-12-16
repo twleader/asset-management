@@ -147,7 +147,7 @@ public class CrawlerExportPathService {
      * 兩顆按鈕共用的 proxy——爬蟲跑在 {@code external-materials-service}，本服務不重新實作任何抓取或產檔邏輯。
      *
      * <p><b>逾時不等於失敗。</b> 完整跑一輪典型 3~5 秒，但十餘個來源序列抓取（各 15 秒 request timeout）
-     * 最壞可達數分鐘；只重產檔案本身極快，但 Drive 啟用時兩份上傳各有 45 秒上限。等待上限到了就回
+     * 最壞可達數分鐘；只重產檔案本身極快，但 Drive 啟用時 JSON 上傳有 45 秒上限。等待上限到了就回
      * {@code RUNNING}：ext 是 servlet 容器，request 執行緒不因 client 斷線而中止，<b>那一輪會繼續跑完、
      * 檔案照寫</b>，謊報失敗只會讓使用者去做多餘的補救。
      *

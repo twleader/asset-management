@@ -125,7 +125,7 @@ public class InternalPriceController {
 
     /**
      * 公開資訊爬蟲手動「只重產檔案」（Requirement 63 / Task 280）：<b>不抓取、不寫 news_headline</b>，
-     * 直接由 DB 產出 {@code public_info_<今日>.json} ＋ {@code .xlsx} 兩份並（啟用時）同步 Drive，
+     * 直接由 DB 產出 {@code public_info_<今日>.json} ＋ {@code .xlsx} 兩份並（啟用時）僅同步 JSON 到 Drive，
      * {@code trigger} 標為 {@code manual-export}。business 端 {@code POST /api/crawler-export-path/run-now}
      * （限 ADMIN）proxy 至此。
      *
@@ -138,7 +138,7 @@ public class InternalPriceController {
 
     /**
      * 公開資訊爬蟲手動「完整跑一輪」（Requirement 63 / Task 280）：抓取 → upsert news_headline →
-     * 清理保留期外舊聞 → 產出兩份檔案 → Drive 同步，{@code trigger} 標為 {@code manual}。
+     * 清理保留期外舊聞 → 產出兩份檔案 → 僅同步 JSON 到 Drive，{@code trigger} 標為 {@code manual}。
      * business 端 {@code POST /api/crawler-export-path/fetch-and-run-now}（限 ADMIN）proxy 至此。
      *
      * <p><b>路徑刻意不叫 {@code run-now}</b>：全庫既有的八個 {@code POST .../run-now} 一律是

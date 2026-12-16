@@ -58,6 +58,19 @@ class TradingCalendarExportYearPairTest {
     }
 
     @Test
+    void excelRenderingFailureDoesNotSuppressCalendarJson() {
+        MarketDataService market = mock(MarketDataService.class);
+        givenKnownMarkets(market);
+        // Excel 的文字上限為 32767 個字元，JSON 可完整保留。
+        when(market.getTwHolidays(2024)).thenReturn(Map.of("2024-01-01", "a".repeat(32768)));
+
+        var result = service(market).exportToDir(2024, "out");
+        assertThat(result.path()).isNull();
+        assertThat(Path.of(result.jsonPath())).exists();
+        assertThat(result.localStatus()).contains("xlsx render 失敗", "json 成功");
+    }
+
+    @Test
     void unavailableFirstYearDoesNotBlockSecondYear() {
         MarketDataService market = mock(MarketDataService.class);
         givenKnownMarkets(market);

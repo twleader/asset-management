@@ -168,7 +168,7 @@
       <div v-if="exportDialog.lastResult" class="export-status">
         <div v-for="result in exportDialog.lastResult.results || []" :key="result.year" style="margin-top:6px">
           <strong>{{ result.year }} 年</strong>：{{ result.localStatus || '未產出' }}
-          <template v-if="hasLocalExport(result)"> ✅ 已匯出：
+          <template v-if="hasLocalExport(result)"> 本機檔案：
             <code v-if="result.path">{{ result.path }}</code><template v-if="result.path && result.jsonPath"> 與 </template><code v-if="result.jsonPath">{{ result.jsonPath }}</code>
           </template>
         </div>
@@ -207,10 +207,8 @@
         </el-form-item>
       </el-form>
       <div v-if="auth.isConfiguredAdmin" class="export-hint">
-        開啟後除了寫入本機資料夾，會<strong>再上傳一份同樣的檔案</strong>到 Google Drive 的所選資料夾；
-        <strong>本機那一份永遠照寫、不受影響</strong>。
-        <strong>手動按「匯出到目錄」時也會同步</strong>——但 Drive 的目的地固定為這裡選的資料夾，
-        不隨上方「輸出資料夾」改變（上方是「這次匯出到哪」，這裡是「Drive 同步的固定目的地」）。
+        {{ driveSyncHint }}
+        手動「匯出到目錄」與排程都將兩個年度的 JSON 同步至這裡選的 Drive 資料夾，不受上方本機路徑影響。
         <template v-if="exportDialog.gdriveEnabled && exportDialog.gdriveSubpath">
           <br />Drive 落點：<code>{{ exportDialog.gdriveRemote || 'GDriveOutput' }}:{{ exportDialog.gdriveSubpath }}</code>
         </template>
@@ -289,7 +287,7 @@
 <script setup>
 import { bffApi } from '@/api'
 import { showGdriveSelfCheckWarning } from '@/utils/gdriveSelfCheck'
-import { showDualExportResult } from '@/utils/dualExportMessage'
+import { driveSyncHint, showDualExportResult } from '@/utils/dualExportMessage'
 import {
   calendarDayClass,
   calendarEntry,

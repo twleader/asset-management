@@ -1242,7 +1242,7 @@
       </div>
 
       <!--
-        Google Drive 同步（Requirement 51 / Task 244）：本機一律照寫，這裡只是額外多上傳一份副本。
+        Google Drive 同步（Requirement 51 / Task 244）：本機保留雙檔，雲端僅同步 JSON。
         僅「主要管理者」可見可設——rclone remote 全機只有一份且綁定某個 Google 帳號。真正的閘門在後端。
       -->
       <div v-if="auth.isConfiguredAdmin" class="sched-row">
@@ -1262,8 +1262,7 @@
       </div>
 
       <div v-if="auth.isConfiguredAdmin" class="dialog-note dir-hint">
-        開啟後除了寫入上面的本機資料夾，會<strong>再上傳一份同樣的檔案</strong>到 Google Drive 的所選資料夾；
-        <strong>本機那一份永遠照寫、不受影響</strong>。
+        {{ driveSyncHint }}
         <template v-if="outputSettingDialog.draft.gdriveEnabled && outputSettingDialog.draft.gdriveSubpath">
           <br>Drive 落點：<code>{{ outputSettingDialog.draft.gdriveRemote || 'GDriveOutput' }}:{{ outputSettingDialog.draft.gdriveSubpath }}</code>
         </template>
@@ -1481,7 +1480,7 @@
             </template>
             <div>
               另會在<b>伺服器輸出目錄</b>產生同名的 <b>.json ＋ .xlsx</b> 兩份（落點見下方「匯出輸出檔案設定」卡；
-              已啟用 Google Drive 同步時一併上傳）。該區間查無快照時只下載、不落檔。
+              啟用 Google Drive 同步後，只上傳 JSON）。該區間查無快照時只下載、不落檔。
             </div>
           </div>
         </el-form-item>
@@ -1502,7 +1501,7 @@ import dayjs from 'dayjs'
 import { createTrailingRefresh, patchLiveRow } from '@/utils/livePrices.js'
 import { bffApi, livePriceStream } from '@/api'
 import { showGdriveSelfCheckWarning } from '@/utils/gdriveSelfCheck'
-import { showDualExportResult } from '@/utils/dualExportMessage'
+import { driveSyncHint, showDualExportResult } from '@/utils/dualExportMessage'
 import { useAuthStore } from '@/stores/authStore'
 import { useRoute, useRouter } from 'vue-router'
 import StockAnalysisDialog from '@/components/StockAnalysisDialog.vue'

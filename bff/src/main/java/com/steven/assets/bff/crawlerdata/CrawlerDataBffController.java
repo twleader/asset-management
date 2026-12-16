@@ -163,7 +163,7 @@ public class CrawlerDataBffController {
 
     /**
      * 手動「立即抓取並匯出」（Requirement 63 / Task 280；限 ADMIN）：<b>完整跑一輪</b>——抓取 →
-     * upsert {@code news_headline} → 產出 {@code .json} ＋ {@code .xlsx} 兩份 → Drive 同步。
+     * upsert {@code news_headline} → 產出 {@code .json} ＋ {@code .xlsx} 兩份 → 僅同步 JSON 到 Drive。
      *
      * <p>路徑帶 {@code fetch-and-} 前綴＝「會先重新抓」，未帶前綴的 {@code /export/run-now} 一律是
      * 「只重產檔案」——三層（BFF／business／ext）一致，避免同一字串在不同層反義而被靜默接反。

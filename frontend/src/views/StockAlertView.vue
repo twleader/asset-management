@@ -146,7 +146,7 @@
           </el-input>
         </el-form-item>
         <!--
-          Google Drive 同步：本機一律照寫，這裡只是額外多上傳一份副本。
+          Google Drive 同步：本機保留雙檔，雲端僅同步 JSON。
           僅「主要管理者」可見可設——rclone remote 全機只有一份且綁定某個 Google 帳號，
           若其他使用者能啟用，他的資料會被上傳到那個帳號的雲端硬碟。真正的閘門在後端 403。
         -->
@@ -167,13 +167,12 @@
               </el-input>
             </div>
             <div class="export-hint">
-              開啟後除了寫入上面的本機資料夾，會<strong>再上傳一份同樣的檔案</strong>到 Google Drive 的所選資料夾；
-              <strong>本機那一份永遠即時照寫、不受影響</strong>。
+              {{ driveSyncHint }}
               <template v-if="outputSettingDialog.draft.gdriveEnabled && outputSettingDialog.draft.gdriveSubpath">
                 <br />Drive 落點：<code>{{ outputSettingDialog.draft.gdriveRemote || 'GDriveOutput' }}:{{ outputSettingDialog.draft.gdriveSubpath }}</code>
               </template>
               <br /><strong>本機即時、Drive 最多延遲約一分鐘</strong>：短時間內連續觸發時，
-              Drive 那一份會合併成一次上傳（檔案每次都是當日全量重寫，合併不會少任何一筆）。
+              系統會合併上傳，將最新的 JSON 同步到 Drive。
               <br />上次上傳：
               <template v-if="outputSettingDialog.draft.gdriveLastRunAt">
                 {{ outputSettingDialog.draft.gdriveLastRunAt }} — <code>{{ outputSettingDialog.draft.gdriveLastStatus || '—' }}</code>
@@ -554,7 +553,7 @@ import dayjs from 'dayjs'
 import { bffApi, apiErrorMessage } from '@/api/index.js'
 import { useAuthStore } from '@/stores/authStore'
 import { showGdriveSelfCheckWarning } from '@/utils/gdriveSelfCheck'
-import { showDualExportResult } from '@/utils/dualExportMessage'
+import { driveSyncHint, showDualExportResult } from '@/utils/dualExportMessage'
 import StockAnalysisDialog from '@/components/StockAnalysisDialog.vue'
 import TaiwanMap from '@/components/TaiwanMap.vue'
 import UsFlag from '@/components/UsFlag.vue'
@@ -796,10 +795,7 @@ async function runNowExport() {
   runningExport.value = true
   try {
     const r = await bffApi.stockAlert.runNowExport()
-    // **本頁的對映與其餘八頁相反**：path 是 .json（alert_triggers_*.json 是本頁的對外契約），
-    // xlsxPath 才是 .xlsx。照抄其他頁會把兩份說反，而說反是靜默的——兩個檔案都在，只有文字錯。
-    // 原本另一行的 ElMessage.info(gdriveStatus) 併入共用邏輯：分支 3／4 承接 Drive 的非成功狀態、
-    // 分支 5 在 gdriveStatus 非空時附上，成功時的 Drive 落點不會因此消失。
+    // 警示觸發的 path 代表 JSON，xlsxPath 才是本機 Excel。
     showDualExportResult({
       jsonPath: r.path, xlsxPath: r.xlsxPath, gdriveStatus: r.gdriveStatus, prefix: r.message
     })

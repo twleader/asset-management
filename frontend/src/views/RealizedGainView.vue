@@ -212,7 +212,7 @@
                 </el-input>
               </div>
               <div style="font-size:12px;color:var(--el-text-color-secondary);line-height:1.7">
-                開啟後會在本機檔案之外，再上傳一份到 Google Drive。<strong>本機匯出不受影響</strong>。
+                {{ driveSyncHint }}
                 <template v-if="scheduleDialog.draft.gdriveEnabled && scheduleDialog.draft.gdriveSubpath"><br />Drive 落點：<code>{{ scheduleDialog.draft.gdriveRemote || 'GDriveOutput' }}:{{ scheduleDialog.draft.gdriveSubpath }}</code></template>
                 <br />上次上傳：{{ scheduleDialog.draft.gdriveLastRunAt || '—' }}　{{ scheduleDialog.draft.gdriveLastStatus || '' }}
               </div>
@@ -370,7 +370,7 @@ import { ElMessage } from 'element-plus'
 import dayjs from 'dayjs'
 import { bffApi } from '@/api'
 import { showGdriveSelfCheckWarning } from '@/utils/gdriveSelfCheck'
-import { showDualExportResult } from '@/utils/dualExportMessage'
+import { driveSyncHint, showDualExportResult } from '@/utils/dualExportMessage'
 import { resolveRealizedGainDateSortOrder, sortRealizedGainRecords } from '@/utils/realizedGainDateSort'
 import { buildRealizedGainStockOptions, filterRealizedGainByStock, pruneInvalidRealizedGainStockFilter } from '@/utils/realizedGainStockFilter'
 import { useAuthStore } from '@/stores/authStore'
