@@ -12,12 +12,15 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "ASSET_MGMT_SRPP_V3"
 CALCULATION_ID = "DIVIDEND_TOPUP_D218_COMPLETED_TWO_SESSIONS_FIXED_WAVE_CUMULATIVE_BUDGET"
+SESSION_TIMES_PATH = "src/main/java/com/steven/assets/service/srpp/us/UsSessionTimes.java"
+SESSION_TIMES_SOURCE = "backend/" + SESSION_TIMES_PATH
+SESSION_TIMES_MIRROR = "external-materials-service/" + SESSION_TIMES_PATH
 ASSET_JAVA_SOURCES = (
     "backend/src/main/java/com/steven/assets/service/PriceQueryService.java",
     "backend/src/main/java/com/steven/assets/service/StockPriceService.java",
     "backend/src/main/java/com/steven/assets/service/UsCompletedAssetValuation.java",
     "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportCalendar.java",
-    "backend/src/main/java/com/steven/assets/service/srpp/us/UsSessionTimes.java",
+    SESSION_TIMES_SOURCE,
     "backend/src/main/java/com/steven/assets/service/LatestAssetsSnapshotService.java",
     "backend/src/main/java/com/steven/assets/service/LatestAssetsService.java",
 )
@@ -43,7 +46,8 @@ ZERO_TARGET_JAVA_SOURCES = (
     "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportExtraCaptureAdapter.java",
     "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportPublisher.java",
     "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportCalendar.java",
-    "backend/src/main/java/com/steven/assets/service/srpp/us/UsSessionTimes.java",
+    SESSION_TIMES_SOURCE,
+    SESSION_TIMES_MIRROR,
     "backend/src/main/java/com/steven/assets/service/srpp/us/UsReportCaptureAdapter.java",
     "backend/src/main/java/com/steven/assets/service/srpp/us/UsCoreSellCalculator.java",
     # Task 664 adds completed US price evidence to D-236. The existing D-222 source list
@@ -58,6 +62,9 @@ ZERO_TARGET_JAVA_SOURCES = (
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/model/marketdata/UsPriceBasisData.java",
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/port/UsPriceBasisEvidencePort.java",
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/port/UsPriceBasisSourcePort.java",
+    # Task 681: bind both Nasdaq clients and their shared transport.
+    "external-materials-service/src/main/java/com/steven/assets/externalmaterials/client/PriceFetchClient.java",
+    "external-materials-service/src/main/java/com/steven/assets/externalmaterials/client/UsNasdaqTransport.java",
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/client/UsPriceBasisSources.java",
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/HistoricalBackfillService.java",
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/UsCanonicalCashVerifier.java",
@@ -220,6 +227,16 @@ def expected(srpp_root: Path) -> str:
 
 
 def generate(srpp_root: Path, check: bool) -> str:
+    # Separate builds use one NY session calendar. Only the backend copy is authored.
+    session_times = (ROOT / SESSION_TIMES_SOURCE).read_bytes()
+    mirror = ROOT / SESSION_TIMES_MIRROR
+    if mirror.is_symlink():
+        raise ValueError("FORMULA_V3_SOURCE_OR_ARTIFACT_DRIFT: " + SESSION_TIMES_MIRROR)
+    if not mirror.is_file() or mirror.read_bytes() != session_times:
+        if check:
+            raise ValueError("FORMULA_V3_SOURCE_OR_ARTIFACT_DRIFT: " + SESSION_TIMES_MIRROR)
+        mirror.parent.mkdir(parents=True, exist_ok=True)
+        mirror.write_bytes(session_times)
     manifest = expected(srpp_root)
     catalog = CATALOG.read_text()
     if len(MARKER.findall(catalog)) != 1:

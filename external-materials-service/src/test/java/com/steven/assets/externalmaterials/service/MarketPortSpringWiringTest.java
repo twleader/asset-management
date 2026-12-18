@@ -80,10 +80,21 @@ class MarketPortSpringWiringTest {
         context.registerBean(ExternalApiErrorLogWriter.class, () -> mock(ExternalApiErrorLogWriter.class));
         context.registerBean(FubonStockPushSubscriptionManager.class, () -> mock(FubonStockPushSubscriptionManager.class));
         context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
+        context.registerBean(MarketCalendar.class, () -> mock(MarketCalendar.class));
+        context.register(nasdaqTransportClass());
         context.register(StockSourceQuery.class, PriceCacheWriter.class, PriceFetchClient.class,
                 FubonLiveResponseStore.class, FubonLiveResponseCache.class, TwLiveQuoteOutcomeCounters.class,
                 FubonNormalizedQuoteClient.class, TwLiveQuoteDispatcher.class, PricePoller.class, FubonRadarScope.class);
         context.refresh();
         return context;
+    }
+
+    /** The Nasdaq transport is package-private in the client package; constructing it opens no connection. */
+    private static Class<?> nasdaqTransportClass() {
+        try {
+            return Class.forName("com.steven.assets.externalmaterials.client.UsNasdaqTransport");
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }
