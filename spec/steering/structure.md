@@ -342,7 +342,25 @@ Task406 的私人來源報表頁已延後；現有 BFF 不建立該 route、clie
      `NewsPollerDedupeKeyTest`（以反射呼叫私有靜態方法，不為測試改 production 可見度）、backend 端
      `NewsHeadlineDedupeKeyTest`。**任一側改動公式，兩側必須同 commit 跟上**，否則合法引用會全數變成
      `CITATION_NOT_FOUND`。
-   - **上述六組具名例外之外，不得再新增任何一份同義值的獨立實作**：新的同義值一律回到本鐵則。
+   - **具名例外之七（Task 681 登記，狀態：併存、逐位元鏡像）：美股交易時段時間表 `UsSessionTimes`
+     有兩份同 FQCN `com.steven.assets.service.srpp.us.UsSessionTimes`、逐位元相同的檔案**——
+     (a) `backend/src/main/java/com/steven/assets/service/srpp/us/UsSessionTimes.java`（canonical 來源）；
+     (b) `external-materials-service/src/main/java/com/steven/assets/service/srpp/us/UsSessionTimes.java`
+     （鏡像，供 ext 的 `client.PriceFetchClient#getNasdaqPrice` 以 `scheduledClose` 判定 Nasdaq 即時成交是否仍在當日收盤前）。
+     類別為 `public final`、只依賴 JDK（`java.time`／`java.util`），不是 Spring bean。
+     **免罪理由：** **建置結構**——`backend` 與 `external-materials-service` 是兩個獨立 Maven artifact，
+     全 repo 三個 `pom.xml` 無 aggregator、無共用程式模組，且 external-materials 不得反向依賴 backend，
+     跨不過去（與具名例外之四、之五、之六同一條理由）。
+     **同步機制：** 與例外之四～六靠「雙邊互相指名＋各自測試」不同，本組是**機器強制的單向逐位元複製**——
+     `scripts/generate-srpp-formula-v3.py` 只從 (a) 讀取並寫入 (b)，(b) 不得手改；`--check` 模式下
+     (b) 缺檔、為 symlink 或位元組與 (a) 不符即以 `FORMULA_V3_SOURCE_OR_ARTIFACT_DRIFT` 失敗且不改寫任何檔案。
+     (a)、(b) 兩份都列入 V3 `calculations.zeroTargetHighZoneExit.sourceSha256` 指紋，任一側變動都會改變
+     規則包公式身分。**任何修改只改 (a)，再執行 `python3 scripts/generate-srpp-formula-v3.py --srpp-root <SRPP>`**；
+     該腳本同時改寫 (b)、`spec/fixtures/srpp_formula_manifest_v3.json`、backend `SrppFormulaCatalog.java` 與
+     `bff/src/main/resources/srpp/formula_manifest_v3.json`，這些產物必須與 (a) 同 commit，並接續 Task 504 的規則包
+     身分／registry 發布鏈。漂移由 `scripts/check-srpp-report-authority.py`（`FORMULA_V3_SOURCE_IDENTITY` 步驟）
+     與 `scripts/tests/srpp-formula-v3-test.py` 攔截；commit-msg hook 與 spec-check 不檢查此項。
+   - **上述七組具名例外之外，不得再新增任何一份同義值的獨立實作**：新的同義值一律回到本鐵則。
      引用例外時須逐條核對免罪理由是否真的適用——Task 335 的 arch 稽核正是發現「(3) 的『含 live』
      理由對 IXIC 不成立」才揭出第二組；Task 342 的稽核則是發現量比欄同時被兩支 helper 餵養；
      Task 357 的稽核則是發現 `external-materials-service` 內部三處各有一份等價的錨定日實作，
@@ -374,6 +392,9 @@ external-materials-service/src/main/java/com/steven/assets/externalmaterials/
 │   └── FundDividendBackfillService
 └── controller/
     └── InternalPriceController # POST /internal/refresh、/internal/fund-nav/refresh、...
+
+external-materials-service/src/main/java/com/steven/assets/service/srpp/us/
+└── UsSessionTimes          # backend 同 FQCN 逐位元鏡像（§3.2 具名例外之七）；不在元件掃描範圍、非 bean
 ```
 
 ### 4.2 設計原則
@@ -612,7 +633,7 @@ spec/
 | 範疇 | 慣例 |
 |------|------|
 | Package 根 | `com.steven.assets`（business-services 與 BFF 共用） |
-| Package 根（external-materials） | `com.steven.assets.externalmaterials` |
+| Package 根（external-materials） | `com.steven.assets.externalmaterials`；另有兩個刻意位於此根之外的 package：(1) `com.steven.assets.fubonhistoricalbackfill`（opt-in 歷史回補的獨立 `@SpringBootConfiguration` 入口，明確 `@Import`、不做元件掃描）；(2) `com.steven.assets.service.srpp.us`（只放 `UsSessionTimes` 鏡像，須與 backend 同 FQCN 才能逐位元相同，見 §3.2 具名例外之七；不在 `@SpringBootApplication`（`com.steven.assets.externalmaterials`）掃描範圍內，類別為純 JDK、非 bean，只以靜態呼叫使用） |
 | 資料庫表名 | `snake_case` 單數（`asset_snapshot`、`stock_holding`、`fund_master`） |
 | 欄位名 | DB `snake_case`、Java `camelCase`（透過 `@Column` 對應或預設 mapping） |
 | Liquibase changelog 路徑 | `backend/src/main/resources/db/changelog/...`（含主檔 `db.changelog-master.yaml`） |
