@@ -66,6 +66,8 @@ class FormulaV3Test(unittest.TestCase):
                     "backend/src/main/java/com/steven/assets/repository/JdbcUsCompletedPriceBasisRepository.java",
                     "backend/src/main/java/com/steven/assets/service/port/UsCompletedPriceBasisReadPort.java",
                     "backend/src/main/java/com/steven/assets/service/UsCompletedPriceBasis.java",
+                    external + "client/PriceFetchClient.java",
+                    external + "client/UsNasdaqTransport.java",
                     external + "client/UsPriceBasisSources.java",
                     external + "service/UsPriceBasisProducer.java",
                     external + "service/UsPriceBasisProof.java",
@@ -80,11 +82,32 @@ class FormulaV3Test(unittest.TestCase):
                 destination.write_text(f"{comment} isolated synthetic source {name}\n")
             catalog = root / "Catalog.java"
             catalog.write_text("class Catalog {\n    // BEGIN GENERATED D218 FORMULA V3\n    // END GENERATED D218 FORMULA V3\n}\n")
+            calendar = root / service / "us/UsSessionTimes.java"
+            mirror = root / "external-materials-service/src/main/java/com/steven/assets/service/srpp/us/UsSessionTimes.java"
+            original_calendar = b"// NY session calendar\r\n"
+            calendar.write_bytes(original_calendar)
+            mirror.unlink(missing_ok=True)
             with patch.object(GEN, "ROOT", root), patch.object(GEN, "FIXTURE", fixture), patch.object(GEN, "CATALOG", catalog), patch.object(GEN, "BFF_MIRROR", root / "bff/mirror.json"):
+                with self.assertRaisesRegex(ValueError, "FORMULA_V3_SOURCE_OR_ARTIFACT_DRIFT: .*UsSessionTimes"):
+                    GEN.generate(srpp, True)
+                self.assertFalse(mirror.exists())
                 digest = GEN.generate(srpp, False)
                 self.assertEqual(digest, GEN.generate(srpp, True))
                 before = fixture.read_bytes()
                 value = json.loads(before)
+                self.assertEqual(original_calendar, mirror.read_bytes())
+                zero_hashes = value["calculations"]["zeroTargetHighZoneExit"]["sourceSha256"]
+                for path in (calendar, mirror):
+                    self.assertEqual(hashlib.sha256(original_calendar).hexdigest(),
+                                     zero_hashes[path.relative_to(directory).as_posix()])
+                mirror.write_bytes(b"// NY session calendar\n")
+                with self.assertRaisesRegex(ValueError, "FORMULA_V3_SOURCE_OR_ARTIFACT_DRIFT: .*UsSessionTimes"):
+                    GEN.generate(srpp, True)
+                self.assertEqual(b"// NY session calendar\n", mirror.read_bytes())
+                self.assertEqual(original_calendar, calendar.read_bytes())
+                self.assertEqual(before, fixture.read_bytes())
+                self.assertEqual(digest, GEN.generate(srpp, False))
+                self.assertEqual(original_calendar, mirror.read_bytes())
                 self.assertEqual("ASSET_MGMT_SRPP_V3", value["formulaVersion"])
                 reserve = value["calculations"]["reserveAllocation"]
                 self.assertEqual("REAL_TWD_RESERVE_ALLOCATION_D222", reserve["calculationId"])

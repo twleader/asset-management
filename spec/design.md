@@ -14562,3 +14562,11 @@ SRPP 本機預檢依同輪原始起跑、查詢截止、財報基準與事實凍
 ### Task 680 美股排程的分層閱讀
 
 由 SRPP 的 AGENTS.md 與美股證據說明指定同一個本機入口。在既有 daily_authority_cursor 的美股專用起始階段，以 swagger_split 從正本即時推導完整目錄和常用路由詳情。逐批明確確認，保留原始開始時間、截止與來源身分，所有批次確認後才提示另行核對其他適用路由、政策和執行契約，再接原有起跑及共用正文。導讀不連線也不授權下游操作。台股入口、排程設定、API、模型和公式均不變。資產端只同步規則包身分及由正式工具產生的相依檔。
+
+### Task 681 美股日報的兩條 Nasdaq 來源
+
+external-materials 的 PriceFetchClient 美股即時 GET 及 UsPriceBasisSources 的 NASDAQ 分支共用專用 HttpRequest 建構器，固定 HTTP/1.1 與具名 SRPP JSON 標頭，採無 Cookie、無憑證、不轉址的 JDK client。限制逾時、回應上限與原有重試。完成日同次收據及三方重驗不變。維持即時報價正典身分與時間契約，不替過期資料改時間。其他供應商、快取寫入、來源獨立性、計算及 API 介面不變。SRPP 由本輪預檢分列逐檔時效風險與待判讀證據，對已確認適用的 D-225 提醒不單獨阻擋。僅指引，原必讀、驗證及交易限制照舊。
+
+V3 的 zeroTargetHighZoneExit 來源清單保留原 UsPriceBasisSources，加入共用傳輸與盤中報價兩支來源。由既有產生器更新三個相同的權威副本，隨取數服務、後端和 BFF 一起部署。公式版本、計算規則與案例輸出維持。
+
+美股收盤時點的唯一來源是既有純 JDK 類別 com.steven.assets.service.srpp.us.UsSessionTimes。PriceFetchClient 委派 scheduledClose，移除第二套日期與時段算式。兩個獨立 Docker 建置使用同一份編譯輸入。由 scripts/generate-srpp-formula-v3.py 自動將原始碼逐位元複製至 external-materials-service 的同套件路徑，納入 V3 並由 --check 唯讀檢查缺漏與漂移。取價服務不反向呼叫業務服務。

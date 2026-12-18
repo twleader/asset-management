@@ -12,33 +12,37 @@ import java.time.Duration;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Fixed public endpoints. FinMind credentials never enter receipt URLs or error diagnostics. */
 @Component
 public final class UsPriceBasisSources implements UsPriceBasisSourcePort {
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
-            .followRedirects(HttpClient.Redirect.NEVER).build();
+    private final HttpClient http;
+    private final UsNasdaqTransport nasdaq;
     private final String token;
 
-    public UsPriceBasisSources(@Value("${finmind.token:${FINMIND_TOKEN:}}") String token) {
+    @Autowired
+    UsPriceBasisSources(@Value("${finmind.token:${FINMIND_TOKEN:}}") String token, UsNasdaqTransport nasdaq) {
+        this(token, nasdaq, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
+                .followRedirects(HttpClient.Redirect.NEVER).build());
+    }
+
+    UsPriceBasisSources(String token, UsNasdaqTransport nasdaq, HttpClient http) {
+        this.http = http;
+        this.nasdaq = nasdaq;
         this.token = token == null ? "" : token.trim();
     }
 
     @Override
     public Source fetch(Request request) throws IOException, InterruptedException {
+        if ("NASDAQ".equals(request.provider())) return nasdaq.historical(request);
         var builder = HttpRequest.newBuilder(URI.create(request.url())).timeout(Duration.ofSeconds(15))
                 .header("Accept", "application/json").header("User-Agent", "Mozilla/5.0");
-        if ("NASDAQ".equals(request.provider())) builder.header("Referer", "https://www.nasdaq.com/");
         boolean authenticated = "FINMIND".equals(request.provider()) && !token.isEmpty();
         if (authenticated) builder.header("Authorization", "Bearer " + token);
-        var status = new AtomicInteger();
-        var pending = http.sendAsync(builder.GET().build(), info -> {
-            status.set(info.statusCode());
-            return new VanguardDividendClient.LimitedBody();
-        });
+        var pending = http.sendAsync(builder.GET().build(), ignored -> new VanguardDividendClient.LimitedBody());
         try {
             var response = pending.get(15, TimeUnit.SECONDS);
             byte[] body = response.body();
@@ -47,11 +51,6 @@ public final class UsPriceBasisSources implements UsPriceBasisSourcePort {
             }
             return new Source(response.statusCode(), body);
         } catch (ExecutionException | TimeoutException failure) {
-            // A received Nasdaq status, even with an oversized or truncated body, is not a transport retry.
-            if ("NASDAQ".equals(request.provider()) && (status.get() != 0
-                    || (failure instanceof ExecutionException && !(failure.getCause() instanceof IOException)))) {
-                return new Source(status.get(), null);
-            }
             throw new IOException("US_SOURCE_UNAVAILABLE");
         } finally {
             if (!pending.isDone()) pending.cancel(true);
