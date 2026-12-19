@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 import static com.steven.assets.bff.common.CashValuation.amount;
+import static com.steven.assets.bff.common.SnapshotEnricher.toBigDecimal;
 
 /** 唯讀現值與儀表板的 KPI 採相同估值順序，不覆蓋表單編輯列、成本或報價。 */
 final class SavedAssetSummary {
@@ -22,13 +23,15 @@ final class SavedAssetSummary {
                                 SnapshotEnricher.SnapshotCloseData close, List<Map<String, Object>> stored,
                                 LentHoldings.FormProjection loans, Map<String, Object> live, Clock clock) {
         var adjustment = loans.adjustment();
+        BigDecimal dividend = adjustment.containsKey("estimatedAnnualDividend")
+                ? adjustment.get("estimatedAnnualDividend") : toBigDecimal(detail.get("estimatedAnnualDividend"));
         int count = (int) stored.stream().filter(row -> "台股".equals(row.get("market"))).count();
         if (adjustment.containsKey("totalAssets")) {
             Map<String, BigDecimal> cash = new LinkedHashMap<>();
             for (var row : stored) cash.put(row.get("market") + "_" + row.get("stockCode"), amount(row.get("currentValue")));
             BigDecimal tw = adjustment.get("twStockValue");
             return new AssetSummary("LENT_CLOSE", adjustment.get("totalAssets"), loans.deposit(), loans.fund(),
-                    tw, adjustment.get("usStockValue"), adjustment.get("ukStockValue"), cash,
+                    tw, adjustment.get("usStockValue"), adjustment.get("ukStockValue"), dividend, cash,
                     LentPreviewCalculator.saved(loans, cash, tw, count));
         }
 
@@ -38,7 +41,7 @@ final class SavedAssetSummary {
         var summary = projection.summary();
         return new AssetSummary(summary.basis(), summary.totalAssets(), amount(detail.get("totalDeposit")),
                 amount(detail.get("totalFundValue")), summary.totalTwStockValue(), summary.totalUsStockValue(),
-                summary.totalUkStockValue(), projection.cashValues(),
+                summary.totalUkStockValue(), dividend, projection.cashValues(),
                 LentPreviewCalculator.saved(loans, projection.cashValues(), summary.totalTwStockValue(), count));
     }
 }

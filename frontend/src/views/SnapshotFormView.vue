@@ -74,7 +74,7 @@
             <small v-if="twLending.totalValue > 0" class="sb-label">含出借快照市值 {{ fmt(twLending.totalValue) }}</small>
           </div>
           <div class="sb-item">
-            <div class="sb-label">{{ hasLending ? '台股現股損益' : '台股損益' }}</div>
+            <div class="sb-label">台股損益</div>
             <div class="sb-val" :class="twSummary.profit >= 0 ? 'profit' : 'loss'">
               {{ fmt(twSummary.profit) }}
               <small style="font-weight:400"> ({{ pct(twSummary.profitRate) }})</small>
@@ -545,7 +545,7 @@
 
             <div class="tw-toolbar">
               <span v-if="hasLending" class="lent-note">
-                <template v-if="!savedSummary">現股依表單股價估值，出借採快照市值。</template>均價、成本、損益、報酬率與配息僅計現股。
+                <template v-if="!savedSummary">現股依表單股價估值，出借採快照市值。</template>成本、損益與配息以總持有計算，出借成本採富邦現股均價。
               </span>
               <span v-if="lendingPending" class="lent-note">出借估值更新中…</span>
               <el-button size="small" :icon="Plus" @click="addStock('台股')">新增台股</el-button>
@@ -689,20 +689,14 @@
               <!-- 均價（唯讀，加權平均） -->
               <el-table-column label="買入均價" width="110" align="right">
                 <template #default="{ row }">
-                  <span style="font-size:13px">{{
-                    (() => {
-                      const totalShares = row.brokerRows.reduce((s, br) => s + Number(br.shares || 0), 0)
-                      const totalCost   = row.brokerRows.reduce((s, br) => s + Number(br.investmentCost || 0), 0)
-                      return totalShares > 0 ? '$' + numFmt(Number((totalCost / totalShares).toFixed(2))) : '-'
-                    })()
-                  }}</span>
+                  <span style="font-size:13px">{{ heldAvgCost(row) == null ? '-' : '$' + numFmt(heldAvgCost(row)) }}</span>
                 </template>
               </el-table-column>
 
               <!-- 持股成本（唯讀） -->
               <el-table-column label="持股成本" width="110" align="right">
                 <template #default="{ row }">
-                  <span style="font-size:13px">{{ fmt(stockCost(row)) }}</span>
+                  <span style="font-size:13px">{{ fmt(heldCost(row)) }}</span>
                 </template>
               </el-table-column>
 
@@ -723,10 +717,11 @@
               <!-- 損益 -->
               <el-table-column label="損益" width="160" align="right">
                 <template #default="{ row }">
-                  <span :class="stockProfit(row)>=0?'profit':'loss'">{{ fmt(stockProfit(row)) }}</span>
-                  <small :class="stockProfit(row)>=0?'profit':'loss'" style="font-weight:400;margin-left:4px">
-                    ({{ pct(stockProfitRate(row)) }})
+                  <span :class="heldProfit(row)>=0?'profit':'loss'">{{ fmt(heldProfit(row)) }}</span>
+                  <small :class="heldProfit(row)>=0?'profit':'loss'" style="font-weight:400;margin-left:4px">
+                    ({{ pct(heldProfitRate(row)) }})
                   </small>
+                  <div v-if="lendingFor(row) && !lentPartFor(row)" class="lent-detail lent-warning">出借未計入損益</div>
                 </template>
               </el-table-column>
 
@@ -739,7 +734,7 @@
 
               <!-- 預估配息 -->
               <el-table-column label="預估配息" width="100" align="right">
-                <template #default="{ row }">{{ fmt(stockDividend(row)) }}</template>
+                <template #default="{ row }">{{ fmt(heldDividend(row)) }}</template>
               </el-table-column>
 
               <!-- 刪除 -->
@@ -762,6 +757,7 @@
               <strong>總持有 {{ fmtShares(position.totalHeldShares, '台股') }} 股</strong>
               <span v-if="position.estimatedValue != null">出借市值 {{ fmt(position.estimatedValue) }}</span>
               <span v-else class="lent-warning">出借市值待確認</span>
+              <span class="lent-warning">無現股成本，未計入損益</span>
             </div>
 
             <!-- 台股小計 -->
@@ -1520,6 +1516,7 @@ import Sortable from 'sortablejs'
 import { todayLocal, toLocalDateString } from '@/utils/localDate'
 import { applyEnrichedQuote, isClosePending } from '@/utils/displayQuote'
 import { createSnapshotFormPanelLoader, panelContext as calculatePanelContext } from '@/utils/snapshotFormPanelLoader'
+import { lentPart } from '@/utils/lentHoldings'
 import { useSnapshotFormLentPreview } from '@/utils/snapshotFormLentPreview'
 import { createSnapshotFormReadScope } from '@/utils/snapshotFormReadScope'
 import SnapshotFormPanelState from '@/components/SnapshotFormPanelState.vue'
@@ -2092,9 +2089,38 @@ const twCashSummary = computed(() => calcGroupedSummary(twStocks.value))
 const hasLending = computed(() => twLending.value.positions.length > 0 || twLending.value.standalone.length > 0)
 const twStockCount = computed(() => twLending.value.stockCount ?? twStocks.value.length)
 const lendingFor = row => twLending.value.positions.find(position => position.stockCode === row.stockCode)
-const twSummary = computed(() => ({
-  ...twCashSummary.value, value: Number(savedSummary.value?.twStockValue ?? twLending.value.twValue ?? twCashSummary.value.value)
-}))
+// 出借成本取自當下草稿的該券商均價，修改成本立即反映。送預覽與存檔仍只用現股。
+const lentPartFor = row => {
+  const position = lendingFor(row)
+  if (!position) return null
+  const brokerCost = row.brokerRows.filter(r => String(r.brokerId) === String(position.brokerId))
+    .reduce((sum, r) => sum + brCost(r), 0)
+  return lentPart(position, { brokerCost, dividend: stockDividend(row), cashShares: stockShares(row) })
+}
+const heldCost = row => stockCost(row) + (lentPartFor(row)?.cost ?? 0)
+const heldProfit = row => {
+  const part = lentPartFor(row)
+  return stockProfit(row) + (part ? part.value - part.cost : 0)
+}
+const heldProfitRate = row => { const cost = heldCost(row); return cost > 0 ? heldProfit(row) / cost : 0 }
+const heldDividend = row => stockDividend(row) + (lentPartFor(row)?.dividend ?? 0)
+const heldAvgCost = row => {
+  const shares = stockShares(row) + (lentPartFor(row)?.shares ?? 0)
+  return shares > 0 ? Number((heldCost(row) / shares).toFixed(2)) : null
+}
+const twSummary = computed(() => {
+  const cash = twCashSummary.value
+  let { cost, profit, dividend } = cash
+  for (const row of twStocks.value) {
+    const part = lentPartFor(row)
+    if (!part) continue
+    cost += part.cost
+    profit += part.value - part.cost
+    dividend += part.dividend
+  }
+  return { cost, profit, dividend, profitRate: cost > 0 ? profit / cost : 0,
+    value: Number(savedSummary.value?.twStockValue ?? twLending.value.twValue ?? cash.value) }
+})
 const usSummary  = computed(() => calcGroupedSummary(usStocks.value, savedSummary.value?.usStockValue))
 const ukSummary  = computed(() => calcGroupedSummary(ukStocks.value, savedSummary.value?.ukStockValue))
 const allSummary = computed(() => calcGroupedSummary(form.stocks))
@@ -2130,7 +2156,8 @@ const summaryTotalAssets = computed(() => savedSummary.value
 // 使用者改動資產任一項後，
 // pickStored 依既有機制自動切換成即時重算，與 summaryFundValue／summaryFundCost 同一套邏輯。
 const summaryDividend = computed(() =>
-  pickStored('estimatedAnnualDividend', allSummary.value.dividend + fundTotalDividend.value + depositInterestTotal.value))
+  pickStored('estimatedAnnualDividend', allSummary.value.dividend
+    + twSummary.value.dividend - twCashSummary.value.dividend + fundTotalDividend.value + depositInterestTotal.value))
 
 // ===== Deposit helpers =====
 const transitTypeOptions = ref([])

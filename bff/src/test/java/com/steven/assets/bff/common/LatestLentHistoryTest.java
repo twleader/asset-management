@@ -52,6 +52,18 @@ class LatestLentHistoryTest {
     }
 
     @Test
+    void latestAnnualDividendIncludesLentShares() {
+        f.position.putAll(Map.of("referenceCashShares", 10, "currentCashShares", 10));
+        f.detail.put("stocks", List.of(Map.of("id", 1, "market", "台股", "stockCode", "0050", "brokerId", 41,
+                "shares", 10, "investmentCost", 800, "estimatedDividend", 50)));
+        f.latest.put("estimatedAnnualDividend", 1000);
+        var history = rows();
+        assertThat(LatestLentHistory.apply(history, read(history))).isTrue();
+        assertThat((BigDecimal) history.getLast().get("estimatedAnnualDividend")).isEqualByComparingTo("1020");
+        assertThat(history.getFirst()).doesNotContainKey("estimatedAnnualDividend");
+    }
+
+    @Test
     void singleRowHistoryHasNoPreviousIncrease() {
         f.history.removeFirst();
         var history = rows();

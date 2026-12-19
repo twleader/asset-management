@@ -135,7 +135,8 @@ class SnapshotFormPanelServiceTest {
         var positions = rows(result, "lentPositions");
         assertThat(positions).extracting(p -> p.get("stockCode")).containsExactly("00AAB", "DUP", "MISS", "OLD", "XYZ");
         assertThat(positions.getFirst()).containsOnlyKeys("stockCode", "stockName", "lentShares",
-                        "totalHeldShares", "estimatedValue", "canCombine")
+                        "totalHeldShares", "estimatedValue", "canCombine", "brokerId", "brokerCashShares")
+                .containsEntry("brokerId", 41).containsEntry("brokerCashShares", 200L)
                 .containsEntry("lentShares", 300L).containsEntry("totalHeldShares", 570L)
                 .containsEntry("estimatedValue", new BigDecimal("12000")).containsEntry("canCombine", true);
         assertThat(positions.getLast()).containsEntry("totalHeldShares", 100L)
