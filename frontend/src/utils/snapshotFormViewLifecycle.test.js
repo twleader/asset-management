@@ -8,6 +8,7 @@ import { createSnapshotFormReadScope } from './snapshotFormReadScope.js'
 import * as quotes from './displayQuote.js'
 import * as dates from './localDate.js'
 import * as livePrices from './livePrices.js'
+import { lentPart } from './lentHoldings.js'
 import { useSnapshotFormLentPreview } from './snapshotFormLentPreview.js'
 
 // Execute the real SFC setup and compiled render with Vue's actual reactivity.
@@ -59,7 +60,7 @@ function harness(t, { id = '7', handlers = {}, panelData = {} } = {}) {
     return Promise.resolve().then(() => (handlers[name] ?? fallback)(...args))
   }
   const store = vue.reactive({ currentSnapshot: null, fetchSnapshots: async () => handlers.fetchSnapshots?.() })
-  const deps = { ...vue, ...quotes, ...dates, ...livePrices, createSnapshotFormPanelLoader, calculatePanelContext: panelContext,
+  const deps = { ...vue, ...quotes, ...dates, ...livePrices, lentPart, createSnapshotFormPanelLoader, calculatePanelContext: panelContext,
     createSnapshotFormReadScope, useSnapshotFormLentPreview, useRoute: () => route, useRouter: () => ({ replace: path => navigations.push(path) }),
     useAssetStore: () => store, bffApi: { snapshotForm: api },
     livePriceStream: stream,
@@ -385,7 +386,7 @@ test('old save failure after A to B to A cannot unlock the current save', async 
 })
 
 const bond = { stockCode: '00001B', stockName: '測試債券 ETF', lentShares: 300,
-  totalHeldShares: 570, estimatedValue: 12000, canCombine: true }
+  totalHeldShares: 570, estimatedValue: 12000, canCombine: true, brokerId: 1, brokerCashShares: 200 }
 const equity = { stockCode: '9991', stockName: '測試股票', lentShares: 20,
   totalHeldShares: 20, estimatedValue: 800, canCombine: true }
 const cashRows = [200, 70].map((shares, index) => ({
@@ -408,7 +409,7 @@ function previewHarness(t, options = {}) {
   return h
 }
 
-test('只送出借標的現股草稿，顯示 BFF 台股小計、全出借及持有，損益與 PUT 只含現股', async t => {
+test('只送出借標的現股草稿，顯示 BFF 台股小計、全出借及持有，損益含出借而 PUT 只含現股', async t => {
   const h = previewHarness(t, { panelData: { stocks: stocksData([bond, equity]),
     deposits: { snapshot: { deposits: [{ currency: 'TWD', amount: 500 }] } } } })
   const v = h.view
@@ -426,7 +427,8 @@ test('只送出借標的現股草稿，顯示 BFF 台股小計、全出借及持
   assert.equal(v.lendingFor(row).heldValue, 22800)
   assert.equal(v.twStockCount.value, 2)
   assert.deepEqual(v.twLending.value.standalone, preview.standalone)
-  assert.deepEqual(v.twSummary.value, { value: 23600, cost: 8100, profit: 2700, profitRate: 1 / 3, dividend: 108 })
+  assert.deepEqual(v.twSummary.value, { value: 23600, cost: 17100, profit: 5700, profitRate: 1 / 3, dividend: 228 })
+  assert.deepEqual([v.heldCost(row), v.heldProfit(row), v.heldAvgCost(row), v.heldDividend(row)], [17100, 5700, 30, 228])
   assert.equal(v.summaryTotalAssets.value, 24100)
   assert.doesNotThrow(() => h.render())
   await v.submit()
@@ -464,7 +466,8 @@ test('券商或股數變更立即撤下舊預覽，未完成的股數傳 null，
   const [row] = v.twStocks.value
   const [a] = row.brokerRows
   v.form.notes = '測試'
-  a.investmentCost += 1
+  a.investmentCost += 200
+  assert.equal(v.twSummary.value.cost, 17600) // 出借成本隨該券商草稿均價同步
   await h.tick()
   assert.equal(previewCalls(h).length, 1)
   assert.equal(v.twLending.value.totalValue, 12800)
@@ -576,7 +579,7 @@ test('日期、複製、重載和切頁取消在途預覽，忽略晚到回應�
 })
 
 // t666。台股兩券商現股 10 股，出借 4 股。美英股同代號，表單報價刻意與儀表板不同。
-const loan = { ...bond, lentShares: 4, totalHeldShares: 14, estimatedValue: 400 }
+const loan = { ...bond, lentShares: 4, totalHeldShares: 14, estimatedValue: 400, brokerCashShares: 6 }
 const saved = {
   basis: 'LENT_CLOSE', totalAssets: 4200, totalDeposit: 200, totalFundValue: 300,
   twStockValue: 1400, usStockValue: 2000, ukStockValue: 300,
@@ -626,8 +629,10 @@ test('四區塊一致的首次畫面即含出借及各市場現值，已存狀�
   assert.equal(v.stockShares(row), 10)
   assert.equal(v.lendingFor(row).totalHeldShares, 14)
   assert.equal(v.lendingFor(row).heldValue, 1400)
-  assert.equal(v.twSummary.value.profit, 200)
+  assert.equal(v.twSummary.value.profit, 280)
+  assert.equal(v.twSummary.value.cost, 1120)
   assert.equal(v.stockProfit(row), 200)
+  assert.equal(v.heldProfit(row), 280)
   assert.equal(v.lendingPending.value, false)
   assert.equal(v.valuationLabel.value, '快照估值')
   assert.doesNotThrow(() => h.render())

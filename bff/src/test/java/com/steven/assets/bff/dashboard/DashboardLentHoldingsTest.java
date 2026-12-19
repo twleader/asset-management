@@ -119,6 +119,64 @@ class DashboardLentHoldingsTest {
         assertThat(view).doesNotContainKeys("positions", "cashPositions");
     }
 
+    @Test
+    void verifiedRowUsesTotalHeldSharesForCostValueProfitAndDividend() {
+        var snapshot = detail(cash(7, FUBON, 5000, 244_300));
+        var merged = List.of(merged(5000, 244_300, 257_000, 1000));
+        var row = LentHoldings.combineRows(merged, loan(5000, 5000, 257_000), snapshot,
+                live(liveRow(7, 5000)), CLOCK).getFirst();
+        assertAmounts(row, Map.of("shares", "10000", "cashShares", "5000", "lentShares", "5000",
+                "investmentCost", "488600", "avgCostOriginal", "48.86", "currentValue", "514000",
+                "profit", "25400", "estimatedDividend", "2000"));
+        assertThat((BigDecimal) row.get("profitRate")).isEqualByComparingTo("0.051985");
+        assertThat(merged.getFirst()).containsEntry("shares", new BigDecimal("5000")).doesNotContainKey("lentShares");
+    }
+
+    @Test
+    void lentCostUsesOnlyTheLendingBrokerAverage() {
+        var snapshot = detail(cash(7, FUBON, 2000, 20_000), cash(8, 44, 1000, 90_000));
+        var row = LentHoldings.combineRows(List.of(merged(3000, 110_000, 150_000, 300)),
+                loan(2000, 3000, 150_000), snapshot, Map.of(), CLOCK).getFirst();
+        assertAmounts(row, Map.of("shares", "6000", "investmentCost", "140000",
+                "currentValue", "300000", "profit", "160000", "estimatedDividend", "600"));
+    }
+
+    @Test
+    void unverifiableOrCostlessLendingKeepsTheCashRow() {
+        var row = merged(2000, 20_000, 100_000, 0);
+        var verified = detail(cash(7, FUBON, 2000, 20_000));
+        assertUnchanged(row, loan(2000, 3000, 1), verified, live(liveRow(7, 5000)));
+        assertUnchanged(row, loan(1000, 3000, 1), verified, Map.of());
+        assertUnchanged(row, loan(0, 3000, 1), detail(cash(8, 44, 2000, 20_000)), Map.of());
+        assertUnchanged(row, loan(2000, 3000, 1), detail(cash(7, FUBON, 2000, 0)), Map.of());
+        var missing = new LinkedHashMap<>(cash(7, FUBON, 2000));
+        missing.remove("investmentCost");
+        assertUnchanged(row, loan(2000, 3000, 1), detail(missing), Map.of());
+        assertUnchanged(row, Map.of(), verified, Map.of());
+    }
+
+    private static void assertUnchanged(Map<String, Object> row, Map<String, Object> loans,
+                                        Map<String, Object> detail, Map<String, Object> live) {
+        assertThat(LentHoldings.combineRows(List.of(row), loans, detail, live, CLOCK)).containsExactly(row);
+    }
+
+    private static void assertAmounts(Map<String, Object> row, Map<String, String> expected) {
+        expected.forEach((key, value) -> assertThat(new BigDecimal(row.get(key).toString()))
+                .as(key).isEqualByComparingTo(value));
+    }
+
+    private static Map<String, Object> merged(long shares, long cost, long value, long dividend) {
+        return Map.of("stockCode", CODE, "market", "台股", "shares", BigDecimal.valueOf(shares),
+                "investmentCost", BigDecimal.valueOf(cost), "investmentCostOriginal", BigDecimal.valueOf(cost),
+                "currentValue", BigDecimal.valueOf(value), "estimatedDividend", BigDecimal.valueOf(dividend));
+    }
+
+    private static Map<String, Object> cash(long id, long broker, long shares, int cost) {
+        var row = new LinkedHashMap<>(cash(id, broker, shares));
+        row.put("investmentCost", cost);
+        return row;
+    }
+
     private static Map<String, Object> cash(long id, long broker, long shares) {
         return Map.of("id", id, "brokerId", broker, "stockCode", CODE, "market", "台股",
                 "shares", shares, "investmentCost", 10_000);

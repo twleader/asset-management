@@ -14484,9 +14484,15 @@ D-236 共用 calculator 收集 gate 原因時依首次出現順序加入唯一�
 
 以獨立的快照附表保存出借確認事實。主鍵為 `(snapshot_id, stock_code)`，富邦範圍固定沿用既有券商識別；以快照外鍵與 owner guard 管理資料隔離。每筆紀錄含確認未還股數、確認時富邦現股股數、確認時間、樂觀版本與待重新核對旗標。成功的富邦同步共用快照鎖，當現股基準不符時永久暫停該筆確認直至持有人重新確認，同股數回復不清除旗標。登錄經 owner-scoped 快照 row lock 和目前最新快照條件比對；只有同快照、同 owner、同市場及同券商現股能作比對基礎。此表與券商 stock holding 各保存不同來源的事實。
 
-Business service 提供登入態快照下的唯讀分類及價格投影，以及覆寫式登錄。以既有快照報價／分類服務計算，衍生市值及合計均不存資料庫。BFF 僅在儀表板聚合這份投影，只在券商、股數與被加總的現股來源可核對相符時加總出借估值，否則分開展示或暫停。現股損益仍對應現股估值，合計欄位不提供無來源的成本、損益與報酬率。出借部位不進入券商或交易強依賴的庫存。跌入待核對的紀錄仍須顯示原確認股數、目前數量與原因。富邦 e 點通確認資料由持有人手動提供。
+Business service 提供登入態快照下的唯讀分類及價格投影，以及覆寫式登錄。以既有快照報價／分類服務計算，衍生市值及合計均不存資料庫。BFF 僅在儀表板聚合這份投影，只在券商、股數與被加總的現股來源可核對相符時加總出借估值，否則分開展示或暫停。合計欄位的成本、損益與報酬率依 Task 683 補充，以富邦現股均價推得出借成本。出借部位不進入券商或交易強依賴的庫存。跌入待核對的紀錄仍須顯示原確認股數、目前數量與原因。富邦 e 點通確認資料由持有人手動提供。
 
 **Task 682 補充（儀表板趨勢面板補計出借）**　原 `AssetHistoryService` 的最新列出借補計抽到 `bff/common` 的單一共用元件（讀最新列 id 的出借登錄與 detail，經 `LentHoldings.historyValues` 核對與取代），由歷年資產與 `DashboardPanelService.trend()` 共同使用，兩者同值。有 `lentValue` 時以 `LiveAssetsOverlay.updateLentRates` 重算比率且不再套即時覆蓋；否則沿用原 `LiveAssetsOverlay.applyToLatest`。出借讀取沿用五秒時限，401／403／404 維持原錯誤語意，其他可降級錯誤只在最新列標 `lentWarning` 並加面板警示，不中斷趨勢。前端趨勢圖、圖例直接使用該列，不另行加總；DashboardView 依該列 `lentValue`／`lentWarning` 說明已含或未計入出借。無新端點、資料表或 9090 變更。
+
+**Task 683 補充（成本、損益、配息以總持有計算）**　出借股票與富邦現股為同一批持股，出借成本 = 富邦該檔現股成本（TWD）× 出借股數 ÷ 富邦現股股數，四捨五入至分；出借配息 = 該檔全部現股預估配息 × 出借股數 ÷ 該檔全部現股股數。兩者皆為 request-time 衍生值，不入庫。富邦現股為零、成本缺漏或非正時成本未知，該檔不套用。
+
+- 儀表板：`LentHoldings` 在 `DashboardPanelService.stocks()`（holdings、stock-values）把 `canCombine` 且成本已知的合併列改寫為總持有：`shares`、`investmentCost`、`investmentCostOriginal`、`currentValue`、`estimatedDividend`、`profit`、`profitRate`、`avgCostOriginal`，並加 `cashShares` 與 `lentShares` 供拆分顯示。現值與配息按總持有 ÷ 現股比例放大，與股價欄同源。KPI 與資產配置使用的現股估值不經此改寫。前端即時覆蓋取得的 `liveAssets` 是現股市值，須再乘 `shares / cashShares`。仍有出借部位未併入列時才保留「含出借快照市值」註記。
+- 管理資產頁：出借投影每筆加 `brokerId` 與 `brokerCashShares`，前端以當下草稿的該券商成本計算出借成本，使未存檔的成本修改同步反映；`estimatedValue` 為空或成本未知時不計入。可編輯券商列、送預覽的現股小計與 PUT 內容不變。
+- 預估年配息：`lentAdjustment.estimatedAnnualDividend` = 快照 `estimatedAnnualDividend` 加上已計入市值部位的出借配息；`AssetSummary` 與 `LatestLentHistory` 最新列使用同一計算。無有效出借估值時維持快照值。無新端點、資料表或 9090 變更，`GET /api/assets/latest` 的成本欄位仍是契約所述現股資料。
 
 ## 投資報告查閱與歸檔（Requirement 225）
 

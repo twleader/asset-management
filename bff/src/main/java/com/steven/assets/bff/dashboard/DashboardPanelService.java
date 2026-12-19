@@ -200,7 +200,8 @@ public class DashboardPanelService {
                     warnings.addAll(loans.warnings());
                     return response(panel, id, withLentHoldings(Map.of(
                             "snapshot", projectSnapshot(stock.detail(), null),
-                            "mergedStocks", stock.mergedStocks(),
+                            "mergedStocks", LentHoldings.combineRows(
+                                    stock.mergedStocks(), loans.data(), stock.detail(), live.data(), clock),
                             "stockPrices", prices(stock, live.data()),
                             "marketStatus", status.data(),
                             "liveAssets", live.data()), loans.data(), stock.detail(), live.data()), warnings);

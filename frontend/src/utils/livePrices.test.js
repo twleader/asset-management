@@ -1,3 +1,4 @@
+import { heldLiveValue } from './lentHoldings.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -352,8 +353,9 @@ test('Dashboard real overlay receives panel-local snapshot/liveAssets and stays 
   const quoteMap = { '美股_GOOGL': usLiveQuote('GOOGL', 285.17, '2026-10-30T00:16:00+08:00') }
   const eligible = (...args) => isDashboardLivePriceEligible(...args, now)
   const ctx = page('../views/DashboardView.vue', [
-    'shouldApplyLive', 'getLiveValueFromAssets', 'getRealtimePrice', 'overlayLivePrice'
+    'shouldApplyLive', 'getRealtimePrice', 'overlayLivePrice'
   ], {
+    heldLiveValue,
     selectedSnapshotId: { value: 15 }, snapshots: { value: [snapshot] },
     isDashboardLivePriceEligible: eligible, dashboardLiveIdentityMatches: (...args) => dashboardLiveIdentityMatches(...args),
     marketToday: market => market === '美股' ? '2026-10-29' : '2026-10-30',
@@ -364,6 +366,11 @@ test('Dashboard real overlay receives panel-local snapshot/liveAssets and stays 
   const overlay = ctx.overlayLivePrice(stock, snapshot, live, quoteMap)
   assert.equal(overlay.currentValue, 285.17)
   assert.equal(overlay.stockPrice, 285.17)
+  // 含出借的合併列：現股市值只放大一次，成本已是總持有。
+  const held = ctx.overlayLivePrice({ ...stock, shares: 2, cashShares: 1, lentShares: 1, investmentCost: 160 },
+    snapshot, live, quoteMap)
+  assert.equal(held.currentValue, 570.34)
+  assert.ok(Math.abs(held.profit - 410.34) < 1e-9)
   const historical = ctx.overlayLivePrice(stock, { ...snapshot, snapshotDate: '2026-10-28' }, live, quoteMap)
   assert.equal(historical.currentValue, 100)
   const wrongId = ctx.overlayLivePrice(stock, snapshot, { ...live, snapshotId: 14 }, quoteMap)

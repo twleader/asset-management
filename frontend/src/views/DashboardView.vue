@@ -195,7 +195,7 @@
             @dblclick="onBarDblClick" />
           <div class="chart-summary-bar">
             <div class="csb-item">
-              <span class="csb-label">{{ stockValuesLentTotal == null ? '總值' : '現股市值' }}</span>
+              <span class="csb-label">{{ stockValuesLentTotal == null ? '總值' : '表列市值' }}</span>
               <span class="csb-val">{{ formatCurrency(chartSummary.totalValue) }}</span>
             </div>
             <div class="csb-sep" />
@@ -296,9 +296,15 @@
             </el-table-column>
             <el-table-column label="股數" width="115" align="right">
               <template #default="{ row }">
-                <template v-if="row.market === '台股' && lentTotalShares[row.stockCode] != null">
+                <template v-if="row.lentShares > 0">
+                  <div>{{ formatShares(row.shares, row.market) }}</div>
+                  <div class="lent-row-total">現股 {{ formatShares(row.cashShares, row.market) }}</div>
+                  <div class="lent-row-total">出借 {{ formatShares(row.lentShares, row.market) }}</div>
+                </template>
+                <template v-else-if="row.market === '台股' && lentTotalShares[row.stockCode] != null">
                   <div>現股 {{ formatShares(row.shares, row.market) }}</div>
                   <div class="lent-row-total">總持有 {{ formatShares(lentTotalShares[row.stockCode], row.market) }}</div>
+                  <div class="lent-summary-note">出借未計入損益</div>
                 </template>
                 <template v-else>{{ formatShares(row.shares, row.market) }}</template>
               </template>
@@ -343,7 +349,7 @@
           </el-table>
           <div class="chart-summary-bar">
             <div class="csb-item">
-              <span class="csb-label">{{ holdingsLentTotal == null ? '目前總值' : '現股市值' }}</span>
+              <span class="csb-label">{{ holdingsLentTotal == null ? '目前總值' : '表列市值' }}</span>
               <span class="csb-val">{{ formatCurrency(stockTableSummary.value) }}</span>
             </div>
             <div class="csb-sep" />
@@ -444,6 +450,7 @@ import { createTrailingRefresh, mergeLiveQuote } from '@/utils/livePrices.js'
 import { bffApi, livePriceStream } from '@/api'
 import StockAnalysisDialog from '@/components/StockAnalysisDialog.vue'
 import DashboardPanelState from '@/components/DashboardPanelState.vue'
+import { heldLiveValue, unmergedLentTotal } from '@/utils/lentHoldings'
 import DashboardFubonLentHoldings from '@/components/DashboardFubonLentHoldings.vue'
 import { escapeHtml } from '@/utils/escapeHtml'
 import { isAcceptedTodayQuote, isClosePending, marketToday, mergeSseQuote } from '@/utils/displayQuote'
@@ -844,24 +851,6 @@ function shouldApplyLive(market, snapshot, sourceLiveAssets) {
     selectedSnapshotId.value, snapshots.value[0]?.id, market)
 }
 
-/** 從 liveAssets.stocks 加總對應 row 的即時估值（台幣）。後端已乘 shares × livePrice ×（美股）匯率。
- *  注意：liveAssets.stocks 是「每 broker 每股票」一筆（同一檔在多家券商會有多筆），
- *  customTableData 是依 stockCode+market 合併過的（一檔一列），故必須 sum 全部 match 的 broker 列。
- *  若沒有任何一筆有 liveValue，回傳 null 讓上層 fallback。 */
-function getLiveValueFromAssets(row, sourceLiveAssets) {
-  const list = sourceLiveAssets?.stocks
-  if (!Array.isArray(list)) return null
-  let sum = 0
-  let any = false
-  for (const x of list) {
-    if (x.market !== row.market || x.stockCode !== row.stockCode) continue
-    if (x.liveValue == null) continue
-    sum += Number(x.liveValue)
-    any = true
-  }
-  return any ? sum : null
-}
-
 function getRealtimePrice(row, sourcePrices, snapshot, sourceLiveAssets) {
   // 基準日 != 該市場當地今日時，股價欄一律凍結為快照儲存的收盤價（priceChange 顯示由模板 fallback 處理）。
   // 不加閘門會讓 SSE 推送的 live 價滲入歷史快照的「股價」欄，與其他欄位（現值/損益/預估配息）凍結值不一致。
@@ -971,6 +960,7 @@ const kpiCards = computed(() => {
   const cash = kpiPayload.value.cashSummary
   const lentTotal = kpiPayload.value?.lentAdjustment?.totalAssets
   const total = Number(lentTotal ?? cash?.totalAssets ?? s.totalAssets ?? 0)
+  const annualDividend = kpiPayload.value?.lentAdjustment?.estimatedAnnualDividend ?? s.estimatedAnnualDividend
   // 在過濾後的 history 中找選中快照的前一筆
   const h = filteredHistory.value
   const idx = h.findIndex(r => r.snapshotDate === s.snapshotDate)
@@ -1015,12 +1005,13 @@ const kpiCards = computed(() => {
     },
     {
       label: '預估年配息', emoji: '💵',
-      value: formatCurrency(s.estimatedAnnualDividend), bg: '#fdf4ff', color: '#9333ea',
+      value: formatCurrency(annualDividend), bg: '#fdf4ff', color: '#9333ea',
       // 殖利率分母用「會生配息／利息的資產」（股票 + 基金現值 + 存款本金）。
       // 分子 estimatedAnnualDividend 已含存款預估年利息（Task 77），分母同步納入存款本金才口徑一致。
       sub: (() => {
         const yieldBase = Number(cash?.totalStockValue ?? s.totalStockValue ?? 0) + Number(s.totalFundValue || 0) + Number(s.totalDeposit || 0)
-        const rate = yieldBase > 0 ? (Number(s.estimatedAnnualDividend || 0) / yieldBase * 100) : 0
+          + Number(kpiPayload.value?.lentAdjustment?.totalValue ?? 0)
+        const rate = yieldBase > 0 ? (Number(annualDividend || 0) / yieldBase * 100) : 0
         return `殖利率 ${rate.toFixed(2)}%`
       })(),
       valueColor: '#1e293b'
@@ -1535,7 +1526,7 @@ function overlayLivePrice(row, snapshot, sourceLiveAssets, sourcePrices) {
 
   // 即時原幣股價（與表格「股價」欄同源 getRealtimePrice），供 tooltip 顯示，避免顯示快照舊收盤價
   const live = getRealtimePrice(row, sourcePrices, snapshot, sourceLiveAssets)
-  let cv = getLiveValueFromAssets(row, sourceLiveAssets)
+  let cv = heldLiveValue(row, sourceLiveAssets?.stocks)
   if (cv == null) {
     if (!live) return row
     const fx = Number(snapshot?.usdExchangeRate ?? 0)
@@ -1560,7 +1551,7 @@ function overlayLivePrice(row, snapshot, sourceLiveAssets, sourcePrices) {
 }
 
 const holdingsLentTotal = computed(() =>
-  stockMarketTab.value === '台股' ? holdingPayload.value?.lentAdjustment?.twStockValue : null
+  stockMarketTab.value === '台股' ? unmergedLentTotal(holdingPayload.value) : null
 )
 const lentTotalShares = computed(() => holdingPayload.value?.lentHoldings?.totalHeldSharesByCode ?? {})
 
@@ -1689,7 +1680,7 @@ const fundBarOption = computed(() => {
 
 const chartMarketTab = ref('台股')
 const stockValuesLentTotal = computed(() =>
-  chartMarketTab.value === '台股' ? stockValuesPayload.value?.lentAdjustment?.twStockValue : null
+  chartMarketTab.value === '台股' ? unmergedLentTotal(stockValuesPayload.value) : null
 )
 
 const chartFilteredStocks = computed(() =>

@@ -1,6 +1,7 @@
 package com.steven.assets.bff.common;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -11,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-/** 組合已核對的出借部位與同一基準的估值，保留既有現股成本與損益欄位。 */
+/** 組合已核對的出借部位與同一基準的估值。出借成本以富邦現股均價推得，不入庫（Task 683）。 */
 public final class LentHoldings {
     private static final String TW = "台股";
     private static final long MAX_SHARES = 9_999_999_999L;
@@ -43,8 +44,9 @@ public final class LentHoldings {
         return found;
     }
 
+    /** cost、dividend 僅含出借部位。富邦現股為零、成本缺漏或非正時兩者皆為 null。 */
     private record Checked(Map<?, ?> source, String code, long lent, Long combined, Long total,
-                           Map<Long, Long> shares, BigDecimal value) {}
+                           Map<Long, Long> shares, BigDecimal value, BigDecimal cost, BigDecimal dividend) {}
 
     private static List<Checked> reconcile(Map<String, Object> loans, Map<String, Object> detail) {
         Long broker = integer(loans.get("brokerId"));
@@ -72,19 +74,106 @@ public final class LentHoldings {
             Map<Long, Long> shares = verified ? sharesById(stocks, "id", code) : null;
             Long total = shares == null ? null : ownedShares(shares, lent);
             BigDecimal value = decimal(source.get("estimatedValue"));
+            BigDecimal cost = total == null ? null : lentCost(stocks, code, broker, cash, lent);
             checked.add(new Checked(source, code, lent, total == null ? null : cash + lent, total, shares,
-                    total != null && value != null && value.signum() > 0 ? value : null));
+                    total != null && value != null && value.signum() > 0 ? value : null,
+                    cost, cost == null ? null : lentDividend(stocks, code, total - lent, lent)));
         });
         return checked;
+    }
+
+    /** 出借股票與富邦現股為同一批持股，以該券商均價推算，不混入其他券商成本。 */
+    private static BigDecimal lentCost(List<?> stocks, String code, Long broker, long cash, long lent) {
+        if (cash <= 0) return null;
+        BigDecimal cost = BigDecimal.ZERO;
+        for (Map<?, ?> row : rows(stocks)) {
+            if (!TW.equals(row.get("market")) || !code.equals(row.get("stockCode"))
+                    || !broker.equals(integer(row.get("brokerId")))) continue;
+            BigDecimal amount = decimal(row.get("investmentCostTwd"));
+            if (amount == null) amount = decimal(row.get("investmentCost"));
+            if (amount == null) return null;
+            cost = cost.add(amount);
+        }
+        return cost.signum() > 0 ? share(cost, lent, cash) : null;
+    }
+
+    private static BigDecimal lentDividend(List<?> stocks, String code, long cash, long lent) {
+        BigDecimal dividend = BigDecimal.ZERO;
+        for (Map<?, ?> row : rows(stocks)) {
+            BigDecimal amount = decimal(row.get("estimatedDividend"));
+            if (amount != null && TW.equals(row.get("market")) && code.equals(row.get("stockCode"))) {
+                dividend = dividend.add(amount);
+            }
+        }
+        return share(dividend, lent, cash);
+    }
+
+    private static BigDecimal share(BigDecimal amount, long part, long whole) {
+        return amount.multiply(BigDecimal.valueOf(part)).divide(BigDecimal.valueOf(whole), 2, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * 將已核對且成本已知的合併列改為總持有口徑，另附 cashShares、lentShares 供拆分顯示。
+     * 現值與配息按股數比例放大，與列上的股價同源。其餘列原樣保留。
+     */
+    public static List<Map<String, Object>> combineRows(List<Map<String, Object>> merged, Map<String, Object> loans,
+                                                        Map<String, Object> detail, Map<String, Object> live, Clock clock) {
+        if (loans.isEmpty()) return merged;
+        boolean liveEligible = LatestSnapshotLiveEligibility.isEligible(detail, live, TW, clock);
+        Map<String, Checked> held = new HashMap<>();
+        for (Checked position : reconcile(loans, detail)) {
+            if (position.cost() != null && canCombine(position, liveEligible, live)) held.put(position.code(), position);
+        }
+        return merged.stream().map(row -> {
+            Checked position = TW.equals(row.get("market")) ? held.get(row.get("stockCode")) : null;
+            return position == null ? row : combineRow(row, position);
+        }).toList();
+    }
+
+    private static Map<String, Object> combineRow(Map<String, Object> row, Checked position) {
+        long cash = position.total() - position.lent();
+        BigDecimal value = decimal(row.get("currentValue"));
+        BigDecimal cost = decimal(row.get("investmentCost"));
+        BigDecimal original = decimal(row.get("investmentCostOriginal"));
+        if (!Long.valueOf(cash).equals(integer(row.get("shares"))) || value == null || cost == null || original == null) {
+            return row;
+        }
+        BigDecimal shares = BigDecimal.valueOf(position.total());
+        BigDecimal heldValue = scale(value, shares, cash);
+        BigDecimal heldCost = cost.add(position.cost());
+        BigDecimal heldOriginal = original.add(position.cost());
+        BigDecimal profit = heldValue.subtract(heldCost);
+        Map<String, Object> result = new HashMap<>(row);
+        result.put("shares", shares);
+        result.put("cashShares", cash);
+        result.put("lentShares", position.lent());
+        result.put("currentValue", heldValue);
+        result.put("investmentCost", heldCost);
+        result.put("investmentCostOriginal", heldOriginal);
+        result.put("avgCostOriginal", heldOriginal.divide(shares, 4, RoundingMode.HALF_UP));
+        result.put("profit", profit);
+        result.put("profitRate", profit.divide(heldCost, 6, RoundingMode.HALF_UP));
+        BigDecimal dividend = decimal(row.get("estimatedDividend"));
+        if (dividend != null) result.put("estimatedDividend", scale(dividend, shares, cash));
+        return result;
+    }
+
+    private static BigDecimal scale(BigDecimal amount, BigDecimal shares, long cash) {
+        return amount.multiply(shares).divide(BigDecimal.valueOf(cash), 4, RoundingMode.HALF_UP);
+    }
+
+    private static boolean canCombine(Checked position, boolean liveEligible, Map<String, Object> live) {
+        return position.total() != null
+                && (!liveEligible || liveMatches(position.shares(), live, position.code()));
     }
 
     /** 表單只輸出唯讀欄位，不把出借登錄混入可編輯的持股。 */
     public static List<Map<String, Object>> formPositions(Map<String, Object> loans, Map<String, Object> detail) {
         if (!hasPositions(loans, detail)) return List.of();
-        return formPositions(reconcile(loans, detail));
+        return formPositions(reconcile(loans, detail), loans.get("brokerId"));
     }
 
-    private static List<Map<String, Object>> formPositions(List<Checked> checked) {
+    private static List<Map<String, Object>> formPositions(List<Checked> checked, Object brokerId) {
         return checked.stream().map(position -> {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("stockCode", position.code());
@@ -93,6 +182,9 @@ public final class LentHoldings {
             row.put("totalHeldShares", position.total());
             row.put("estimatedValue", position.value());
             row.put("canCombine", position.total() != null);
+            // 供表單以當下草稿的該券商成本推算出借成本。
+            row.put("brokerId", brokerId);
+            row.put("brokerCashShares", position.total() == null ? null : position.combined() - position.lent());
             return row;
         }).toList();
     }
@@ -100,7 +192,8 @@ public final class LentHoldings {
     private record Valuation(Map<String, BigDecimal> adjustment, Map<String, BigDecimal> selectedClass,
                              List<Map<String, Object>> classified, boolean warning) {}
 
-    private static Valuation valuation(Map<String, Object> loans, List<Checked> positions) {
+    private static Valuation valuation(Map<String, Object> loans, List<Checked> positions, Object annualDividend) {
+        BigDecimal dividend = decimal(annualDividend);
         Map<String, BigDecimal> adjustment = new LinkedHashMap<>();
         List<Map<String, Object>> classified = new ArrayList<>();
         for (String key : CLASS_KEYS) adjustment.put(key, BigDecimal.ZERO);
@@ -113,6 +206,7 @@ public final class LentHoldings {
             adjustment.merge("totalValue", value, BigDecimal::add);
             adjustment.merge(type, value, BigDecimal::add);
             adjustment.merge(bucket, value, BigDecimal::add);
+            if (dividend != null && position.dividend() != null) dividend = dividend.add(position.dividend());
             classified.add(classifiedRow(position.source(), position.code(), value));
         }
 
@@ -129,6 +223,7 @@ public final class LentHoldings {
                 adjustment.put("twStockValue", twStockValue.add(supplement));
                 adjustment.put("usStockValue", usStockValue);
                 adjustment.put("ukStockValue", ukStockValue);
+                if (dividend != null) adjustment.put("estimatedAnnualDividend", dividend);
                 selectedClass.put("totalAssets", adjustment.get("totalAssets"));
                 return new Valuation(adjustment, selectedClass, classified, classified.size() != positions.size());
             }
@@ -146,14 +241,14 @@ public final class LentHoldings {
     public static FormProjection forForm(Map<String, Object> loans, Map<String, Object> detail) {
         if (!hasPositions(loans, detail)) return FormProjection.EMPTY;
         var checked = reconcile(loans, detail);
-        var value = valuation(loans, checked);
+        var value = valuation(loans, checked, detail.get("estimatedAnnualDividend"));
         var included = new LinkedHashMap<String, BigDecimal>();
         for (var row : value.classified()) {
             included.put((String) row.get("code"), (BigDecimal) row.get("currentValue"));
         }
         BigDecimal deposit = loans.get("assetClassBasis") instanceof Map<?, ?> basis
                 ? decimal(basis.get("totalDeposit")) : null;
-        return new FormProjection(formPositions(checked), value.adjustment(), included,
+        return new FormProjection(formPositions(checked, loans.get("brokerId")), value.adjustment(), included,
                 deposit != null ? deposit : value.selectedClass().get("cashValue"), value.selectedClass().get("totalFundValue"));
     }
 
@@ -161,7 +256,8 @@ public final class LentHoldings {
     public static Map<String, Object> historyValues(Map<String, Object> latest, Map<String, Object> loans,
                                                      Map<String, Object> detail) {
         if (!matchesSnapshot(loans, latest) || !matchesSnapshot(loans, detail)) return Map.of("lentWarning", true);
-        Valuation valuation = valuation(loans, reconcile(loans, detail));
+        Valuation valuation = valuation(loans, reconcile(loans, detail),
+                latest.get("estimatedAnnualDividend"));
         if (valuation.selectedClass().isEmpty() || !(loans.get("assetClassBasis") instanceof Map<?, ?> basis)
                 || !sameAmounts(basis, detail, List.of("totalDeposit", "totalFundValue", "totalStockValue", "totalAssets"))
                 || !sameAmounts(basis, latest, UNCHANGED_CLASS_KEYS) || !sameAmounts(basis, latest, CLASS_KEYS)
@@ -174,6 +270,8 @@ public final class LentHoldings {
         values.put("totalTwStockValue", valuation.adjustment().get("twStockValue"));
         values.put("totalStockValue", decimal(basis.get("totalStockValue")).add(supplement));
         values.put("lentValue", supplement);
+        BigDecimal dividend = valuation.adjustment().get("estimatedAnnualDividend");
+        if (dividend != null) values.put("estimatedAnnualDividend", dividend);
         if (valuation.warning()) values.put("lentWarning", true);
         return values;
     }
@@ -198,8 +296,7 @@ public final class LentHoldings {
             position.source().forEach((key, value) -> {
                 if (key instanceof String name) displayed.put(name, value);
             });
-            boolean canCombine = position.total() != null
-                    && (!liveEligible || liveMatches(position.shares(), live, position.code()));
+            boolean canCombine = canCombine(position, liveEligible, live);
             displayed.put("canCombine", canCombine);
             displayed.put("combinedShares", canCombine ? position.combined() : null);
             displayed.put("totalHeldShares", canCombine ? position.total() : null);
@@ -207,7 +304,7 @@ public final class LentHoldings {
             positions.add(displayed);
         }
         // 即時現股核對僅控制顯示股數，估值使用同一批凍結快照。
-        Valuation valuation = valuation(loanRead, checked);
+        Valuation valuation = valuation(loanRead, checked, detail.get("estimatedAnnualDividend"));
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("lentHoldings", present(loanRead, positions));
         result.put("lentAdjustment", valuation.adjustment());

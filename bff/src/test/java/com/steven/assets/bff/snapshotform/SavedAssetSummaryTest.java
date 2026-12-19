@@ -127,6 +127,43 @@ class SavedAssetSummaryTest {
     }
 
     @Test
+    void annualDividendIncludesValuedLendingAndOtherwiseKeepsTheSnapshotAmount() {
+        detail.put("estimatedAnnualDividend", 1000);
+        var stocks = new java.util.ArrayList<>((List<Map<String, Object>>) detail.get("stocks"));
+        stocks.replaceAll(row -> {
+            var copy = new LinkedHashMap<>(row);
+            copy.put("estimatedDividend", "台股".equals(row.get("market")) ? 50 : 7);
+            return copy;
+        });
+        detail.put("stocks", stocks);
+        // 兩券商現股 25 股配息 100，出借 10 股加計 40。
+        assertThat(summary().estimatedAnnualDividend()).isEqualByComparingTo("1040");
+        assertThat(summary().lending().positions().getFirst())
+                .containsEntry("brokerId", 41).containsEntry("brokerCashShares", 20L);
+        var dashboard = new DashboardPanelService(client, enricher, new DashboardLookthroughService(client));
+        var adjustment = (Map<?, ?>) dashboard.kpis(15L).block().data().get("lentAdjustment");
+        assertThat((BigDecimal) adjustment.get("estimatedAnnualDividend")).isEqualByComparingTo("1040");
+        bond.put("estimatedValue", null);
+        assertThat(summary().estimatedAnnualDividend()).isEqualByComparingTo("1000");
+    }
+
+    @Test
+    void dashboardStockPanelsShowTotalHeldRowsWhileOtherMarketsStayUnchanged() {
+        live.put("snapshotId", 14); // 即時資料不屬於此快照，採凍結估值。
+        var dashboard = new DashboardPanelService(client, enricher, new DashboardLookthroughService(client));
+        for (var panel : List.of(dashboard.holdings(15L).block(), dashboard.stockValues(15L).block())) {
+            var rows = (List<Map<String, Object>>) panel.data().get("mergedStocks");
+            var tw = rows.stream().filter(row -> "台股".equals(row.get("market"))).findFirst().orElseThrow();
+            assertThat((BigDecimal) tw.get("shares")).isEqualByComparingTo("35");
+            assertThat((BigDecimal) tw.get("investmentCost")).isEqualByComparingTo("250");
+            assertThat((BigDecimal) tw.get("currentValue")).isEqualByComparingTo("1400");
+            assertThat((BigDecimal) tw.get("profit")).isEqualByComparingTo("1150");
+            assertThat(rows).filteredOn(row -> !"台股".equals(row.get("market"))).hasSize(2)
+                    .allSatisfy(row -> assertThat(row).doesNotContainKey("lentShares"));
+        }
+    }
+
+    @Test
     void onlyClassifiedPositionsContributeOnceAndStandaloneCountsAsOne() {
         var full = new LinkedHashMap<>(bond);
         full.putAll(Map.of("stockCode", "XYZ", "currentCashShares", 0, "referenceCashShares", 0, "estimatedValue", 50));
