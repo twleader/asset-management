@@ -144,7 +144,9 @@ class DashboardPanelServiceTest {
         assertThat(rows(trend, "history")).extracting(row -> row.get("id")).containsExactly(13, 14, 15);
         assertThat(h.requests).allSatisfy(request -> assertThat(request.url().getRawQuery()).isNull());
         assertThat(h.service.snapshots().block()).containsExactly(Map.of("id", 15, "snapshotDate", DATE));
-        assertThat(h.paths()).containsExactlyInAnyOrder("/api/snapshots/history", "/api/market-data/live-assets", "/api/snapshots");
+        // Task 682：只讀最新列的出借登錄；無出借部位時不讀 detail。
+        assertThat(h.paths()).containsExactlyInAnyOrder("/api/snapshots/history", LENT_PATH,
+                "/api/market-data/live-assets", "/api/snapshots");
     }
 
     @Test

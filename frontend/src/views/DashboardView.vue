@@ -109,8 +109,11 @@
               </div>
             </div>
           </div>
-          <p v-if="!hoveredHistoryDate && kpiPayload?.lentAdjustment?.totalAssets != null" class="lent-summary-note">
-            選中快照的出借市值 {{ formatCurrency(kpiPayload.lentAdjustment.totalValue) }}，另列於持股明細。
+          <p v-if="trendLentNote?.lentValue != null" class="lent-summary-note">
+            總資產與投資已含出借快照市值 {{ formatCurrency(trendLentNote.lentValue) }}。
+          </p>
+          <p v-else-if="trendLentNote?.warning" class="lent-summary-note">
+            出借部位未計入趨勢，待核對。
           </p>
           <v-chart :option="trendOption" style="height: 318px; cursor: pointer" autoresize
             @updateAxisPointer="onTrendAxisPointer"
@@ -1056,6 +1059,15 @@ const effectiveSnapshotId = computed(() => {
     if (row?.id != null) return row.id
   }
   return selectedSnapshotId.value
+})
+
+// 趨勢最新列的出借說明：BFF 已將確認出借併入該列總額，前端只說明、不另行加總（Task 682）。
+const trendLentNote = computed(() => {
+  const rows = trendPayload.value?.history ?? []
+  const last = rows[rows.length - 1]
+  if (!last || last.snapshotDate !== pieDate.value) return null
+  if (last.lentValue != null) return { lentValue: last.lentValue }
+  return last.lentWarning === true ? { warning: true } : null
 })
 
 // 趨勢圖下方自訂 legend：跟著 pieDate（hover 或選中快照）顯示金額與佔比
