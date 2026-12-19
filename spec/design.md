@@ -14486,6 +14486,8 @@ D-236 共用 calculator 收集 gate 原因時依首次出現順序加入唯一�
 
 Business service 提供登入態快照下的唯讀分類及價格投影，以及覆寫式登錄。以既有快照報價／分類服務計算，衍生市值及合計均不存資料庫。BFF 僅在儀表板聚合這份投影，只在券商、股數與被加總的現股來源可核對相符時加總出借估值，否則分開展示或暫停。現股損益仍對應現股估值，合計欄位不提供無來源的成本、損益與報酬率。出借部位不進入券商或交易強依賴的庫存。跌入待核對的紀錄仍須顯示原確認股數、目前數量與原因。富邦 e 點通確認資料由持有人手動提供。
 
+**Task 682 補充（儀表板趨勢面板補計出借）**　原 `AssetHistoryService` 的最新列出借補計抽到 `bff/common` 的單一共用元件（讀最新列 id 的出借登錄與 detail，經 `LentHoldings.historyValues` 核對與取代），由歷年資產與 `DashboardPanelService.trend()` 共同使用，兩者同值。有 `lentValue` 時以 `LiveAssetsOverlay.updateLentRates` 重算比率且不再套即時覆蓋；否則沿用原 `LiveAssetsOverlay.applyToLatest`。出借讀取沿用五秒時限，401／403／404 維持原錯誤語意，其他可降級錯誤只在最新列標 `lentWarning` 並加面板警示，不中斷趨勢。前端趨勢圖、圖例直接使用該列，不另行加總；DashboardView 依該列 `lentValue`／`lentWarning` 說明已含或未計入出借。無新端點、資料表或 9090 變更。
+
 ## 投資報告查閱與歸檔（Requirement 225）
 
 SRPP 排程由 9090 exact POST /api/srpp/investment-reports 將已驗證的 HTML 與純文字寫入不可變的投資報告庫。請求使用獨立服務 token，與寄信及金融 token 分離。對外入口只限既有 loopback 與 Tailscale 9090，網頁入口拒絕 ingress。Business service 驗證並保存正文與內容指紋。相同來源識別／相同內容重試回既有紀錄，識別相同但不同內容回 409。瀏覽器只呼叫已登入且具系統管理員權限的 BFF 列表及明細 API。BFF 預先組合三時段與附錄關聯，正文停用外部載入與主動內容。報告資料與計算包、寄信 ledger、交易流程沒有引用關係。

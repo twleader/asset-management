@@ -648,6 +648,39 @@ test('Dashboard KPI and category use the BFF cash summary even when broker quote
   assert.deepEqual(pieValues(), [['美股', 25]])
 })
 
+// Task 682：趨勢圖例直接讀 BFF 最新列（已含確認出借），說明只依該列 lentValue／lentWarning。
+test('Dashboard trend legend reads the BFF latest row with lending and the note follows only that row', () => {
+  const hoveredHistoryDate = ref(null)
+  const latest = ref({ id: 15, snapshotDate: today })
+  const lentRow = { id: 15, snapshotDate: today, totalAssets: 4200, totalDeposit: 200, totalFundValue: 300,
+    totalStockValue: 3700, lentValue: 400 }
+  const trendPayload = ref({ history: [{ id: 14, snapshotDate: yesterday, totalAssets: 4000, totalDeposit: 100,
+    totalFundValue: 300, totalStockValue: 3600 }, lentRow] })
+  const ctx = page('../views/DashboardView.vue', ['pieDate', 'trendLentNote', 'trendLegendItems'], {
+    computed, hoveredHistoryDate, latest, trendPayload
+  })
+  const legend = () => JSON.parse(JSON.stringify(vm.runInContext(
+    'trendLegendItems.value.map(({ name, value }) => [name, value])', ctx)))
+  const note = () => JSON.parse(JSON.stringify(vm.runInContext('trendLentNote.value', ctx)))
+  assert.deepEqual(legend(), [['總資產', 4200], ['存款', 200], ['投資', 4000]])
+  assert.deepEqual(note(), { lentValue: 400 })
+  hoveredHistoryDate.value = today
+  assert.deepEqual(note(), { lentValue: 400 })
+  hoveredHistoryDate.value = yesterday
+  assert.equal(note(), null)
+  assert.deepEqual(legend(), [['總資產', 4000], ['存款', 100], ['投資', 3900]])
+  hoveredHistoryDate.value = null
+  latest.value = { id: 14, snapshotDate: yesterday }
+  assert.equal(note(), null)
+  latest.value = { id: 15, snapshotDate: today }
+  trendPayload.value = { history: [{ ...lentRow, lentValue: undefined, totalAssets: 3800, lentWarning: true }] }
+  assert.deepEqual(note(), { warning: true })
+  trendPayload.value = { history: [{ ...lentRow, lentValue: undefined, totalAssets: 3800 }] }
+  assert.equal(note(), null)
+  trendPayload.value = { history: [] }
+  assert.equal(note(), null)
+})
+
 // 真 SFC、真面板 loader，僅替換時鐘與兩個 GET 邊界。台美英沿用管理頁的合成金額。
 async function dashboardSummaryFixture() {
   const snapshot = { id: 15, snapshotDate: '2026-10-29' }
