@@ -66,6 +66,16 @@ class ServeObservationTest(unittest.TestCase):
         bad=self.fixture();bad['Web']['mock.ts.net:9090']['Handlers']['/unknown']={'Proxy':module.LOCAL+'/unknown'}
         with self.assertRaisesRegex(ValueError,'managed paths'):
             self.invoke(bad)
+    def test_existing_radar_batch_is_preserved_without_probing_it(self):
+        before=self.fixture(True)
+        path="/api/public/trading-radar/details"
+        before["Web"]["mock.ts.net:9090"]["Handlers"][path]={"Proxy":module.LOCAL+path}
+        _,_,mutate,after=self.invoke(before)
+        mutate.assert_not_called()
+        self.assertEqual(before,after)
+        before["Web"]["mock.ts.net:9090"]["Handlers"][path + "/child"]={"Proxy":module.LOCAL+path}
+        with self.assertRaisesRegex(ValueError,"managed paths"):
+            self.invoke(before)
     def test_wrong_proxy_rejected(self):
         bad=self.fixture();bad['Web']['mock.ts.net:9090']['Handlers']['/api/quotes']={'Proxy':'http://unknown'}
         with self.assertRaisesRegex(ValueError,'handler proxy'):self.invoke(bad)

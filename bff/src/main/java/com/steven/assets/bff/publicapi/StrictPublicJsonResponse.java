@@ -29,11 +29,16 @@ public final class StrictPublicJsonResponse {
 
     private static final long INTRADAY_AVAILABLE_AGE_SECONDS = 420L;
 
+    public static final int MAX_RADAR_DETAILS = 40;
+    private static final Set<String> RADAR_SNAPSHOT = Set.of(
+            "ruleVersion", "actionPolicyVersion", "generatedAt", "market", "usMarket");
+
     public enum Contract {
         TRANSACTION_HISTORY,
         TRADING_CALENDAR,
         TRADING_RADAR_LIST,
-        TRADING_RADAR_STOCK_DETAIL
+        TRADING_RADAR_STOCK_DETAIL,
+        TRADING_RADAR_DETAILS
     }
 
     private static final ObjectMapper JSON = new ObjectMapper()
@@ -73,7 +78,9 @@ public final class StrictPublicJsonResponse {
             return Mono.error(invalidPayload.get());
         }
         try {
-            JsonNode decoded = JSON.readTree(bytes);
+            JsonNode decoded = contract == Contract.TRADING_RADAR_DETAILS
+                    ? JSON.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(bytes)
+                    : JSON.readTree(bytes);
             if (decoded == null || decoded.isNull()) {
                 return Mono.error(invalidPayload.get());
             }
@@ -90,6 +97,7 @@ public final class StrictPublicJsonResponse {
             case TRADING_CALENDAR -> tradingCalendar(value);
             case TRADING_RADAR_LIST -> tradingRadarList(value);
             case TRADING_RADAR_STOCK_DETAIL -> tradingRadarStockDetail(value);
+            case TRADING_RADAR_DETAILS -> tradingRadarDetails(value);
         }
     }
 
@@ -285,6 +293,22 @@ public final class StrictPublicJsonResponse {
         integer(field(value, "coverage"));
         nullableText(field(value, "industryName"));
         nullableNumber(field(value, "industryRevenueYoyPct"));
+    }
+
+    private static void tradingRadarDetails(JsonNode value) {
+        if (!value.isArray() || value.isEmpty() || value.size() > MAX_RADAR_DETAILS) {
+            invalid();
+        }
+        JsonNode first = value.get(0);
+        for (JsonNode detail : value) {
+            tradingRadarStockDetail(detail);
+            for (String member : RADAR_SNAPSHOT) {
+                if (!first.get(member).equals(detail.get(member))) {
+                    invalid();
+                }
+            }
+        }
+        OffsetDateTime.parse(first.get("generatedAt").textValue());
     }
 
     private static void tradingRadarStockDetail(JsonNode value) {

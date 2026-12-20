@@ -42,7 +42,7 @@ def owned(data, dns):
     if set(host) != {"Handlers"} or not isinstance(host["Handlers"], dict):
         raise ValueError("Web host 的欄位不是既有 Handlers")
     handlers = host["Handlers"]
-    optional = {PATH, ARCHIVE, "/api/public/srpp/order-plan", "/api/public/srpp/symbol-rule-facts"}
+    optional = {PATH, ARCHIVE, "/api/public/trading-radar/details", "/api/public/srpp/order-plan", "/api/public/srpp/symbol-rule-facts"}
     if not LEGACY <= set(handlers) or set(handlers) - LEGACY - optional:
         raise ValueError("managed paths 不符；missing=" + repr(sorted(LEGACY - set(handlers))) + " extra=" + repr(sorted(set(handlers) - LEGACY - optional)))
     for path, handler in handlers.items():

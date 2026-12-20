@@ -230,6 +230,9 @@ def unified_document(financial, observation)
   end
   result['paths'].merge!(observation.fetch('paths'))
   result['x-observation-version'] = observation.dig('info', 'version')
+  result['x-financial-count'] = financial.fetch('paths').values.sum do |item|
+    item.keys.count { |method| HTTP_METHODS.include?(method) }
+  end
   result
 end
 
@@ -270,7 +273,7 @@ def render(document)
   lines << ''
   lines << '### 金融來源說明'
   lines << ''
-  lines << '以下引用金融 YAML 的 28 個 API 說明；引文中的「本文件」指金融 YAML。此統一 Swagger 的完整集合為 29 個 API，操作層憑證以各路由的授權章節為準。'
+  lines << "以下引用金融 YAML 的 #{document.fetch('x-financial-count')} 個 API 說明。此統一 Swagger 的完整集合為 #{operations.length} 個 API，各路由的授權章節列出所需憑證。"
   lines << ''
   lines.concat(document.dig('info', 'description').to_s.strip.split("\n").map { |line| "> #{line}".rstrip })
   lines << ''

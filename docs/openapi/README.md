@@ -2,10 +2,12 @@
 
 | 契約 | 標準來源 | 閱讀文件 | 用途 |
 | --- | --- | --- | --- |
-| 金融與市場 API | [docker-external-api.yaml](docker-external-api.yaml) | [9090-api-swagger.md](9090-api-swagger.md) | 金融26個method/path pairs（22 GET、4 POST）；閱讀文件與 PublishedSwaggerIdentity 均以統一文件 SHA-256 為準 |
+| 金融與市場 API | [docker-external-api.yaml](docker-external-api.yaml) | [9090-api-swagger.md](9090-api-swagger.md) | 金融 29 個 method/path pairs（24 GET、5 POST）。閱讀文件與 PublishedSwaggerIdentity 均以統一文件 SHA-256 為準 |
 | AI 判斷流程觀測 API | [ai-flow-observation-api.yaml](ai-flow-observation-api.yaml) | [9090-ai-flow-observation.md](9090-ai-flow-observation.md) | 新1個exact POST，只記錄公開流程；使用獨立版本及專用憑證，同樣納入統一Swagger發布身份 |
 
-兩份契約各自解析 local refs，路徑不重疊；金融 26 加觀測 1，union 為 27 個 method/path pairs（22 GET、5 POST）。Tailscale 使用 26 個 path handlers，寄信 POST 與其 GET child 沿用同一 handler。
+兩份契約各自解析 local refs，路徑不重疊。金融 29 加觀測 1，合計 30 個 method/path pairs（24 GET、6 POST）。Tailscale 使用 29 個 path handlers，寄信 POST 與其 GET child 沿用同一 handler。
+
+金融契約 1.34.0 新增唯讀 `GET /api/public/trading-radar/details`。台股早午報先用同一 owner 的 `today` 清單選定台股代號，再傳 `market=台股` 與單一 `stockCodes` 參數。每批最多 40 個相異代號，以半形逗號分隔，保留前導零與順序。每個元素沿用 `stock` 的完整明細契約。缺任一檔整批回 404。部署後應核對 loopback 與 Tailscale 的相同路徑，並確認前端拒絕此路徑及其變體。只更新這個 handler 時應保留其他設定，完整設定腳本會重設 Serve。
 
 登入後在「系統資訊 → 開放API」切換閱讀金融／AI觀測文件；該頁只呈現契約，不執行API。「系統資訊 → AI判斷流程」只有ADMIN可查詢，按日期與Codex／Claude分開顯示早午盤紀錄，保留90個台北日期。
 

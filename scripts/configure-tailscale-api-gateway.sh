@@ -18,6 +18,7 @@ readonly -a SERVE_PATHS=(
   '/api/public/portfolio-advice/latest'
   '/api/public/trading-radar/today'
   '/api/public/trading-radar/stock'
+  '/api/public/trading-radar/details'
   '/api/public/transactions'
   '/api/public/trading-calendar'
   '/api/public/commodity-prices'
@@ -207,6 +208,7 @@ expected = {
     "/api/public/market-analysis/today": "http://127.0.0.1:9090/api/public/market-analysis/today",
     "/api/public/portfolio-advice/latest": "http://127.0.0.1:9090/api/public/portfolio-advice/latest",
     "/api/public/trading-radar/today": "http://127.0.0.1:9090/api/public/trading-radar/today",
+    "/api/public/trading-radar/details": "http://127.0.0.1:9090/api/public/trading-radar/details",
     "/api/public/trading-radar/stock": "http://127.0.0.1:9090/api/public/trading-radar/stock",
     "/api/public/transactions": "http://127.0.0.1:9090/api/public/transactions",
     "/api/public/trading-calendar": "http://127.0.0.1:9090/api/public/trading-calendar",
@@ -236,7 +238,7 @@ if not isinstance(handlers, dict):
     raise SystemExit("Handlers 必須是 object")
 handler_paths = set(handlers)
 if mode == "exact" and handler_paths != set(expected):
-    raise SystemExit("必須精確只有本任務管理的二十六條 path handler（對應二十七個 method/path pairs）")
+    raise SystemExit("必須精確只有本任務管理的二十九條 path handler（對應三十個 method/path pairs）")
 if mode in {"allow-empty", "subset"} and not handler_paths.issubset(expected):
     raise SystemExit("Serve config 含非本任務 path handler")
 for path in handler_paths:
@@ -423,6 +425,9 @@ print(code, market)
 PY
  )" || die '今日交易雷達 payload 不符合已核准契約。'
 
+# Reject an empty selector locally, even if today's list contains no TW stock.
+get_400_json "$LOCAL_BASE/api/public/trading-radar/details?market=&stockCodes=" \
+  "$work_dir/radar-details-error.json" '本機台股雷達批次空 selector' "$work_dir/radar-details-error.headers"
 if [[ "$radar_selector" == "EMPTY" ]]; then
   radar_stock_error_json="$work_dir/trading-radar-stock-error.json"
   radar_stock_error_headers="$work_dir/trading-radar-stock-error.headers"
@@ -623,7 +628,7 @@ done
 
 serve_after="$work_dir/serve-after.json"
 "$TAILSCALE_BIN" serve status --json >"$serve_after"
-validate_owned_config "$serve_after" exact || die '建立後的 Serve config 不是預期二十六條 path handler（對應二十七個 method/path pairs）。'
+validate_owned_config "$serve_after" exact || die '建立後的 Serve config 不是預期二十九條 path handler（對應三十個 method/path pairs）。'
 cleanup_partial=0
 
 printf 'Tailscale Serve 已安全設定：https://%s:9090\n' "$tail_dns"

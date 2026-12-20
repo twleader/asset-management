@@ -7,9 +7,9 @@
 | 項目 | 值 |
 | --- | --- |
 | OpenAPI | `3.1.0` |
-| 契約版本 | `1.33.0` |
+| 契約版本 | `1.34.0` |
 | AI 流程觀測契約版本 | `1.4.0` |
-| 對外路徑 | 29 條：23 個 `GET`、6 個 `POST` |
+| 對外路徑 | 30 條：24 個 `GET`、6 個 `POST` |
 | Servers | `http://127.0.0.1:9090`、`https://mac-mini-2.tailccc7be.ts.net:9090` |
 | 應用層 security | `[]`；實際邊界為 loopback 或獲准 Tailscale identity，非公網服務。 |
 
@@ -17,10 +17,10 @@
 
 ### 金融來源說明
 
-以下引用金融 YAML 的 28 個 API 說明；引文中的「本文件」指金融 YAML。此統一 Swagger 的完整集合為 29 個 API，操作層憑證以各路由的授權章節為準。
+以下引用金融 YAML 的 29 個 API 說明。此統一 Swagger 的完整集合為 30 個 API，各路由的授權章節列出所需憑證。
 
-> 本文件只描述 `api-gateway` 對 Docker host 與 Tailscale 私有網路開放的二十八條精確 method/path pairs：
-> 二十三條 GET（其中 transactions／trading-radar／部分 SRPP routes 是 configured-admin 或 email 選定 owner 範圍，calendar、commodity-prices、completed-technicals 與 technical-series 是 global no-tenant）
+> 本文件只描述 `api-gateway` 對 Docker host 與 Tailscale 私有網路開放的二十九條精確 method/path pairs：
+> 二十四條 GET（其中 transactions／trading-radar／部分 SRPP routes 是 configured-admin 或 email 選定 owner 範圍，calendar、commodity-prices、completed-technicals 與 technical-series 是 global no-tenant）
 > ＋ 五條 POST：`/api/public/crawler-data/rescan` 是唯一有外部抓取副作用者；SRPP 日報、事件證據與決策
 > 中日報與事件證據可建立不可變收據或固定收件人郵件；投資報告端點另外使用獨立服務憑證存檔；決策端點採純計算 D130/D195，缺正式來源保持 BLOCKED。各端點絕不下單、刷新行情或呼叫券商。rescan
 > 經 business 端 30 秒全域 Redis 冷卻節流）。
@@ -125,7 +125,8 @@
 | 26 | `GET` | `/api/public/srpp/symbol-rule-facts` | `getSrppSymbolRuleFacts` | 從不可變包讀取逐檔 frozen 規則事實 | 200 application/json: SrppSymbolRuleFactsResponse |
 | 27 | `GET` | `/api/public/srpp/report-calculations` | `getSrppReportCalculations` | 純讀背景預先計算的12模組不可變日報數值 | 200 application/json: SrppReportCalculations |
 | 28 | `GET` | `/api/public/srpp/us-report-calculations` | `getSrppUsReportCalculations` | 純讀美股核心賣出擇時與個股戰術計算包 | 200 application/json: SrppUsReportCalculations |
-| 29 | `POST` | `/api/srpp/ai-flow/events` | `recordSrppAiFlowEvents` | 記錄雙軌AI公開執行事件 | 200 application/json: AiFlowAck<br>201 application/json: AiFlowAck |
+| 29 | `GET` | `/api/public/trading-radar/details` | `getPublicTradingRadarDetails` | 一次讀取同一時點的多檔台股交易雷達完整明細 | 200 application/json: array of TradingRadarStockDetailResponse |
+| 30 | `POST` | `/api/srpp/ai-flow/events` | `recordSrppAiFlowEvents` | 記錄雙軌AI公開執行事件 | 200 application/json: AiFlowAck<br>201 application/json: AiFlowAck |
 
 ## 路由詳情
 
@@ -10387,7 +10388,436 @@ GET只讀背景已發布不可變包，零DB/Redis/觀察帳寫入、producer觸
 }
 ```
 
-### 29. `POST /api/srpp/ai-flow/events`
+### 29. `GET /api/public/trading-radar/details`
+
+僅接受 GET。先由同一輪、同一 owner 的 today 清單選出唯一的台股代號， 將 market、stockCodes 與選填的 email 各編碼一次。不可傳請求本文、重複鍵或其他參數。 先驗 email，再驗選擇器，兩者均合法後才查 owner。省略 email 時採 configured-admin， 帶入時查 ACTIVE 帳號，查找上限五秒，逾時取消查找。下游唯讀查詢另限五秒。 每批只讀一次 current result，不刷新、不匯出、不寫快照，也不使用舊結果。 回傳順序與代號一一對應，每項是原 stock 端點的完整明細。 所有項目使用相同 generatedAt、ruleVersion、actionPolicyVersion、market 與 usMarket。 明細時點可與清單不同，仍須逐項核對選擇器、版本與行情時效。 缺任一檔整批回 404，不會回傳部分結果。清單不能替代明細。 只允許 loopback 或獲准 Tailscale 私網身分讀取，不得將持倉、決策及證據公開。
+
+#### 授權
+
+```json
+[
+
+]
+```
+
+#### 參數
+
+| 名稱 | 位置 | 必填 | 型別 | 限制／範例 | 說明 |
+| --- | --- | --- | --- | --- | --- |
+| `market` | `query` | 是 | `string` | enum: `台股`<br>example: `台股` | 市場固定為台股，須與清單中每筆代號的市場完全相同。 |
+| `stockCodes` | `query` | 是 | `string` | pattern: `^[A-Za-z0-9.-]{1,12}(?:,[A-Za-z0-9.-]{1,12}){0,39}$`<br>example: `2330` | 解碼後以半形逗號分隔 1 到 40 個相異代號，不得含空白或空段。 每碼 1 到 12 個 ASCII 英數、句點或連字號，保留大小寫與前導零。 |
+| `email` | `query` | 否 | `string (email)` | example: `selected@example.invalid` | 查詢帳號的 email 只可出現一次，去掉前後空白後不可為空；省略時預設回傳 configured-admin（主要管理者）的資料。 帶入時僅需該帳號存在且狀態為 ACTIVE，不需為 configured-admin。 格式不合法回 400；查無帳號或帳號非 ACTIVE 回 503（與 configured-admin 不可用時相同的錯誤契約， 刻意不區分「查無」與「停用」以避免此參數成為帳號列舉工具）。 |
+
+#### Responses
+
+| Status | Content／schema | 說明 |
+| --- | --- | --- |
+| `200` | application/json: array of TradingRadarStockDetailResponse | 依 stockCodes 順序逐筆回傳同一次 current read 的完整台股明細。 |
+| `400` | application/problem+json: ProblemDetail | email 格式不合法時優先回 email detail；否則請求有本文、多餘參數或缺少、重複、格式不合法的 stockCodes／market 回 selector detail。 兩者都不會呼叫 configured-admin、by-email 或 business。 |
+| `404` | application/problem+json: ProblemDetail | 本日 current result 至少一個台股代號查無精確匹配，整批拒絕。 |
+| `405` | text/html: NginxErrorHtml | 此路徑只允許 GET，其他方法由閘道拒絕。 |
+| `502` | application/problem+json: ProblemDetail; text/html: NginxErrorHtml | 下游狀態異常、回應結構或身分不符、超過 16 MiB 讀取上限或閘道連線失敗，回應已消毒。 |
+| `503` | application/problem+json: ProblemDetail | configured-admin 或 current-read transport failure；帶 `email` 時，查無、非 ACTIVE、by-email 的 HTTP、 transport、decode 或五秒 timeout 都回同一個 canonical unavailable body，避免帳號列舉與上游細節外洩。 configured-admin lookup 超過 5 秒亦回既有 owner unavailable 503，保留該端點既有 title 與 detail。 |
+| `504` | application/problem+json: ProblemDetail; text/html: NginxErrorHtml | BFF current-read 五秒 timeout 或 Nginx gateway timeout。 |
+
+完整回應契約（包含 headers、media types 與 examples）：
+
+```json
+{
+  "200": {
+    "description": "依 stockCodes 順序逐筆回傳同一次 current read 的完整台股明細。",
+    "headers": {
+      "Cache-Control": {
+        "description": "以下明細或錯誤回應限當輪使用，不得快取。",
+        "schema": {
+          "type": "string",
+          "const": "private, no-store"
+        }
+      }
+    },
+    "content": {
+      "application/json": {
+        "schema": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 40,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/components/schemas/TradingRadarStockDetailResponse"
+          }
+        },
+        "examples": {
+          "synthetic": {
+            "value": [
+              {
+                "ruleVersion": "TW_RULES_V28",
+                "actionPolicyVersion": "EVIDENCE_GATE_V2",
+                "generatedAt": "2026-01-15T02:15:30Z",
+                "market": {
+                  "regime": "NEUTRAL",
+                  "regimeLabel": "合成中性",
+                  "score": 0,
+                  "dataComplete": false,
+                  "stale": true,
+                  "asOfDate": "2026-01-14",
+                  "price": null,
+                  "changePercent": null,
+                  "quoteStatus": "SYNTHETIC",
+                  "weeklyMa": null,
+                  "monthlyMa": null,
+                  "quarterlyMa": null,
+                  "annualMa": null,
+                  "kValue": null,
+                  "dValue": null,
+                  "quarterlyConfirmation": null,
+                  "annualConfirmation": null,
+                  "reasons": [
+
+                  ],
+                  "risks": [
+
+                  ],
+                  "intraday": false,
+                  "liveUpdatedAt": null,
+                  "extendedIndicators": null,
+                  "marketVolumeRatio": null,
+                  "marketTurnoverRatio": null,
+                  "marketVolumeAsOfDate": null,
+                  "nasdaqChangePercent": null,
+                  "soxChangePercent": null,
+                  "usTechCompositePercent": null,
+                  "usTechAsOfDate": null,
+                  "usTechAvailable": false,
+                  "weeklyIndicators": null
+                },
+                "usMarket": {
+                  "regime": "NEUTRAL",
+                  "regimeLabel": "合成中性",
+                  "score": 0,
+                  "dataComplete": false,
+                  "stale": true,
+                  "asOfDate": "2026-01-14",
+                  "price": null,
+                  "changePercent": null,
+                  "quoteStatus": "SYNTHETIC",
+                  "weeklyMa": null,
+                  "monthlyMa": null,
+                  "quarterlyMa": null,
+                  "annualMa": null,
+                  "kValue": null,
+                  "dValue": null,
+                  "quarterlyConfirmation": null,
+                  "annualConfirmation": null,
+                  "reasons": [
+
+                  ],
+                  "risks": [
+
+                  ],
+                  "intraday": false,
+                  "liveUpdatedAt": null,
+                  "extendedIndicators": null,
+                  "marketVolumeRatio": null,
+                  "marketTurnoverRatio": null,
+                  "marketVolumeAsOfDate": null,
+                  "nasdaqChangePercent": null,
+                  "soxChangePercent": null,
+                  "usTechCompositePercent": null,
+                  "usTechAsOfDate": null,
+                  "usTechAvailable": false,
+                  "weeklyIndicators": null
+                },
+                "stock": {
+                  "stockCode": "2330",
+                  "stockName": "合成科技",
+                  "market": "台股",
+                  "assetClass": "股票",
+                  "distributionAdjusted": false,
+                  "held": false,
+                  "action": "HOLD",
+                  "actionLabel": "觀望",
+                  "score": 0,
+                  "counterTrendState": null,
+                  "counterTrendLabel": null,
+                  "counterTrendReasons": [
+
+                  ],
+                  "counterTrendRisks": [
+
+                  ],
+                  "dataComplete": false,
+                  "price": null,
+                  "changePercent": null,
+                  "quoteStatus": "SYNTHETIC",
+                  "priceUpdatedAt": null,
+                  "asOfDate": "2026-01-14",
+                  "monthlyMa": null,
+                  "quarterlyMa": null,
+                  "annualMa": null,
+                  "kValue": null,
+                  "dValue": null,
+                  "monthlyConfirmation": null,
+                  "quarterlyConfirmation": null,
+                  "annualConfirmation": null,
+                  "fxPercentile": null,
+                  "underlyingCurrency": "TWD",
+                  "reasons": [
+
+                  ],
+                  "risks": [
+
+                  ],
+                  "kdHeat": null,
+                  "timingState": null,
+                  "timingLabel": null,
+                  "ma60BiasPercent": null,
+                  "week52Position": null,
+                  "weeklyMa": null,
+                  "etfPremiumPct": null,
+                  "etfPremiumPercentile": null,
+                  "extendedIndicators": null,
+                  "shortAction": "HOLD",
+                  "shortActionLabel": "觀望",
+                  "shortScore": 0,
+                  "shortReasons": [
+
+                  ],
+                  "shortRisks": [
+
+                  ],
+                  "horizonConflict": false,
+                  "volumeRatio": null,
+                  "fxAsOfDate": null,
+                  "profitTakingConfirmed": false,
+                  "fundamental": null,
+                  "evidence": null,
+                  "shortDownsideRisk": null,
+                  "mediumDownsideRisk": null,
+                  "shortEvidenceConfidence": null,
+                  "mediumEvidenceConfidence": null,
+                  "shortRiskCoverage": null,
+                  "mediumRiskCoverage": null,
+                  "candidateAction": null,
+                  "shortCandidateAction": null,
+                  "actionGateReasons": [
+
+                  ],
+                  "etfPremiumLivePct": null,
+                  "etfPremiumLiveNavAsOf": null,
+                  "swingAction": "HOLD",
+                  "swingActionLabel": "觀望",
+                  "swingScore": 0,
+                  "swingReasons": [
+
+                  ],
+                  "swingRisks": [
+
+                  ],
+                  "swingDownsideRisk": null,
+                  "swingEvidenceConfidence": null,
+                  "swingRiskCoverage": null,
+                  "swingCandidateAction": null,
+                  "dailyCandle": null,
+                  "weeklyIndicators": null,
+                  "technicalResolution": null,
+                  "bollinger": null,
+                  "officialSma20Verification": null,
+                  "priceReference": null,
+                  "intradayCandleConfirmation": null
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "email 格式不合法時優先回 email detail；否則請求有本文、多餘參數或缺少、重複、格式不合法的 stockCodes／market 回 selector detail。 兩者都不會呼叫 configured-admin、by-email 或 business。",
+    "headers": {
+      "Cache-Control": {
+        "description": "以下明細或錯誤回應限當輪使用，不得快取。",
+        "schema": {
+          "type": "string",
+          "const": "private, no-store"
+        }
+      }
+    },
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/ProblemDetail"
+        },
+        "examples": {
+          "invalidEmail": {
+            "value": {
+              "type": "about:blank",
+              "title": "Invalid trading radar email",
+              "status": 400,
+              "detail": "email 格式不合法",
+              "instance": "/api/public/trading-radar/details"
+            }
+          },
+          "invalidSelector": {
+            "value": {
+              "type": "about:blank",
+              "title": "Invalid trading radar request",
+              "status": 400,
+              "detail": "股票代號或市場別格式不合法",
+              "instance": "/api/public/trading-radar/details"
+            }
+          }
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "本日 current result 至少一個台股代號查無精確匹配，整批拒絕。",
+    "headers": {
+      "Cache-Control": {
+        "description": "以下明細或錯誤回應限當輪使用，不得快取。",
+        "schema": {
+          "type": "string",
+          "const": "private, no-store"
+        }
+      }
+    },
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/ProblemDetail"
+        },
+        "example": {
+          "type": "about:blank",
+          "title": "Trading radar stock not found",
+          "status": 404,
+          "detail": "今日交易雷達找不到指定股票",
+          "instance": "/api/public/trading-radar/details"
+        }
+      }
+    }
+  },
+  "405": {
+    "description": "此路徑只允許 GET，其他方法由閘道拒絕。",
+    "headers": {
+      "Allow": {
+        "description": "只接受讀取方法 GET。",
+        "schema": {
+          "type": "string",
+          "const": "GET"
+        }
+      },
+      "Cache-Control": {
+        "description": "以下明細或錯誤回應限當輪使用，不得快取。",
+        "schema": {
+          "type": "string",
+          "const": "private, no-store"
+        }
+      }
+    },
+    "content": {
+      "text/html": {
+        "schema": {
+          "$ref": "#/components/schemas/NginxErrorHtml"
+        },
+        "example": "<html><head><title>405 Not Allowed</title></head><body><center><h1>405 Not Allowed</h1></center><hr><center>nginx</center></body></html>"
+      }
+    }
+  },
+  "502": {
+    "description": "下游狀態異常、回應結構或身分不符、超過 16 MiB 讀取上限或閘道連線失敗，回應已消毒。",
+    "headers": {
+      "Cache-Control": {
+        "description": "以下明細或錯誤回應限當輪使用，不得快取。",
+        "schema": {
+          "type": "string",
+          "const": "private, no-store"
+        }
+      }
+    },
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/ProblemDetail"
+        },
+        "example": {
+          "type": "about:blank",
+          "title": "Trading radar downstream failure",
+          "status": 502,
+          "detail": "今日交易雷達暫時無法取得，請稍後再試",
+          "instance": "/api/public/trading-radar/details"
+        }
+      },
+      "text/html": {
+        "schema": {
+          "$ref": "#/components/schemas/NginxErrorHtml"
+        },
+        "example": "<html><head><title>502 Bad Gateway</title></head><body><center><h1>502 Bad Gateway</h1></center><hr><center>nginx</center></body></html>"
+      }
+    }
+  },
+  "503": {
+    "description": "configured-admin 或 current-read transport failure；帶 `email` 時，查無、非 ACTIVE、by-email 的 HTTP、 transport、decode 或五秒 timeout 都回同一個 canonical unavailable body，避免帳號列舉與上游細節外洩。 configured-admin lookup 超過 5 秒亦回既有 owner unavailable 503，保留該端點既有 title 與 detail。",
+    "headers": {
+      "Cache-Control": {
+        "description": "以下明細或錯誤回應限當輪使用，不得快取。",
+        "schema": {
+          "type": "string",
+          "const": "private, no-store"
+        }
+      }
+    },
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/ProblemDetail"
+        },
+        "example": {
+          "type": "about:blank",
+          "title": "Trading radar unavailable",
+          "status": 503,
+          "detail": "主要管理者不可用",
+          "instance": "/api/public/trading-radar/details"
+        }
+      }
+    }
+  },
+  "504": {
+    "description": "BFF current-read 五秒 timeout 或 Nginx gateway timeout。",
+    "headers": {
+      "Cache-Control": {
+        "description": "以下明細或錯誤回應限當輪使用，不得快取。",
+        "schema": {
+          "type": "string",
+          "const": "private, no-store"
+        }
+      }
+    },
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/ProblemDetail"
+        },
+        "example": {
+          "type": "about:blank",
+          "title": "Trading radar timeout",
+          "status": 504,
+          "detail": "今日交易雷達服務逾時",
+          "instance": "/api/public/trading-radar/details"
+        }
+      },
+      "text/html": {
+        "schema": {
+          "$ref": "#/components/schemas/NginxErrorHtml"
+        },
+        "example": "<html><head><title>504 Gateway Time-out</title></head><body><center><h1>504 Gateway Time-out</h1></center><hr><center>nginx</center></body></html>"
+      }
+    }
+  }
+}
+```
+
+### 30. `POST /api/srpp/ai-flow/events`
 
 唯一exact POST，非POST405，descendant/matrix404。專用三token非空且互異；Codex/Claude schedule token只准自身consumer/SCHEDULE_EVENTS，collector只准Codex/CODEX_ROLLOUT或Claude/CLAUDE_ARTIFACT。choiceSet僅限collector的Codex/CODEX_ROLLOUT，其他grant或來源403且零寫入。授權在owner/DB/error-ingest I/O前；整條ingress所有結果不觸發API error ingestion。caller owner/email/headers不能override configured-admin。schema任何深度duplicate/unknown拒絕；1..100事件、256KiB、stable UUID，全batch atomic；相同內容replay，異內容409，無parent409，cycle400。新run未來日期400，90日外410且零寫入。sender是獨立背景工作，現有LLM流程不逐步call或等待。title／summary仍禁止私人思考鏈、原commands/env/token/帳戶/持股/金額/完整API/MIME並採allowlist；唯使用者2026-10-18授權的公開工具START事件可在toolCall.parameters保存原始參數，collector僅以[REDACTED]最佳努力遮蔽憑證樣式、上限16384 Unicode code point，且不收工具輸出。task_complete/final只表示執行結束，verifiedReportOutcome仍UNCONFIRMED。
 

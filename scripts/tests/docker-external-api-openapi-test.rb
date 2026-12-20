@@ -36,6 +36,7 @@ MANIFEST = {
   ['GET', '/api/public/portfolio-advice/latest'] => %w[200 400 502 503 504],
   ['GET', '/api/public/trading-radar/today'] => %w[200 400 502 503 504],
   ['GET', '/api/public/trading-radar/stock'] => %w[200 400 404 502 503 504],
+  ['GET', '/api/public/trading-radar/details'] => %w[200 400 404 405 502 503 504],
   ['GET', '/api/public/transactions'] => %w[200 400 502 503 504],
   ['GET', '/api/public/trading-calendar'] => %w[200 400 502 503 504],
   ['GET', '/api/public/commodity-prices'] => %w[200 400 405 502 503 504],
@@ -67,6 +68,7 @@ OPERATION_IDS = {
   ['GET', '/api/public/portfolio-advice/latest'] => 'getPublicPortfolioAdviceLatest',
   ['GET', '/api/public/trading-radar/today'] => 'getPublicTradingRadarTodayList',
   ['GET', '/api/public/trading-radar/stock'] => 'getPublicTradingRadarStockDetail',
+  ['GET', '/api/public/trading-radar/details'] => 'getPublicTradingRadarDetails',
   ['GET', '/api/public/transactions'] => 'getPublicTransactionHistory',
   ['GET', '/api/public/trading-calendar'] => 'getPublicTradingCalendar',
   ['GET', '/api/public/commodity-prices'] => 'getPublicCommodityPrices',
@@ -260,7 +262,7 @@ end
 document = YAML.safe_load(File.read(OPENAPI), aliases: false)
 compose = YAML.safe_load(File.read(COMPOSE), aliases: false)
 assert!(document.fetch('openapi').to_s.match?(/\A3\./), 'OpenAPI 版本必須是 3.x')
-assert!(document.dig('info', 'version') == '1.33.0', 'Task 668 OpenAPI info.version 必須為 1.33.0')
+assert!(document.dig('info', 'version') == '1.34.0', 'Task 686 OpenAPI info.version 必須為 1.34.0')
 assert!(document['security'] == [], 'OpenAPI global security 必須明確為空陣列')
 
 server_urls = document.fetch('servers').map { |server| server.fetch('url') }
@@ -302,15 +304,15 @@ paths.each do |path, path_item|
 end
 assert!(operation_ids.uniq.length == operation_ids.length, 'operationId 必須全部唯一')
 assert!(openapi_routes.transform_values { |operation| operation.fetch('operationId') } == OPERATION_IDS,
-        '二十六路 operationId 必須與 9090 manifest 完全一致')
+        '二十九路 operationId 必須與 9090 manifest 完全一致')
 
 gateway_set = nginx_routes.map { |path, method| [method, path] }.to_set
 openapi_set = openapi_routes.keys.to_set
 observation_pair = ["POST", "/api/srpp/ai-flow/events"]
 assert!(gateway_set == MANIFEST.keys.to_set | Set[observation_pair],
-        "api-gateway allowlist 與金融28+觀測1 union manifest 不同\ngateway=#{gateway_set.to_a.sort}\nmanifest=#{MANIFEST.keys.sort}")
+        "api-gateway allowlist 與金融29+觀測1 union manifest 不同\ngateway=#{gateway_set.to_a.sort}\nmanifest=#{MANIFEST.keys.sort}")
 assert!(openapi_set == MANIFEST.keys.to_set,
-        "OpenAPI paths 與二十六路 manifest 不同\nopenapi=#{openapi_set.to_a.sort}\nmanifest=#{MANIFEST.keys.sort}")
+        "OpenAPI paths 與二十九路 manifest 不同\nopenapi=#{openapi_set.to_a.sort}\nmanifest=#{MANIFEST.keys.sort}")
 
 walk(document) do |node|
   resolve_ref(document, node['$ref']) if node.is_a?(Hash) && node.key?('$ref')
@@ -402,6 +404,26 @@ assert!(radar_stock.fetch('parameters').map { |parameter| parameter.fetch('name'
 assert!(radar_stock.dig('responses', '200', 'content', 'application/json', 'schema') ==
           {'$ref' => '#/components/schemas/TradingRadarStockDetailResponse'},
         '交易雷達 detail 200 必須精確引用 TradingRadarStockDetailResponse')
+batch = openapi_routes.fetch(['GET', '/api/public/trading-radar/details'])
+market, codes, email = batch.fetch('parameters')
+assert!(!batch.key?('requestBody') && [market, codes, email].all? { |param| param['in'] == 'query' } &&
+        market['required'] && market.dig('schema', 'const') == '台股' && codes['required'] && !email['required'],
+        '台股批次只接受指定市場、單一代號清單與選填 email')
+assert!(codes.fetch('schema') == {
+  'type' => 'string', 'minLength' => 1, 'maxLength' => 519,
+  'pattern' => '^[A-Za-z0-9.-]{1,12}(?:,[A-Za-z0-9.-]{1,12}){0,39}$'
+} && codes.fetch('description').include?('相異代號'), '台股批次須明列 1 到 40 個相異代號')
+batch_responses = batch.fetch('responses')
+batch_json = batch_responses.dig('200', 'content', 'application/json')
+assert!(batch_json.fetch('schema') == {
+  'type' => 'array', 'minItems' => 1, 'maxItems' => 40, 'uniqueItems' => true,
+  'items' => radar_stock.dig('responses', '200', 'content', 'application/json', 'schema')
+}, '台股批次須回傳與單檔相同的完整明細陣列')
+assert!(batch_json.dig('examples', 'synthetic', 'value').map { |row| row.dig('stock', 'stockCode') } ==
+        codes.fetch('example').split(','), '明細範例的代號、順序和請求須一致')
+assert!(batch_responses.values.all? { |resp| resp.dig('headers', 'Cache-Control', 'schema', 'const') == 'private, no-store' } &&
+        batch_responses.dig('405', 'headers', 'Allow', 'schema', 'const') == 'GET',
+        '台股批次須禁止快取且只允許 GET')
 transactions = openapi_routes.fetch(['GET', '/api/public/transactions'])
 assert!(transactions.fetch('parameters').map { |parameter| parameter.fetch('name') } == %w[year start end email],
         'transactions 只能含 year/start/end strict filter 與 Requirement 140 的可選 email')
@@ -409,7 +431,7 @@ assert!(transactions.dig('responses', '200', 'content', 'application/json', 'sch
           {'$ref' => '#/components/schemas/PublicTransactionHistoryResponse'},
         'transactions 200 必須精確引用 PublicTransactionHistoryResponse')
 
-# Requirement 140 的五支 owner-scoped public API 都必須用相同的 synthetic email parameter，並把
+# Requirement 140 的 owner-scoped public API 都必須用相同的 synthetic email parameter，並把
 # email lookup failure 與下游 current-read failure 的契約清楚分開。這些是安全契約，不能只靠
 # renderer 產出 Markdown 後目視檢查。
 personal_owner_operations = {
@@ -417,6 +439,7 @@ personal_owner_operations = {
   ['GET', '/api/public/portfolio-advice/latest'] => %w[email],
   ['GET', '/api/public/trading-radar/today'] => %w[email],
   ['GET', '/api/public/trading-radar/stock'] => %w[stockCode market email],
+  ['GET', '/api/public/trading-radar/details'] => %w[market stockCodes email],
   ['GET', '/api/public/transactions'] => %w[year start end email],
   ['GET', '/api/public/srpp/daily-context'] => %w[tradingDate slot policyBundleSha256 email view packageId sourceId],
   ['GET', '/api/public/srpp/calculation-context'] => %w[tradingDate slot policyBundleSha256 email],
@@ -1185,7 +1208,7 @@ assert!(archive.fetch('security') == [{'InvestmentReportArchiveToken' => []}] &&
 assert!(bff_security.include?('.pathMatchers(HttpMethod.POST, "/api/srpp/investment-reports").permitAll()') &&
         bff_security.include?('.pathMatchers("/api/bff/investment-reports", "/api/bff/investment-reports/**")'),
         'archive POST 和管理介面讀取必須分開設定權限')
-%w[/api/public/trading-radar/stock /api/public/transactions /api/public/trading-calendar /api/public/commodity-prices
+%w[/api/public/trading-radar/stock /api/public/trading-radar/details /api/public/transactions /api/public/trading-calendar /api/public/commodity-prices
    /api/public/srpp/daily-context /api/public/srpp/calculation-context
    /api/public/srpp/calculations /api/public/srpp/market-facts
    /api/public/srpp/completed-technicals /api/public/srpp/technical-series /api/public/srpp/report-calculations].each do |path|
@@ -1247,7 +1270,7 @@ assert!(swagger_copies.map { |copy| Digest::SHA256.file(copy).hexdigest }.uniq.l
         "9090 Swagger Markdown 各份必須位元組一致：#{swagger_copies.join(', ')}")
 
 assert!(frontend_nginx_app.include?('daily-report-mail/[A-Za-z0-9]'), 'frontend 必須 deny SRPP mail key regex path')
-puts 'PASS: 9090 gateway/OpenAPI 二十八條 parity、response manifest、parameters、examples、strict schemas 與 generated docs 完整'
+puts 'PASS: 9090 gateway/OpenAPI 二十九條 parity、response manifest、parameters、examples、strict schemas 與 generated docs 完整'
 
 # Task487/488: closed intraday metadata and immutable SRPP receipt schemas.
 %w[StockDecision TradingRadarListStock].each do |name|
@@ -1273,7 +1296,13 @@ assert!(observation.fetch('paths').keys == ['/api/srpp/ai-flow/events'], '觀測
 observer_op = observation.dig('paths', '/api/srpp/ai-flow/events', 'post')
 assert!(observer_op && observation.dig('paths', '/api/srpp/ai-flow/events').keys == ['post'], '觀測只宣告POST')
 assert!(!operation_ids.include?(observer_op.fetch('operationId')), '跨文件operationId不可重複')
-assert!(gateway_set.size == 29 && gateway_set.count { |method, _| method == 'GET' } == 23 && gateway_set.count { |method, _| method == 'POST' } == 6, 'union必須29 pairs /23GET/6POST')
+assert!(gateway_set.size == 30 && gateway_set.count { |method, _| method == 'GET' } == 24 && gateway_set.count { |method, _| method == 'POST' } == 6, 'union必須30 pairs /24GET/6POST')
+# Mail POST and the single documented child GET share one Serve handler.
+serve = File.read(File.join(ROOT, 'scripts/configure-tailscale-api-gateway.sh'))
+serve_paths = serve.scan(%r{^  '(/api/[^']+)'$}).flatten
+expected_serve = gateway_set.map { |_, path| path.delete_suffix('/{idempotencyKey}') }.uniq.sort
+assert!(serve_paths.sort == expected_serve && serve_paths.length == 29,
+        'Tailscale Serve 的 29 個 handler 必須與金融及觀測 gateway 路徑完全一致')
 walk(observation) { |node| resolve_ref(observation, node['$ref']) if node.is_a?(Hash) && node.key?('$ref') }
 observation.dig('components', 'schemas').each do |name, schema|
   assert!(schema.fetch('additionalProperties') == false, "#{name}: 觀測DTO必須閉合")
@@ -1361,10 +1390,10 @@ assert!(observation.dig('components','securitySchemes','AiFlowToken','name') == 
 assert!(frontend_nginx_app.include?('location = /api/srpp/ai-flow/events { return 404; }'), 'frontend exact deny AI ingress')
 assert!(bff_security.include?('"/api/srpp/ai-flow/events"') && bff_security.include?('"/api/bff/ai-flow/**"'), 'BFF producer及ADMIN頁路徑授權')
 unified_markdown = File.read(swagger_copies.first)
-assert!(unified_markdown.include?('| 對外路徑 | 29 條：23 個 `GET`、6 個 `POST` |'), '統一 Swagger 完整29pairs')
+assert!(unified_markdown.include?('| 對外路徑 | 30 條：24 個 `GET`、6 個 `POST` |'), '統一 Swagger 完整30pairs')
 assert!(unified_markdown.include?('`GET /api/public/srpp/order-plan`') && unified_markdown.include?('`GET /api/public/srpp/symbol-rule-facts`'), '統一 Swagger 包含 Task497 兩支唯讀路徑')
 assert!(system('ruby', File.join(ROOT, 'scripts/render-ai-flow-openapi-docs.rb'), '--check'), '獨立觀測renderer parity')
-puts 'PASS: 金融28+觀測1獨立契約/union29/strict schemas/US雙向identity條件/統一文件發布身份'
+puts 'PASS: 金融29+觀測1獨立契約/union30/strict schemas/US雙向identity條件/統一文件發布身份'
 
 # Task542: independently exported US contract mirrors must preserve exact bytes.
 us_schema_json, us_schema_status = IO.popen(['ruby', File.join(ROOT, 'scripts/export-srpp-us-consumer-schema.rb')], &:read).then { |out| [out, $?.success?] }

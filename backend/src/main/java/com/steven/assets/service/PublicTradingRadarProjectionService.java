@@ -6,7 +6,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /** Requirement 111 的純 current-read 雷達投影；不寫 snapshot、不 refresh、不匯出。 */
@@ -16,6 +18,9 @@ public class PublicTradingRadarProjectionService {
 
     private static final Pattern CODE = Pattern.compile("^[A-Za-z0-9.\\-]{1,12}$");
     private static final Pattern MARKET = Pattern.compile("^[\\p{L}0-9]{1,10}$");
+
+    private static final int MAX_BATCH = 40;
+    private static final String TW_MARKET = "台股";
 
     private final TradingRadarService tradingRadarService;
 
@@ -32,7 +37,27 @@ public class PublicTradingRadarProjectionService {
     public PublicTradingRadarDto.TradingRadarStockDetailResponse stock(String rawStockCode, String rawMarket) {
         String stockCode = normalizedSelector(rawStockCode, CODE);
         String market = normalizedSelector(rawMarket, MARKET);
+        return detail(tradingRadarService.getCurrent(), stockCode, market);
+    }
+
+    /** Validate before reading. Never flatten duplicate keys or trim an inexact selector. */
+    public List<PublicTradingRadarDto.TradingRadarStockDetailResponse> details(Map<String, List<String>> query) {
+        List<String> values = query.get("stockCodes");
+        if (query.size() != 2 || !List.of(TW_MARKET).equals(query.get("market"))
+                || values == null || values.size() != 1) {
+            throw new PublicTradingRadarProjectionException(HttpStatus.BAD_REQUEST);
+        }
+        List<String> codes = List.of(values.getFirst().split(",", MAX_BATCH + 1));
+        if (codes.size() > MAX_BATCH || codes.stream().anyMatch(code -> !CODE.matcher(code).matches())
+                || new HashSet<>(codes).size() != codes.size()) {
+            throw new PublicTradingRadarProjectionException(HttpStatus.BAD_REQUEST);
+        }
         TradingRadarDto.Response current = tradingRadarService.getCurrent();
+        return codes.stream().map(code -> detail(current, code, TW_MARKET)).toList();
+    }
+
+    private PublicTradingRadarDto.TradingRadarStockDetailResponse detail(
+            TradingRadarDto.Response current, String stockCode, String market) {
         TradingRadarDto.StockDecision stock = current.stocks().stream()
                 .filter(candidate -> stockCode.equals(candidate.stockCode()) && market.equals(candidate.market()))
                 .findFirst()

@@ -16,8 +16,9 @@ class UnifiedSwaggerRendererTest < Minitest::Test
     union = unified_document(@financial, @observation)
     content = render(union)
     assert_equal before, Marshal.dump([@financial, @observation])
-    assert_equal 29, union['paths'].values.sum(&:length)
-    assert_includes content, '| 契約版本 | `1.33.0` |'
+    assert_equal 30, union['paths'].values.sum(&:length)
+    assert_includes content, '以下引用金融 YAML 的 29 個 API 說明'
+    assert_includes content, '| 契約版本 | `1.34.0` |'
     %w[/healthz /actuator/health].each do |probe|
       refute_includes union.fetch('paths').keys, probe
       refute_includes content, probe

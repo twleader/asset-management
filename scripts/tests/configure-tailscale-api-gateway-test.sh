@@ -26,7 +26,7 @@ routes = [
     "/api/public/srpp/daily-context",
 ]
 if include_new:
-    routes += ["/api/public/srpp/calculation-context", "/api/public/srpp/calculations", "/api/public/srpp/market-facts", "/api/public/srpp/completed-technicals", "/api/public/srpp/technical-series", "/api/public/srpp/us-report-calculations", "/api/public/srpp/report-calculations", "/api/public/srpp/order-plan", "/api/public/srpp/symbol-rule-facts", "/api/public/srpp/event-evidence/capture", "/api/public/srpp/daily-decision/evaluate", "/api/srpp/daily-report-mail", "/api/srpp/investment-reports"]
+    routes += ["/api/public/trading-radar/details", "/api/srpp/ai-flow/events", "/api/public/srpp/calculation-context", "/api/public/srpp/calculations", "/api/public/srpp/market-facts", "/api/public/srpp/completed-technicals", "/api/public/srpp/technical-series", "/api/public/srpp/us-report-calculations", "/api/public/srpp/report-calculations", "/api/public/srpp/order-plan", "/api/public/srpp/symbol-rule-facts", "/api/public/srpp/event-evidence/capture", "/api/public/srpp/daily-decision/evaluate", "/api/srpp/daily-report-mail", "/api/srpp/investment-reports"]
 handlers = {route: {"Proxy": "http://127.0.0.1:9090" + route} for route in routes}
 if include_foreign:
     handlers["/admin"] = {"Proxy": "http://127.0.0.1:9090/admin"}
@@ -165,6 +165,10 @@ case "$url" in
     endpoint=trading-radar
     body='{"ruleVersion":"TW_RULES_V14","actionPolicyVersion":"EVIDENCE_GATE_V1","generatedAt":"2026-08-21T12:00:00+08:00","market":{},"usMarket":{},"stocks":[],"skippedNonTwStocks":0,"publicInformation":[]}'
     ;;
+  *'/api/public/trading-radar/details?market=&stockCodes=')
+    endpoint=trading-radar-details-error
+    body='{"title":"Invalid trading radar request","status":400}'
+    ;;
   *'/api/public/trading-radar/stock?'*)
     endpoint=trading-radar-stock-error
     body='{"title":"Invalid trading radar request","status":400}'
@@ -235,7 +239,12 @@ if [[ "$endpoint" == rescan ]]; then
   exit 0
 fi
 
-if [[ "$endpoint" == trading-radar-stock-error || "$endpoint" == completed-technicals-invalid || "$endpoint" == technical-series-invalid || "$endpoint" == report-calculations-invalid ]]; then
+if [[ "$endpoint" == trading-radar-details-error && "${FAIL_CONTENT_TYPE:-}" == "$endpoint" ]]; then
+  printf 'HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\n\r\n' >"$headers_file"
+  printf '400'
+  exit 0
+fi
+if [[ "$endpoint" == trading-radar-details-error || "$endpoint" == trading-radar-stock-error || "$endpoint" == completed-technicals-invalid || "$endpoint" == technical-series-invalid || "$endpoint" == report-calculations-invalid ]]; then
   printf '%s' "$body" >"$output_file"
   printf 'HTTP/1.1 400 Bad Request\r\nContent-Type: application/problem+json\r\n\r\n' >"$headers_file"
   printf '400'
@@ -307,7 +316,8 @@ run_success() {
     "$SCRIPT" >"$case_dir/stdout" 2>"$case_dir/stderr"
 
   [[ "$(grep -Fxc reset "$case_dir/tailscale.log")" == 1 ]]
-  [[ "$(grep -c '^serve ' "$case_dir/tailscale.log")" == 28 ]]
+  [[ "$(grep -c '^serve ' "$case_dir/tailscale.log")" == 29 ]]
+  grep -Fq -- '--set-path=/api/public/trading-radar/details http://127.0.0.1:9090/api/public/trading-radar/details' "$case_dir/tailscale.log"
   grep -Fq -- '--set-path=/api/public/srpp/daily-context http://127.0.0.1:9090/api/public/srpp/daily-context' "$case_dir/tailscale.log"
   grep -Fq -- '--set-path=/api/public/srpp/calculation-context http://127.0.0.1:9090/api/public/srpp/calculation-context' "$case_dir/tailscale.log"
   grep -Fq -- '--set-path=/api/public/srpp/calculations http://127.0.0.1:9090/api/public/srpp/calculations' "$case_dir/tailscale.log"
@@ -338,7 +348,7 @@ run_existing_subset_success() {
     "$SCRIPT" >"$case_dir/stdout" 2>"$case_dir/stderr"
 
   [[ "$(grep -Fxc reset "$case_dir/tailscale.log")" == 1 ]]
-  [[ "$(grep -c '^serve ' "$case_dir/tailscale.log")" == 28 ]]
+  [[ "$(grep -c '^serve ' "$case_dir/tailscale.log")" == 29 ]]
   grep -Fq 'Tailscale Serve 已安全設定' "$case_dir/stdout"
 }
 
@@ -367,6 +377,7 @@ run_foreign_handler_rejected() {
 run_content_type_failure quotes '本機 /api/quotes Content-Type 不是 application/json；不會 reset Serve。'
 run_content_type_failure quote-one '本機 /api/quotes/one Content-Type 不是 application/json；不會 reset Serve。'
 run_content_type_failure market-index '本機 market-index Content-Type 不是 application/json；不會 reset Serve。'
+run_content_type_failure trading-radar-details-error '本機台股雷達批次空 selector Content-Type 不是 JSON；不會 reset Serve。'
 run_content_type_failure trading-radar '本機今日交易雷達 Content-Type 不是 application/json；不會 reset Serve。'
 run_content_type_failure transactions '本機交易紀錄 Content-Type 不是 application/json；不會 reset Serve。'
 run_content_type_failure trading-calendar '本機交易日曆 Content-Type 不是 application/json；不會 reset Serve。'
@@ -376,6 +387,6 @@ run_success
 run_existing_subset_success
 run_foreign_handler_rejected
 
-printf '%s\n' 'PASS: 十四路舊設定 subset、foreign handler rejection、套用後 exact 二十八個 Serve path handlers（二十九個 API pairs）與 preflight regression'
+printf '%s\n' 'PASS: 十四路舊設定 subset、foreign handler rejection、套用後 exact 二十九個 Serve path handlers（三十個 API pairs）與 preflight regression'
 
 python3 "$REPO_ROOT/scripts/tests/test_tailscale_ai_flow.py"

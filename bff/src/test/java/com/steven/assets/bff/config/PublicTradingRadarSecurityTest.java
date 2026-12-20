@@ -36,6 +36,20 @@ class PublicTradingRadarSecurityTest {
     }
 
     @Test
+    void detailsAllowsOnlyAnExactGet() {
+        String path = "/api/public/trading-radar/details";
+        client.get().uri(path + "?market=台股&stockCodes=0050,2330").exchange().expectStatus().isEqualTo(503);
+        client.head().uri(path).exchange().expectStatus().isUnauthorized();
+        client.post().uri(path).exchange().expectStatus().isUnauthorized();
+        client.put().uri(path).exchange().expectStatus().isUnauthorized();
+        client.patch().uri(path).exchange().expectStatus().isUnauthorized();
+        client.delete().uri(path).exchange().expectStatus().isUnauthorized();
+        client.get().uri(path + "/").exchange().expectStatus().isUnauthorized();
+        client.get().uri(path + "/extra").exchange().expectStatus().isUnauthorized();
+        client.get().uri("/internal/public-trading-radar/current/details").exchange().expectStatus().isUnauthorized();
+    }
+
+    @Test
     void otherMethodsRemainUnauthorized() {
         String path = "/api/public/trading-radar/today";
         client.post().uri(path).exchange().expectStatus().isUnauthorized();

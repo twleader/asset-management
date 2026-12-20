@@ -140,7 +140,7 @@ class ApiErrorLogServiceTest {
         public Long path(@PathVariable("value") Long value) { return value; }
     }
 
-    @Test void catalog_has_all_43_fixed_source_key_name_url_and_order_values() {
+    @Test void catalog_has_all_44_fixed_source_key_name_url_and_order_values() {
         assertThat(ApiErrorLogOperationCatalog.OPERATIONS).containsExactlyElementsOf(expectedCatalog());
         assertThat(ApiErrorLogOperationCatalog.OPERATIONS).allSatisfy(operation ->
                 assertThat(operation.apiUrl()).isNotBlank());
@@ -151,8 +151,8 @@ class ApiErrorLogServiceTest {
         List<ApiErrorLogOperationCatalog.Operation> expected = expectedCatalog();
 
         assertThat(service.operations("ALL")).containsExactlyElementsOf(expected);
-        assertThat(service.operations(ApiErrorLogOperationCatalog.OPEN_API)).containsExactlyElementsOf(expected.subList(0, 26));
-        assertThat(service.operations(ApiErrorLogOperationCatalog.FUBON_API)).containsExactlyElementsOf(expected.subList(26, 43));
+        assertThat(service.operations(ApiErrorLogOperationCatalog.OPEN_API)).containsExactlyElementsOf(expected.subList(0, 27));
+        assertThat(service.operations(ApiErrorLogOperationCatalog.FUBON_API)).containsExactlyElementsOf(expected.subList(27, 44));
     }
 
     @Test void operations_json_has_exactly_five_fields_and_list_detail_do_not_expose_api_url() throws Exception {
@@ -212,6 +212,7 @@ class ApiErrorLogServiceTest {
                 operation("OPEN_API", "OPEN_PORTFOLIO_ADVICE_LATEST", "最新資產配置建議", "GET /api/public/portfolio-advice/latest", 70),
                 operation("OPEN_API", "OPEN_TRADING_RADAR_TODAY", "今日交易雷達", "GET /api/public/trading-radar/today", 80),
                 operation("OPEN_API", "OPEN_TRADING_RADAR_STOCK", "單一標的交易雷達", "GET /api/public/trading-radar/stock", 90),
+                operation("OPEN_API", "OPEN_TRADING_RADAR_DETAILS", "台股批次交易雷達", "GET /api/public/trading-radar/details", 95),
                 operation("OPEN_API", "OPEN_TRANSACTIONS", "公開交易紀錄", "GET /api/public/transactions", 100),
                 operation("OPEN_API", "OPEN_TRADING_CALENDAR", "交易日曆", "GET /api/public/trading-calendar", 110),
                 operation("OPEN_API", "OPEN_COMMODITY_PRICES", "油價金價", "GET /api/public/commodity-prices", 120),

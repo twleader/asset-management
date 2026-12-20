@@ -22,21 +22,61 @@ def assert!(condition, message)
   exit 1
 end
 
-bff = File.read(BFF_CATALOG).scan(/Map\.entry\("([A-Z]+ [^"]+)",\s*new Operation\("([A-Z0-9_]+)",\s*"([^"]+)"\)\)/)
-                            .map { |route, key, label| {route: route, key: key, label: label} }
-assert!(!bff.empty?, 'BFF OpenApiRouteCatalog 解析不到任何 route')
-assert!(bff.map { |op| op[:key] }.uniq.length == bff.length, 'BFF OpenApiRouteCatalog operation key 重複')
+# Task 497 的兩條唯讀投影有 BFF 身分，但沒有 error ingest 的操作或種子。
+# 只有精確的這兩組可免種子，不能跳過其他同屬 isReadOnlyReport 的既有目錄核對。
+identity_only = [
+  {route: 'GET /api/public/srpp/order-plan', key: 'OPEN_SRPP_ORDER_PLAN', label: 'SRPP fail-closed 決策投影'},
+  {route: 'GET /api/public/srpp/symbol-rule-facts', key: 'OPEN_SRPP_SYMBOL_RULE_FACTS', label: 'SRPP 凍結逐檔規則事實'}
+]
+batch = {route: 'GET /api/public/trading-radar/details', key: 'OPEN_TRADING_RADAR_DETAILS', label: '台股批次交易雷達'}
 
-backend = File.read(BACKEND_CATALOG)
+def java_source(path)
+  File.read(path).gsub(%r{/\*.*?\*/|//[^\n]*}m, '')
+end
+
+catalog_source = java_source(BFF_CATALOG)
+bff = catalog_source.scan(/Map\.entry\("([A-Z]+ [^"]+)",\s*new Operation\("([A-Z0-9_]+)",\s*"([^"]+)"\)\)/)
+                    .map { |route, key, label| {route: route, key: key, label: label} }
+assert!(!bff.empty? && bff.length == catalog_source.scan(/Map\.entry\s*\(/).length,
+        'BFF OpenApiRouteCatalog route 解析不完整')
+assert!(bff.map { |op| op[:key] }.uniq.length == bff.length, 'BFF OpenApiRouteCatalog operation key 重複')
+assert!(bff.map { |op| op[:route] }.uniq.length == bff.length, 'BFF OpenApiRouteCatalog route 重複')
+(identity_only + [batch]).each do |op|
+  assert!(bff.include?(op), "BFF 缺少精確操作 #{op}")
+end
+
+# 限定 GET 及完整 path，並確認兩個 capture 入口在查找 operation 前就返回。
+read_only = catalog_source[/boolean\s+isReadOnlyReport\([^)]*\)\s*\{\s*return\s+"GET"\.equals\(method\)\s*&&\s*Set\.of\(([^)]*)\)\.contains\(path\);\s*\}/, 1]
+assert!(read_only, '無法核對 isReadOnlyReport 的 GET 精確路徑')
+paths = read_only.split(',').map(&:strip)
+identity_only.each do |op|
+  assert!(paths.include?(op[:route].delete_prefix('GET ').inspect), "#{op[:key]} 未列入 isReadOnlyReport")
+end
+assert!(!paths.include?(batch[:route].delete_prefix('GET ').inspect), '批次雷達不得跳過錯誤紀錄')
+request = 'exchange.getRequest()'
+{
+  'PublicApiErrorCaptureWebFilter' => ["#{request}.getMethod().name(),#{request}.getPath().value()", 'returnchain.filter(exchange);'],
+  'NginxGatewayFailureLogTailer' => ['method,path', 'returnnull;']
+}.each do |name, (arguments, early_return)|
+  source = java_source(File.join(File.dirname(BFF_CATALOG), "#{name}.java")).gsub(/\s+/, '')
+  guard = "if(OpenApiRouteCatalog.isReadOnlyReport(#{arguments})||OpenApiRouteCatalog.isObservationIngress(#{arguments}))#{early_return}"
+  before_lookup, lookup, = source.partition('OpenApiRouteCatalog.ROUTES.get(')
+  assert!(!lookup.empty? && before_lookup.include?(guard), "#{name} 未在 capture 前排除唯讀投影")
+end
+
+backend = java_source(BACKEND_CATALOG)
               .scan(/new Operation\((OPEN_API|FUBON_API),\s*"([A-Z0-9_]+)",\s*"([^"]+)",\s*"([^"]*)",\s*(\d+)\)/)
               .map { |source, key, label, url, order| {source: source, key: key, label: label, url: url, order: order.to_i} }
 assert!(!backend.empty?, 'backend ApiErrorLogOperationCatalog 解析不到任何 operation')
-backend_open = backend.select { |op| op[:source] == 'OPEN_API' }.to_h { |op| [op[:key], op] }
+open_operations = backend.select { |op| op[:source] == 'OPEN_API' }
+backend_open = open_operations.to_h { |op| [op[:key], op] }
+assert!(backend_open.length == open_operations.length, 'backend OPEN_API operation key 重複')
 
 # master changelog 依序 include；`ON CONFLICT DO NOTHING` 讓先插入的列勝出，所以同 key 取第一次出現的值。
 seeds = {}
-File.read(CHANGELOG_MASTER).scan(%r{file:\s*(db/changelog/changes/\S+\.sql)}).flatten.each do |relative|
+File.read(CHANGELOG_MASTER).scan(%r{^\s*file:\s*(db/changelog/changes/\S+\.sql)}).flatten.each do |relative|
   sql = File.read(File.join(RESOURCES, relative))
+  sql = sql.gsub(%r{/\*.*?\*/|--[^\n]*}m, '')
   next unless sql.include?('api_error_log_operation')
 
   sql.scan(/\(\s*'(OPEN_API|FUBON_API)'\s*,\s*'([A-Z0-9_]+)'\s*,\s*'([^']+)'\s*,\s*(\d+)\s*\)/) do |source, key, label, order|
@@ -44,7 +84,13 @@ File.read(CHANGELOG_MASTER).scan(%r{file:\s*(db/changelog/changes/\S+\.sql)}).fl
   end
 end
 
-bff.each do |op|
+identity_only.each do |op|
+  assert!(!backend_open.key?(op[:key]) && !seeds.key?(['OPEN_API', op[:key]]),
+          "#{op[:key]} 只應保留 BFF 路由身分")
+end
+assert!(backend_open.dig(batch[:key], :order) == 95, '批次雷達缺 backend 操作或排序非 95')
+
+(bff - identity_only).each do |op|
   catalog = backend_open[op[:key]]
   assert!(catalog, "backend ApiErrorLogOperationCatalog 缺 OPEN_API #{op[:key]}（BFF route #{op[:route]}）")
   assert!(catalog[:label] == op[:label],
@@ -56,4 +102,4 @@ bff.each do |op|
           "#{op[:key]} 種子列（#{seed[:label]}, #{seed[:order]}）與 catalog（#{catalog[:label]}, #{catalog[:order]}）不一致")
 end
 
-puts "PASS: BFF OpenApiRouteCatalog #{bff.length} 組 (operation_key, 標籤) 皆逐字存在於 backend 目錄與 api_error_log_operation 種子"
+puts "PASS: BFF #{bff.length} 組操作中，#{bff.length - identity_only.length} 組符合 backend 與種子，兩條唯讀投影均排除錯誤寫入"
