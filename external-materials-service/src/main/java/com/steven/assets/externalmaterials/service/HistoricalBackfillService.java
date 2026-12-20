@@ -4,6 +4,7 @@ import com.steven.assets.externalmaterials.client.CommodityFetchClient;
 import com.steven.assets.externalmaterials.client.ExchangeRateFetchClient;
 import com.steven.assets.externalmaterials.client.PriceFetchClient;
 import com.steven.assets.externalmaterials.client.PriceFetchClient.HistoricalBar;
+import com.steven.assets.externalmaterials.model.marketdata.FxQuoteBasis;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -53,6 +55,22 @@ public class HistoricalBackfillService {
 
     /** 資產配置圓餅圖「台股個股 / 美股個股」顯示的個股數（與 BFF top10 對齊）。 */
     private static final int LOOKTHROUGH_TOP_N = 10;
+    private static final ZoneId TAIPEI = ZoneId.of("Asia/Taipei");
+
+    /** 舊列沒有來源類別，即使日期已齊仍需校正。每幣獨立，不等持股歷史補缺。 */
+    @EventListener(ApplicationReadyEvent.class)
+    public void startupExchangeRates() {
+        LocalDate since = LocalDate.now(TAIPEI).minusYears(10);
+        for (String currency : FxQuoteBasis.REQUIRED.keySet()) {
+            Thread.ofVirtual().name("startup-fx-" + currency).start(() -> {
+                try {
+                    backfillExchangeRateFrom(currency, since);
+                } catch (RuntimeException ex) {
+                    log.warn("啟動校正 {} 匯率失敗，保留既有資料：{}", currency, ex.getMessage());
+                }
+            });
+        }
+    }
 
     /**
      * 啟動時自動補齊：app ready 後在背景執行（延遲 8s 等 DB / 連線就緒）。
@@ -103,6 +121,7 @@ public class HistoricalBackfillService {
                 }
 
                 for (String currency : store.collectTrackedCurrencies()) {
+                    if (FxQuoteBasis.REQUIRED.containsKey(currency)) continue;
                     LocalDate rateMinDate = store.findMinRateDate(currency).orElse(null);
                     if (rateMinDate == null || since.isBefore(rateMinDate)) {
                         log.info("啟動補齊 {} 匯率 (minDate={}，補至 {})", currency, rateMinDate, since);
@@ -341,7 +360,16 @@ public class HistoricalBackfillService {
 
     private int upsertRates(String currency, LocalDate since) {
         int count = 0;
-        var fetched=rateFetch.fetchRange(currency,since);
+        if (FxQuoteBasis.REQUIRED.containsKey(currency)) {
+            LocalDate today = LocalDate.now(TAIPEI);
+            var rows = rateFetch.fetchQuotedRange(currency, since).stream()
+                    .filter(row -> !row.rateDate().isBefore(since) && !row.rateDate().isAfter(today))
+                    .toList();
+            if (!rows.isEmpty()) store.upsertQuotedRates(currency, rows);
+            log.info("{} 匯率校正 {} 筆", currency, rows.size());
+            return rows.size();
+        }
+        var fetched = rateFetch.fetchRange(currency, since);
         if("USD".equals(currency)&&!fetched.isEmpty()&&fetched.stream().allMatch(row->row.evidence()!=null)) {
             store.upsertExchangeRates(currency,fetched);
             log.info("{} 匯率原生spot批次匯入 {} 筆",currency,fetched.size());

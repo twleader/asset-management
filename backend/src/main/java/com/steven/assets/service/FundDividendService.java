@@ -71,6 +71,7 @@ public class FundDividendService {
             }
             // 配息台幣估算同樣用「即期買入」，與現值同口徑、與銀行對帳單一致（spec Task 112）。
             fxRate = fx.getFundValuationRate();
+            if (fxRate == null) return Optional.empty();
         }
         BigDecimal annualPerUnitTwd = annualPerUnit.multiply(fxRate);
         return Optional.of(new AnnualDividendEstimate(

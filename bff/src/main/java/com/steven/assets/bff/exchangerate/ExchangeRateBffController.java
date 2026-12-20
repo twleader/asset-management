@@ -2,6 +2,7 @@ package com.steven.assets.bff.exchangerate;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -35,6 +36,43 @@ public class ExchangeRateBffController {
 
     private static final ParameterizedTypeReference<Map<String, Object>> MAP =
             new ParameterizedTypeReference<>() {};
+
+    private static final String PAIR = "/api/market-data/exchange-rate/pair";
+
+    /** 依原始位元組轉送，避免十位小數被 Map 反序列化為浮點數。GET 不觸發取價。 */
+    @GetMapping("/pair")
+    public Mono<ResponseEntity<byte[]>> pair(
+            @RequestParam String base, @RequestParam String quote,
+            @RequestParam(defaultValue = "120") String months) {
+        return relayPair(businessServicesClient.get().uri(
+                PAIR + "?base={base}&quote={quote}&months={months}", base, quote, months));
+    }
+
+    @GetMapping("/pair/export")
+    public Mono<ResponseEntity<byte[]>> exportPair(
+            @RequestParam String base, @RequestParam String quote,
+            @RequestParam String start, @RequestParam String end) {
+        return relayPair(businessServicesClient.get().uri(
+                PAIR + "/export?base={base}&quote={quote}&start={start}&end={end}", base, quote, start, end));
+    }
+
+    @PostMapping("/pair/backfill")
+    public Mono<ResponseEntity<byte[]>> backfillPair(@RequestParam String base, @RequestParam String quote) {
+        return relayPair(businessServicesClient.post().uri(
+                PAIR + "/backfill?base={base}&quote={quote}", base, quote));
+    }
+
+    private static Mono<ResponseEntity<byte[]>> relayPair(WebClient.RequestHeadersSpec<?> request) {
+        return request.exchangeToMono(response -> response.toEntity(byte[].class))
+                .map(upstream -> {
+                    var result = ResponseEntity.status(upstream.getStatusCode());
+                    for (String name : List.of(HttpHeaders.CONTENT_TYPE, HttpHeaders.CONTENT_DISPOSITION)) {
+                        String value = upstream.getHeaders().getFirst(name);
+                        if (value != null) result.header(name, value);
+                    }
+                    return result.body(upstream.getBody());
+                });
+    }
 
     /**
      * GET /api/bff/exchange-rate?currency=USD

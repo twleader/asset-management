@@ -1506,12 +1506,14 @@ ALTER SEQUENCE public.exchange_rate_export_schedule_id_seq OWNED BY public.excha
 
 CREATE TABLE public.exchange_rate_history (
     id bigint NOT NULL,
-    buy_rate numeric(10,4),
+    buy_rate numeric(11,5),
     currency character varying(10) NOT NULL,
     rate_date date NOT NULL,
-    sell_rate numeric(10,4),
+    sell_rate numeric(11,5),
     source_capture_id bigint,
     source_member_sha256 character(64),
+    quote_basis character varying(8),
+    CONSTRAINT ck_exchange_rate_history_quote_basis CHECK (((quote_basis)::text = ANY ((ARRAY['SPOT'::character varying, 'CASH'::character varying])::text[]))),
     CONSTRAINT exchange_rate_history_source_pair CHECK ((((source_capture_id IS NULL) AND (source_member_sha256 IS NULL)) OR ((source_capture_id IS NOT NULL) AND (source_member_sha256 IS NOT NULL) AND (source_member_sha256 ~ '^[a-f0-9]{64}$'::text))))
 );
 

@@ -562,3 +562,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/changes/v1.177.0-srpp-us-price-basis.sql
       relativeToChangelogFile: false
+  - include:
+      file: db/changelog/changes/v1.178.0-exchange-rate-precision.sql
+      relativeToChangelogFile: false

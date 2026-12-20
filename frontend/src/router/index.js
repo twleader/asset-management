@@ -72,7 +72,7 @@ const router = createRouter({
       path: '/exchange-rate',
       name: 'ExchangeRate',
       component: () => import('@/views/ExchangeRateView.vue'),
-      meta: { title: '台幣兌美元', icon: 'Money' }
+      meta: { title: '匯率查詢', icon: 'Money' }
     },
     {
       path: '/commodity-price',

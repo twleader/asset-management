@@ -110,7 +110,7 @@ public class DataInitializer implements ApplicationRunner {
             new FeatureSeed("股市綜合分析", "/trading-radar", "今日交易雷達", 9),
             new FeatureSeed("股市綜合分析", "/stocks", "股票觀察", 10),
             new FeatureSeed("公開資訊", "/trading-calendar", "交易日曆", 11),
-            new FeatureSeed("公開資訊", "/exchange-rate", "台幣兌美元", 12),
+            new FeatureSeed("公開資訊", "/exchange-rate", "匯率查詢", 12),
             new FeatureSeed("公開資訊", "/commodity-price", "油價金價", 13),
             new FeatureSeed("公開資訊", "/crawler-data", "爬蟲資訊查詢", 14),
             new FeatureSeed("系統資訊", "/schedule-list", "排程列表", 15),

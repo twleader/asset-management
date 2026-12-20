@@ -1,87 +1,160 @@
 <template>
-  <div>
-    <!-- KPI Cards -->
-    <el-row :gutter="20" style="margin-bottom:20px">
-      <el-col :span="6">
-        <el-card class="kpi-card">
-          <div class="kpi-label">最新匯率 (USD/TWD)</div>
-          <div class="kpi-value">{{ latestRate ? latestRate.midRate.toFixed(4) : '-' }}</div>
-          <div class="kpi-sub" v-if="latestRate">{{ latestRate.rateDate }}</div>
-        </el-card>
-      </el-col>
-      <el-col :span="6">
-        <el-card class="kpi-card">
-          <div class="kpi-label">即期買入</div>
-          <div class="kpi-value" style="color:#16a34a">{{ latestRate ? latestRate.buyRate?.toFixed(4) : '-' }}</div>
-          <div class="kpi-sub">銀行買入美元</div>
-        </el-card>
-      </el-col>
-      <el-col :span="6">
-        <el-card class="kpi-card">
-          <div class="kpi-label">即期賣出</div>
-          <div class="kpi-value" style="color:#dc2626">{{ latestRate ? latestRate.sellRate?.toFixed(4) : '-' }}</div>
-          <div class="kpi-sub">銀行賣出美元</div>
-        </el-card>
-      </el-col>
-      <el-col :span="6">
-        <el-card class="kpi-card">
-          <div class="kpi-label">資料筆數</div>
-          <div class="kpi-value">{{ rateData.length.toLocaleString() }}</div>
-          <div class="kpi-sub" v-if="rateData.length">{{ rateData[0].rateDate }} ~ {{ rateData[rateData.length-1].rateDate }}</div>
-        </el-card>
-      </el-col>
-    </el-row>
+  <div class="exchange-rate-page">
+    <el-card class="pair-selector-card">
+      <div class="pair-controls">
+        <div class="currency-field">
+          <label for="exchange-rate-base">基準幣</label>
+          <el-select id="exchange-rate-base" v-model="baseCurrency" aria-label="基準幣" class="currency-select">
+            <el-option
+              v-for="currency in currencies"
+              :key="currency.code"
+              :label="currency.label"
+              :value="currency.code"
+              :disabled="currency.code === quoteCurrency" />
+          </el-select>
+        </div>
+        <el-button
+          class="pair-swap-button"
+          circle
+          plain
+          aria-label="互換基準幣與報價幣"
+          title="互換基準幣與報價幣"
+          @click="swapCurrencies">
+          ⇄
+        </el-button>
+        <div class="currency-field">
+          <label for="exchange-rate-quote">報價幣</label>
+          <el-select id="exchange-rate-quote" v-model="quoteCurrency" aria-label="報價幣" class="currency-select">
+            <el-option
+              v-for="currency in currencies"
+              :key="currency.code"
+              :label="currency.label"
+              :value="currency.code"
+              :disabled="currency.code === baseCurrency" />
+          </el-select>
+        </div>
+        <div class="equivalence-panel">
+          <template v-if="queryStatus === 'ready' && latestRate">
+            <div class="equivalence-main" :title="formatRateFull(latestRate.midRate)">
+              <span>1 {{ baseCurrency }}</span>
+              <span class="equivalence-equals">=</span>
+              <strong>{{ formatRate(latestRate.midRate) }}</strong>
+              <span>{{ quoteCurrency }}</span>
+            </div>
+            <div class="equivalence-meta">
+              <el-tag size="small" effect="plain">{{ basisLabel }}</el-tag>
+              <span>{{ latestRate.rateDate }}</span>
+              <span v-if="pairResult.derived" class="reference-note">依同日台幣牌價換算，僅供參考</span>
+            </div>
+          </template>
+          <span v-else-if="queryStatus === 'loading'" class="equivalence-placeholder">載入所選牌告資料…</span>
+          <span v-else-if="queryStatus === 'error'" class="equivalence-error">查詢失敗，請重試</span>
+          <span v-else class="equivalence-placeholder">所選期間沒有成對牌告資料</span>
+        </div>
+      </div>
+    </el-card>
 
-    <!-- Main Chart -->
-    <el-card style="margin-bottom:20px">
+    <div class="kpi-grid">
+      <el-card class="kpi-card">
+        <div class="kpi-label">最新中間價</div>
+        <div class="kpi-value" :title="latestRate ? formatRateFull(latestRate.midRate) : ''">{{ latestRate ? formatRate(latestRate.midRate) : '—' }}</div>
+        <div class="kpi-sub">{{ pairTitle }}</div>
+      </el-card>
+      <el-card class="kpi-card">
+        <div class="kpi-label">{{ buyRateLabel }}</div>
+        <div class="kpi-value buy-value" :title="latestRate ? formatRateFull(latestRate.buyRate) : ''">{{ latestRate ? formatRate(latestRate.buyRate) : '—' }}</div>
+        <div class="kpi-sub">{{ unitLabel }}</div>
+      </el-card>
+      <el-card class="kpi-card">
+        <div class="kpi-label">{{ sellRateLabel }}</div>
+        <div class="kpi-value sell-value" :title="latestRate ? formatRateFull(latestRate.sellRate) : ''">{{ latestRate ? formatRate(latestRate.sellRate) : '—' }}</div>
+        <div class="kpi-sub">{{ unitLabel }}</div>
+      </el-card>
+      <el-card class="kpi-card">
+        <div class="kpi-label">資料筆數</div>
+        <div class="kpi-value">{{ rateData.length.toLocaleString() }}</div>
+        <div class="kpi-sub" v-if="rateData.length">{{ rateData[0].rateDate }} 至 {{ latestRate?.rateDate }}</div>
+        <div class="kpi-sub" v-else>目前所選期間</div>
+      </el-card>
+    </div>
+
+    <el-card class="chart-card">
       <template #header>
-        <div style="display:flex;align-items:center;justify-content:space-between">
-          <span class="section-title">台幣兌美元走勢 (USD/TWD)</span>
-          <div style="display:flex;gap:8px;align-items:center">
-            <el-button-group>
-              <el-button size="small" v-for="r in rangeOptions" :key="r.key"
-                :type="selectedRange === r.key ? 'primary' : ''"
-                @click="selectedRange = r.key">{{ r.label }}</el-button>
+        <div class="chart-card-header">
+          <div>
+            <span class="section-title">歷史匯率走勢</span>
+            <span class="chart-pair-label">{{ pairTitle }}</span>
+          </div>
+          <div class="chart-actions">
+            <el-button-group class="range-buttons">
+              <el-button
+                v-for="option in rangeOptions"
+                :key="option.months"
+                size="small"
+                :type="selectedMonths === option.months ? 'primary' : ''"
+                @click="selectedMonths = option.months">{{ option.label }}</el-button>
             </el-button-group>
-            <el-button size="small" @click="onBackfill" :loading="backfilling">回補資料</el-button>
-            <el-button size="small" type="primary" @click="openExport">匯出 Excel</el-button>
+            <el-button
+              size="small"
+              :loading="backfilling"
+              :disabled="queryStatus === 'loading' || backfilling"
+              title="回補所選外幣近十年的牌價"
+              @click="onBackfill">回補資料</el-button>
+            <el-button
+              size="small"
+              type="primary"
+              :disabled="queryStatus !== 'ready' || rateData.length === 0 || exporting"
+              @click="openExport">手動匯出 Excel</el-button>
           </div>
         </div>
       </template>
-      <v-chart :option="mainChartOption" style="height:420px" autoresize />
+      <el-skeleton v-if="queryStatus === 'loading'" :rows="7" animated />
+      <el-alert v-else-if="queryStatus === 'error'" type="error" :closable="false" show-icon :title="queryError">
+        <template #default><el-button link type="primary" @click="fetchData">重試查詢</el-button></template>
+      </el-alert>
+      <el-empty v-else-if="queryStatus === 'empty'" description="所選期間沒有可用的成對牌告資料。" :image-size="90" />
+      <v-chart v-else-if="queryStatus === 'ready'" :key="queryIdentity" :option="mainChartOption" style="height:390px" autoresize />
     </el-card>
 
-    <!-- Stats -->
-    <el-row :gutter="20">
-      <el-col :span="12">
-        <el-card>
-          <template #header><span class="section-title">區間統計</span></template>
-          <el-descriptions :column="2" border size="small">
-            <el-descriptions-item label="最高">{{ stats.max?.toFixed(4) || '-' }}</el-descriptions-item>
-            <el-descriptions-item label="最高日期">{{ stats.maxDate || '-' }}</el-descriptions-item>
-            <el-descriptions-item label="最低">{{ stats.min?.toFixed(4) || '-' }}</el-descriptions-item>
-            <el-descriptions-item label="最低日期">{{ stats.minDate || '-' }}</el-descriptions-item>
-            <el-descriptions-item label="平均">{{ stats.avg?.toFixed(4) || '-' }}</el-descriptions-item>
-            <el-descriptions-item label="波動幅度">{{ stats.range?.toFixed(4) || '-' }}</el-descriptions-item>
-          </el-descriptions>
-        </el-card>
-      </el-col>
-      <el-col :span="12">
-        <el-card>
-          <template #header><span class="section-title">買入/賣出價差走勢</span></template>
-          <v-chart :option="spreadChartOption" style="height:250px" autoresize />
-        </el-card>
-      </el-col>
-    </el-row>
+    <div class="analysis-grid">
+      <el-card>
+        <template #header><span class="section-title">區間統計 · 中間價</span></template>
+        <el-skeleton v-if="queryStatus === 'loading'" :rows="3" animated />
+        <el-alert v-else-if="queryStatus === 'error'" type="error" :closable="false" :title="queryError" />
+        <el-empty v-else-if="queryStatus === 'empty'" description="沒有可統計的資料" :image-size="70" />
+        <el-descriptions v-else :column="2" border size="small">
+          <el-descriptions-item label="最高">{{ formatRate(stats?.max) }}</el-descriptions-item>
+          <el-descriptions-item label="最高日期">{{ stats?.maxDate || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="最低">{{ formatRate(stats?.min) }}</el-descriptions-item>
+          <el-descriptions-item label="最低日期">{{ stats?.minDate || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="平均">{{ formatRate(stats?.avg) }}</el-descriptions-item>
+          <el-descriptions-item label="波動幅度">{{ formatRate(stats?.range) }}</el-descriptions-item>
+        </el-descriptions>
+      </el-card>
+      <el-card>
+        <template #header><span class="section-title">買入／賣出價差走勢</span></template>
+        <el-skeleton v-if="queryStatus === 'loading'" :rows="3" animated />
+        <el-alert v-else-if="queryStatus === 'error'" type="error" :closable="false" :title="queryError" />
+        <el-empty v-else-if="queryStatus === 'empty'" description="沒有可顯示的價差資料" :image-size="70" />
+        <v-chart v-else :key="`${queryIdentity}-spread`" :option="spreadChartOption" style="height:250px" autoresize />
+      </el-card>
+    </div>
 
     <!-- 獨立排程匯出設定（Task 512） -->
-    <el-card style="margin-top:20px">
+    <el-card>
       <template #header>
         <div style="display:flex;align-items:center;justify-content:space-between">
-          <span class="section-title">⏱️ 排程自動匯出</span>
+          <span class="section-title">⏱️ 固定 USD/TWD 自動匯出排程</span>
           <el-button size="small" type="primary" :disabled="scheduleLoading || scheduleMutationBusy || !!scheduleLoadError || schedules.length >= MAX_EXPORT_SCHEDULES" @click="openNewSchedule">新增排程</el-button>
         </div>
       </template>
+
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        class="schedule-pair-note"
+        title="排程匯出固定為 USD/TWD，與上方雙幣歷史查詢及手動 Excel 匯出分開設定。立即匯出會依該筆已儲存的排程執行。" />
 
       <el-alert v-if="scheduleLoadError" type="error" :closable="false" show-icon style="margin-bottom:12px" :title="scheduleLoadError">
         <template #default><el-button link type="primary" @click="loadSchedules">重試載入</el-button></template>
@@ -190,7 +263,7 @@
     </el-dialog>
 
     <!-- 匯出對話框：指定時間區間，存檔位置由瀏覽器另存對話框決定 -->
-    <el-dialog v-model="exportDialog.visible" title="匯出台幣兌美元匯率" width="480px">
+    <el-dialog v-model="exportDialog.visible" :title="`匯出 ${pairTitle} 匯率`" width="min(480px, 94vw)">
       <el-form label-width="90px">
         <el-form-item label="時間區間">
           <el-date-picker
@@ -205,9 +278,8 @@
         </el-form-item>
         <el-form-item label="輸出內容">
           <div class="dialog-note">
-            單一 Excel 檔、一張工作表，欄位為
-            <b>日期／即期買入／即期賣出／中間價</b>，依日期遞增；
-            當日無牌告則留空。
+            <b>日期、買入價、賣出價、中間價、價差</b>，按日期由早到晚排列。
+            每 1 {{ baseCurrency }} 折合 {{ quoteCurrency }}，略過缺少牌價的日期。
           </div>
         </el-form-item>
         <el-form-item label="存檔位置">
@@ -240,6 +312,14 @@ import { showGdriveSelfCheckWarning } from '@/utils/gdriveSelfCheck'
 import { driveSyncHint, showDualExportResult } from '@/utils/dualExportMessage'
 import { useAuthStore } from '@/stores/authStore'
 import {
+  EXCHANGE_RATE_CURRENCIES,
+  EXCHANGE_RATE_MONTH_OPTIONS,
+  createRequestGeneration,
+  currencyLabel,
+  formatPairRate,
+  pairTitle as buildPairTitle
+} from '@/utils/exchangeRatePair'
+import {
   MAX_EXPORT_SCHEDULES,
   buildExportSchedulePayload,
   createExportScheduleDraft,
@@ -250,24 +330,21 @@ import {
   requireExportScheduleList
 } from '@/utils/exportSchedules'
 import { ElMessage } from 'element-plus'
-import dayjs from 'dayjs'
 
 use([CanvasRenderer, LineChart, TitleComponent, TooltipComponent, LegendComponent, GridComponent, DataZoomComponent, MarkLineComponent, MarkPointComponent])
 
+const currencies = EXCHANGE_RATE_CURRENCIES
+const rangeOptions = EXCHANGE_RATE_MONTH_OPTIONS
+const baseCurrency = ref('USD')
+const quoteCurrency = ref('TWD')
 const rateData = ref([])
+const pairResult = ref(null)
 const backfilling = ref(false)
-const selectedRange = ref('all')
-
-const rangeOptions = [
-  { key: '1m', label: '1月' },
-  { key: '3m', label: '3月' },
-  { key: '6m', label: '6月' },
-  { key: '1y', label: '1年' },
-  { key: '2y', label: '2年' },
-  { key: '3y', label: '3年' },
-  { key: '5y', label: '5年' },
-  { key: 'all', label: '全部' },
-]
+const selectedMonths = ref(120)
+const queryStatus = ref('loading')
+const queryError = ref('')
+const requestGeneration = createRequestGeneration()
+let queryController = null
 
 const exporting = ref(false)
 const exportDialog = reactive({ visible: false, range: [] })
@@ -295,81 +372,120 @@ const dirPicker = reactive({
 const auth = useAuthStore()
 const dirTreeProps = { label: 'name', isLeaf: 'leaf' }
 
-onMounted(() => {
-  fetchData()
-  // 排程設定與匯率各自獨立，並行載入；設定讀取失敗不影響圖表
-  loadSchedules()
+onMounted(loadSchedules)
+onBeforeUnmount(() => {
+  requestGeneration.invalidate()
+  queryController?.abort()
 })
 
 async function fetchData() {
+  const generation = requestGeneration.next()
+  const requestBase = baseCurrency.value
+  const requestQuote = quoteCurrency.value
+  const requestMonths = selectedMonths.value
+  queryController?.abort()
+  const controller = new AbortController()
+  queryController = controller
+
+  rateData.value = []
+  pairResult.value = null
+  queryError.value = ''
+  queryStatus.value = 'loading'
+
   try {
-    // BFF 一支端點：自動 refresh + 回傳 10 年歷史
-    const res = await bffApi.exchangeRate.getHistory('USD')
-    rateData.value = (res.rates ?? []).map(d => ({
-      ...d,
-      midRate: Number(d.midRate),
-      buyRate: d.buyRate ? Number(d.buyRate) : null,
-      sellRate: d.sellRate ? Number(d.sellRate) : null
-    }))
-  } catch {}
+    const response = await bffApi.exchangeRate.getPair(requestBase, requestQuote, requestMonths, { signal: controller.signal })
+    if (!requestGeneration.isCurrent(generation)
+      || baseCurrency.value !== requestBase
+      || quoteCurrency.value !== requestQuote
+      || selectedMonths.value !== requestMonths) return
+    if (response?.base !== requestBase || response?.quote !== requestQuote || !Array.isArray(response?.rates)) {
+      throw new Error('匯率服務回傳的幣別或資料格式不符。')
+    }
+    pairResult.value = response
+    rateData.value = response.rates
+    queryStatus.value = response.rates.length ? 'ready' : 'empty'
+  } catch (error) {
+    if (!requestGeneration.isCurrent(generation)) return
+    queryError.value = apiErrorMessage(error, '匯率查詢失敗，請稍後重試。')
+    queryStatus.value = 'error'
+  } finally {
+    if (requestGeneration.isCurrent(generation)) queryController = null
+  }
+}
+
+watch([baseCurrency, quoteCurrency, selectedMonths], () => { void fetchData() }, { immediate: true })
+
+function swapCurrencies() {
+  const previousBase = baseCurrency.value
+  baseCurrency.value = quoteCurrency.value
+  quoteCurrency.value = previousBase
+}
+
+const pairTitle = computed(() => buildPairTitle(baseCurrency.value, quoteCurrency.value))
+const queryIdentity = computed(() => `${baseCurrency.value}-${quoteCurrency.value}-${selectedMonths.value}`)
+const stats = computed(() => pairResult.value?.stats ?? null)
+const currencyName = code => currencyLabel(code).split(' ')[0]
+const basisLabel = computed(() => {
+  if (pairResult.value?.basis === 'SPOT') return '即期牌價'
+  if (pairResult.value?.basis !== 'CASH') return '無牌價類別'
+  const other = baseCurrency.value === 'KRW' ? quoteCurrency.value : baseCurrency.value
+  return other === 'TWD' ? '韓圓現金牌價' : `韓圓現金、${currencyName(other)}即期`
+})
+const latestRate = computed(() => rateData.value.at(-1))
+const unitLabel = computed(() => `每 1 ${baseCurrency.value} 折合 ${quoteCurrency.value}`)
+const buyRateLabel = computed(() => `${pairResult.value?.derived ? '參考' : '銀行'}買入${currencyName(baseCurrency.value)}`)
+const sellRateLabel = computed(() => `${pairResult.value?.derived ? '參考' : '銀行'}賣出${currencyName(baseCurrency.value)}`)
+
+function formatRate(value) {
+  return formatPairRate(value, baseCurrency.value, quoteCurrency.value)
+}
+
+function formatRateFull(value) {
+  return formatPairRate(value, baseCurrency.value, quoteCurrency.value, { fullPrecision: true })
 }
 
 async function onBackfill() {
+  const requestBase = baseCurrency.value
+  const requestQuote = quoteCurrency.value
   backfilling.value = true
   try {
-    const result = await bffApi.exchangeRate.backfill('USD')
-    ElMessage.success(`匯率回補完成，新增 ${result.backfilled} 筆`)
-    await fetchData()
-  } catch {} finally {
+    const result = await bffApi.exchangeRate.backfillPair(requestBase, requestQuote)
+    const counts = result?.counts
+    if (!counts || typeof counts !== 'object' || Array.isArray(counts)) throw new Error('匯率回補回應格式無效。')
+    const summary = Object.entries(counts).map(([code, count]) => `${code} ${count} 筆`).join('、')
+    if (summary && Object.values(counts).every(count => count > 0)) {
+      ElMessage.success(`已處理 ${summary}`)
+    } else {
+      ElMessage.warning(`部分幣別未取得回補資料。 ${summary}`)
+    }
+    if (baseCurrency.value === requestBase && quoteCurrency.value === requestQuote) await fetchData()
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '匯率回補失敗，請稍後重試。'))
+  } finally {
     backfilling.value = false
   }
 }
 
-const latestRate = computed(() => {
-  if (!rateData.value.length) return null
-  return rateData.value[rateData.value.length - 1]
-})
-
-const filteredData = computed(() => {
-  if (!rateData.value.length) return []
-  if (selectedRange.value === 'all') return rateData.value
-
-  const now = dayjs()
-  const map = { '1m': 1, '3m': 3, '6m': 6, '1y': 12, '2y': 24, '3y': 36, '5y': 60 }
-  const months = map[selectedRange.value] || 999
-  const cutoff = now.subtract(months, 'month').format('YYYY-MM-DD')
-  return rateData.value.filter(d => d.rateDate >= cutoff)
-})
-
-const stats = computed(() => {
-  const data = filteredData.value
-  if (!data.length) return {}
-  const rates = data.map(d => d.midRate)
-  const max = Math.max(...rates)
-  const min = Math.min(...rates)
-  const avg = rates.reduce((a, b) => a + b, 0) / rates.length
-  const maxDate = data.find(d => d.midRate === max)?.rateDate
-  const minDate = data.find(d => d.midRate === min)?.rateDate
-  return { max, min, avg, range: max - min, maxDate, minDate }
-})
-
 const mainChartOption = computed(() => {
-  const data = filteredData.value
+  const data = rateData.value
   if (!data.length) return {}
   return {
     tooltip: {
       trigger: 'axis',
       formatter: params => {
+        if (!params?.length) return ''
         const p = params[0]
         const d = data[p.dataIndex]
+        if (!d) return ''
         let s = `<strong>${p.axisValue}</strong><br/>`
-        s += `中間價: ${d.midRate.toFixed(4)}<br/>`
-        if (d.buyRate) s += `買入: ${d.buyRate.toFixed(4)}<br/>`
-        if (d.sellRate) s += `賣出: ${d.sellRate.toFixed(4)}`
+        s += `中間價：1 ${baseCurrency.value} = ${formatRateFull(d.midRate)} ${quoteCurrency.value}<br/>`
+        if (d.buyRate != null) s += `${buyRateLabel.value}：${formatRateFull(d.buyRate)}<br/>`
+        if (d.sellRate != null) s += `${sellRateLabel.value}：${formatRateFull(d.sellRate)}<br/>`
+        if (d.spread != null) s += `價差：${formatRateFull(d.spread)}`
         return s
       }
     },
-    grid: { left: 60, right: 30, top: 30, bottom: 70 },
+    grid: { left: 10, right: 46, top: 36, bottom: 42, containLabel: true },
     xAxis: {
       type: 'category',
       data: data.map(d => d.rateDate),
@@ -378,14 +494,16 @@ const mainChartOption = computed(() => {
     yAxis: {
       type: 'value',
       scale: true,
-      axisLabel: { formatter: v => v.toFixed(2) }
+      // Leave room for the low marker above the date labels, even in a short range.
+      boundaryGap: ['16%', '5%'],
+      axisLabel: { formatter: v => formatRate(v) }
     },
     dataZoom: [
       { type: 'inside', start: 0, end: 100 },
       { type: 'slider', start: 0, end: 100, height: 20, bottom: 10 }
     ],
     series: [{
-      name: 'USD/TWD',
+      name: pairTitle.value,
       type: 'line',
       data: data.map(d => d.midRate),
       smooth: false,
@@ -401,16 +519,21 @@ const mainChartOption = computed(() => {
         }
       },
       markPoint: {
+        symbol: 'circle',
+        symbolSize: 7,
+        itemStyle: { color: '#366bcd' },
+        label: {
+          color: '#fff', backgroundColor: '#366bcd', borderRadius: 4, padding: [4, 6],
+          formatter: point => `${point.name} ${formatRate(point.value)}`, fontSize: 11
+        },
         data: [
-          { type: 'max', name: '最高' },
-          { type: 'min', name: '最低' }
-        ],
-        symbolSize: 50,
-        label: { formatter: p => p.value.toFixed(2) }
+          { name: '最高', coord: [stats.value.maxDate, stats.value.max], value: stats.value.max, label: { position: 'top' } },
+          { name: '最低', coord: [stats.value.minDate, stats.value.min], value: stats.value.min, label: { position: 'bottom' } }
+        ]
       },
       markLine: {
-        data: [{ type: 'average', name: '平均' }],
-        label: { formatter: p => p.value.toFixed(2) }
+        data: stats.value?.avg == null ? [] : [{ name: '區間平均', yAxis: stats.value.avg }],
+        label: { position: 'insideEndTop', formatter: () => `平均 ${formatRate(stats.value?.avg)}` }
       }
     }]
   }
@@ -419,10 +542,10 @@ const mainChartOption = computed(() => {
 // ===== 手動匯出（指定區間、瀏覽器另存）=====
 
 function openExport() {
-  // 預設帶入目前圖表所選區間
-  const data = filteredData.value
-  const start = data.length ? data[0].rateDate : dayjs().subtract(10, 'year').format('YYYY-MM-DD')
-  const end = data.length ? data[data.length - 1].rateDate : dayjs().format('YYYY-MM-DD')
+  const data = rateData.value
+  if (!data.length) return
+  const start = data[0].rateDate
+  const end = data[data.length - 1].rateDate
   exportDialog.range = [start, end]
   exportDialog.visible = true
 }
@@ -433,16 +556,19 @@ async function onExport() {
     ElMessage.warning('請選擇匯出時間區間')
     return
   }
+  const requestBase = baseCurrency.value
+  const requestQuote = quoteCurrency.value
   exporting.value = true
   try {
-    const blob = await bffApi.exchangeRate.exportExcel(start, end)
-    const filename = `台幣兌美元_${start.replaceAll('-', '')}_${end.replaceAll('-', '')}.xlsx`
+    const blob = await bffApi.exchangeRate.exportPair(start, end, requestBase, requestQuote)
+    const filename = `${requestBase}_${requestQuote}_${start.replaceAll('-', '')}_${end.replaceAll('-', '')}.xlsx`
     const saved = await saveBlob(blob, filename)
     if (saved) {
       ElMessage.success('匯出完成')
       exportDialog.visible = false
     }
-  } catch {
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '匯出失敗，請稍後重試。'))
   } finally {
     exporting.value = false
   }
@@ -681,27 +807,59 @@ function confirmDirPick() {
 }
 
 const spreadChartOption = computed(() => {
-  const data = filteredData.value.filter(d => d.buyRate && d.sellRate)
+  const data = rateData.value
   if (!data.length) return {}
   return {
-    tooltip: { trigger: 'axis' },
-    grid: { left: 50, right: 20, top: 10, bottom: 40 },
+    tooltip: {
+      trigger: 'axis',
+      formatter: params => {
+        if (!params?.length) return ''
+        const point = params[0]
+        const row = data[point.dataIndex]
+        return row ? `<strong>${row.rateDate}</strong><br/>每 1 ${baseCurrency.value} 的價差：${formatRateFull(row.spread)} ${quoteCurrency.value}` : ''
+      }
+    },
+    grid: { left: 6, right: 16, top: 12, bottom: 8, containLabel: true },
     xAxis: { type: 'category', data: data.map(d => d.rateDate), axisLabel: { rotate: 30, fontSize: 10 } },
-    yAxis: { type: 'value', scale: true, axisLabel: { formatter: v => v.toFixed(2) } },
+    yAxis: { type: 'value', scale: true, axisLabel: { formatter: v => formatRate(v) } },
     series: [
-      { name: '買入', type: 'line', data: data.map(d => d.buyRate), symbol: 'none', lineStyle: { width: 1, color: '#16a34a' } },
-      { name: '賣出', type: 'line', data: data.map(d => d.sellRate), symbol: 'none', lineStyle: { width: 1, color: '#dc2626' } }
+      { name: `${pairTitle.value} 價差`, type: 'line', data: data.map(d => d.spread), symbol: 'none', lineStyle: { width: 1.5, color: '#d97706' }, areaStyle: { color: 'rgba(217,119,6,0.08)' } }
     ]
   }
 })
 </script>
 
 <style scoped>
+.exchange-rate-page { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.pair-selector-card :deep(.el-card__body) { padding: 12px 16px; }
+.pair-controls { display: grid; grid-template-columns: 150px 38px 150px minmax(250px, 1fr); gap: 12px; align-items: center; }
+.currency-field { min-width: 0; }
+.currency-field label { display: block; margin: 0 0 4px 2px; color: #64748b; font-size: 12px; line-height: 16px; }
+.currency-select { width: 100%; }
+.pair-swap-button { align-self: end; margin-bottom: 1px; color: #2563eb; font-size: 19px; }
+.equivalence-panel { min-width: 0; padding-left: 16px; border-left: 1px solid #e2e8f0; }
+.equivalence-main { display: flex; align-items: baseline; gap: 7px; color: #475569; font-size: 15px; white-space: nowrap; }
+.equivalence-main strong { color: #1e293b; font-size: 24px; font-variant-numeric: tabular-nums; }
+.equivalence-equals { color: #94a3b8; }
+.equivalence-meta { display: flex; align-items: center; gap: 9px; margin-top: 5px; color: #64748b; font-size: 12px; flex-wrap: wrap; }
+.reference-note { color: #64748b; }
+.equivalence-placeholder, .equivalence-error { color: #64748b; font-size: 13px; }
+.equivalence-error { color: #dc2626; }
+.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.kpi-card { min-width: 0; text-align: center; }
+.kpi-card :deep(.el-card__body) { padding: 14px 12px; }
+.kpi-value { font-size: clamp(18px, 2vw, 24px); font-weight: 700; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.buy-value { color: #16a34a; }
+.sell-value { color: #dc2626; }
+.chart-card-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.chart-pair-label { margin-left: 8px; color: #64748b; font-size: 13px; font-weight: 500; }
+.chart-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.range-buttons { display: flex; flex-wrap: wrap; }
+.analysis-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.schedule-pair-note { margin-bottom: 12px; }
 .section-title { font-size: 15px; font-weight: 600; }
-.kpi-card { text-align: center; }
 .kpi-label { font-size: 13px; color: #64748b; margin-bottom: 4px; }
-.kpi-value { font-size: 24px; font-weight: 700; color: #1e293b; }
-.kpi-sub { font-size: 12px; color: #94a3b8; margin-top: 4px; }
+.kpi-sub { font-size: 12px; color: #64748b; margin-top: 4px; }
 .dialog-note { font-size: 12px; color: #64748b; line-height: 1.6; }
 .schedule-row { padding: 12px 0; border-bottom: 1px solid var(--el-border-color-lighter); line-height: 1.7; }
 .schedule-row-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
@@ -714,4 +872,23 @@ const spreadChartOption = computed(() => {
 .dir-tree { max-height: 340px; overflow: auto; border: 1px solid #e2e8f0; border-radius: 6px; padding: 6px; }
 .dir-new-sub { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
 .dir-new-sub .dns-label { font-size: 13px; color: #475569; white-space: nowrap; }
+
+@media (max-width: 920px) {
+  .pair-controls { grid-template-columns: minmax(0, 1fr) 32px minmax(0, 1fr); }
+  .equivalence-panel { grid-column: 1 / -1; padding: 9px 0 0; border-left: 0; border-top: 1px solid #e2e8f0; }
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 620px) {
+  .pair-selector-card :deep(.el-card__body) { padding: 11px 12px; }
+  .pair-controls { gap: 7px; }
+  .equivalence-main { flex-wrap: wrap; }
+  .chart-card-header { align-items: flex-start; }
+  .chart-actions { justify-content: flex-start; }
+  .analysis-grid { grid-template-columns: 1fr; }
+  .schedule-row-head { align-items: flex-start; flex-direction: column; }
+  .schedule-row-head > div:last-child { flex-wrap: wrap; }
+  .dir-new-sub { align-items: stretch; flex-direction: column; }
+  .dir-new-sub .el-input { width: 100% !important; }
+}
 </style>

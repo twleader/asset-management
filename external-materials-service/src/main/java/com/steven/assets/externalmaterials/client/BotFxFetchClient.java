@@ -64,12 +64,17 @@ public class BotFxFetchClient {
         }
     }
 
-    private static BigDecimal parse(String value) {
+    static BigDecimal parse(String value) {
         if (value == null) return null;
-        String trimmed = value.trim().replaceAll("[^0-9.]", "");
+        // 不可移除負號，避免把無報價的 -1 當成正值。
+        String trimmed = value.trim();
+        if (trimmed.length() >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+            trimmed = trimmed.substring(1, trimmed.length() - 1).trim();
+        }
         if (trimmed.isEmpty()) return null;
         try {
-            return new BigDecimal(trimmed).setScale(4, RoundingMode.HALF_UP);
+            BigDecimal rate = new BigDecimal(trimmed).setScale(4, RoundingMode.HALF_UP);
+            return rate.signum() > 0 ? rate : null;
         } catch (NumberFormatException e) {
             return null;
         }
