@@ -62,6 +62,7 @@ class SdkGateway:
         self._account: SelectedAccount | None = None
         self._stock_client: object | None = None
         self._websocket_stock_client: object | None = None
+        self._index_claimed = False
         self._stock_push_websocket_client: object | None = None
         self._session_generation = 0
         self._config_digest: bytes | None = None
@@ -620,16 +621,51 @@ class SdkGateway:
                 raise SdkCallError("ETF_HOLDINGS_TRANSPORT_FAILED") from None
         raise SdkCallError("AUTH_SESSION_INVALID", auth_invalid=True)
 
-    def realtime_stock_websocket(self) -> object:
-        """Returns the read-only market-data websocket client from the existing SDK session."""
+    def take_index_connection(self, symbol: str) -> StockPushConnection:
+        """Claim the initial Speed socket once. Reconnect with a new socket and fresh SDK token."""
         config = self._require_config()
-        self._ensure_session(config)
+        if (not config.taiex_index_stream_enabled or config.taiex_index_stream_reason
+                or config.taiex_index_symbol != symbol):
+            raise SdkCallError("TAIEX_INDEX_STREAM_DISABLED")
         with self._session_lock:
-            client = self._websocket_stock_client
-        if client is None:
-            self._mark_misconfigured()
-            raise SdkCallError("INDICES_CLIENT_UNAVAILABLE", misconfigured=True)
-        return client
+            if self._shutdown_event.is_set():
+                raise SdkCallError("SERVICE_SHUTDOWN")
+            self._ensure_session(config)
+            if self._index_claimed:
+                # init_realtime replaces sdk.marketdata. The saved REST and Normal
+                # clients are independent and must not be retired with this socket.
+                sdk = self._sdk
+                result = self._run_bounded(
+                    sdk.init_realtime, self.ACCOUNT_CALL_TIMEOUT_SECONDS, "INDEX_REALTIME_INIT_TIMEOUT"
+                )
+                if raw_field(result, "is_success") is False:
+                    raise SdkCallError("INDEX_REALTIME_INIT_FAILED")
+                marketdata = raw_field(sdk, "marketdata")
+                client = raw_field(raw_field(marketdata, "websocket_client"), "stock")
+                if client is self._websocket_stock_client or client is self._stock_push_websocket_client:
+                    raise SdkCallError("INDICES_CLIENT_REUSED")
+                self._websocket_stock_client = client
+            self._index_claimed = True
+            if self._websocket_stock_client is None:
+                raise SdkCallError("INDICES_CLIENT_UNAVAILABLE")
+            return StockPushConnection(self._websocket_stock_client, self._session_generation)
+
+    @staticmethod
+    def abort_index_connect(client: object) -> None:
+        """Wake only a retired, never-reused fugle-marketdata 2.5.0rc5 connect().
+
+        A pre-open network error skips the SDK auth timer. disconnect() resets
+        PENDING, leaving connect spinning forever. The Speed wrapper delegates
+        connect to the underlying bound method. Signal only failed authentication
+        there, after the attempt was revoked. Its owner always disconnects on exit.
+        """
+        from fugle_marketdata.websocket.client import AuthenticationState, WebSocketClient
+
+        owner = getattr(getattr(client, "connect", None), "__self__", None)
+        if isinstance(owner, WebSocketClient) and owner.auth_status in (
+            AuthenticationState.PENDING, AuthenticationState.AUTHENTICATING
+        ):
+            owner.auth_status = AuthenticationState.UNAUTHENTICATED
 
     def stock_push_websocket(self) -> StockPushConnection:
         """A dedicated Normal-mode reference; saved REST and index references remain untouched."""
@@ -838,6 +874,7 @@ class SdkGateway:
             self._account = selected
             self._stock_client = stock_client
             self._websocket_stock_client = websocket_stock_client
+            self._index_claimed = False
             self._session_generation += 1
             self._config_digest = digest
             self._session_cleaned = False

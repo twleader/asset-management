@@ -12,6 +12,7 @@ import com.steven.assets.externalmaterials.service.FundDividendPoller;
 import com.steven.assets.externalmaterials.service.FundNavBackfillService;
 import com.steven.assets.externalmaterials.service.FundNavPoller;
 import com.steven.assets.externalmaterials.service.HistoricalBackfillService;
+import com.steven.assets.externalmaterials.service.IndexIntradayChartService;
 import com.steven.assets.externalmaterials.service.IntradaySessionQueryService;
 import com.steven.assets.externalmaterials.service.MarketClock;
 import com.steven.assets.externalmaterials.service.MarketDataFetchService;
@@ -52,7 +53,8 @@ class InternalPriceControllerTwRangeReconcileTest {
                 mock(MacroDataFetchClient.class), mock(IntradaySessionQueryService.class),
                 mock(TwTyphoonClosureService.class), mock(EtfNavPoller.class), mock(TwRadarRefreshService.class),
                 mock(NewsPoller.class), mock(StockFundamentalPoller.class), mock(CommodityPricePoller.class),
-                mock(QuoteDetailReadService.class));
+                mock(QuoteDetailReadService.class),
+                mock(IndexIntradayChartService.class));
         mvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
 

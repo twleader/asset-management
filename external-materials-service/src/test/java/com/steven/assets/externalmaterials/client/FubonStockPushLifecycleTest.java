@@ -41,8 +41,8 @@ class FubonStockPushLifecycleTest {
         var ingestion = mock(FubonTaiexIndexIngestionService.class);
         when(ingestion.ingest(any())).thenAnswer(invocation -> { indexSeen.countDown(); return null; });
         var index = new FubonTaiexIndexStreamClient(true, true, "IX0001", "http://fake.invalid", "unused", ingestion,
-                (uri, token) -> { indexOpens.incrementAndGet(); return new FubonTaiexIndexStreamClient.RawResponse(200, indexIn); },
-                millis -> new CountDownLatch(1).await(), path -> "fake-token");
+                (uri, token, recover) -> { indexOpens.incrementAndGet(); return new FubonTaiexIndexStreamClient.RawResponse(200, indexIn); },
+                millis -> new CountDownLatch(1).await(), path -> "fake-token", null, clock);
         var stock = new FubonStockPushStreamClient("true", config(), clock,
                 (uri, token) -> { stockOpens.incrementAndGet(); stockOpened.countDown();
                     return new FubonStockPushStreamClient.Response(200, stockIn, "text/event-stream"); },

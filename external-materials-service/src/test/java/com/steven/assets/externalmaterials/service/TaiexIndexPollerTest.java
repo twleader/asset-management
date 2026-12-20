@@ -9,11 +9,11 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -38,7 +38,13 @@ class TaiexIndexPollerTest {
 
     private final TaiexIndexPoller poller = new TaiexIndexPoller(macroClient, writer, source, clock);
 
-    private static final LocalDate TODAY = LocalDate.now(MarketClock.TW_ZONE);
+    private static final LocalDate TODAY = LocalDate.of(2026, 12, 18);
+    private static final Instant NOW = TODAY.atTime(13, 30).atZone(MarketClock.TW_ZONE).toInstant();
+
+    @BeforeEach
+    void setClock() {
+        when(clock.instant()).thenReturn(NOW);
+    }
 
     @Test
     void noValidClose_doesNotWriteRedis() {
@@ -48,7 +54,7 @@ class TaiexIndexPollerTest {
 
         poller.updateOnce();
 
-        verify(writer, never()).write(any(), anyBoolean(), anyBoolean());
+        verify(writer, never()).writeTaiwanIndexLive(any());
     }
 
     @Test
@@ -57,7 +63,7 @@ class TaiexIndexPollerTest {
 
         poller.updateOnce();
 
-        verify(writer, never()).write(any(), anyBoolean(), anyBoolean());
+        verify(writer, never()).writeTaiwanIndexLive(any());
     }
 
     /** Task 263 的核心守門：昨日點位不得被當成今日 tick 寫入。 */
@@ -69,7 +75,7 @@ class TaiexIndexPollerTest {
 
         poller.updateOnce();
 
-        verify(writer, never()).write(any(), anyBoolean(), anyBoolean());
+        verify(writer, never()).writeTaiwanIndexLive(any());
     }
 
     @Test
@@ -84,7 +90,7 @@ class TaiexIndexPollerTest {
 
         org.mockito.ArgumentCaptor<PriceResult> captor = org.mockito.ArgumentCaptor.forClass(PriceResult.class);
         poller.updateOnce();
-        verify(writer).write(captor.capture(), eq(false), eq(false));
+        verify(writer).writeTaiwanIndexLive(captor.capture());
 
         PriceResult result = captor.getValue();
         assertThat(result.stockCode()).isEqualTo("0000");
@@ -105,7 +111,7 @@ class TaiexIndexPollerTest {
 
     /** aggregateHighLow=false：來源已給當日權威 high/low，不得再走 price:dayhl 的本地聚合。 */
     @Test
-    void dayQuoteIsToday_writesWithAggregateHighLowFalse() {
+    void dayQuoteIsToday_writesOnlyThroughIndexProjection() {
         when(macroClient.fetchIndexIntradayDay("TWSE")).thenReturn(
                 new DayQuote(TODAY, new BigDecimal("20000.00"), new BigDecimal("20180.00"),
                         new BigDecimal("19870.00"), new BigDecimal("20050.00")));
@@ -114,7 +120,7 @@ class TaiexIndexPollerTest {
 
         poller.updateOnce();
 
-        verify(writer).write(any(), eq(false), eq(false));
+        verify(writer).writeTaiwanIndexLive(any());
     }
 
     /**
@@ -133,7 +139,7 @@ class TaiexIndexPollerTest {
 
         org.mockito.ArgumentCaptor<PriceResult> captor = org.mockito.ArgumentCaptor.forClass(PriceResult.class);
         poller.updateOnce();
-        verify(writer).write(captor.capture(), eq(false), eq(false));
+        verify(writer).writeTaiwanIndexLive(captor.capture());
 
         assertThat(captor.getValue().previousClose()).isEqualByComparingTo("19800.00");
     }
@@ -142,7 +148,7 @@ class TaiexIndexPollerTest {
     void todayFubonCanonicalStateRepairsCacheWithoutYahooCall() {
         FubonTaiexIndexStore store = mock(FubonTaiexIndexStore.class);
         TaiexIndexPoller fubonFirst = new TaiexIndexPoller(macroClient, writer, source, clock, store);
-        Instant sourceTime = TODAY.atTime(10, 0).atZone(MarketClock.TW_ZONE).toInstant();
+        Instant sourceTime = NOW.minusSeconds(90);
         TaiexCanonicalData.CanonicalIndex canonical = new TaiexCanonicalData.CanonicalIndex(
                 "0000", "IR0001", "TWSE", TODAY, sourceTime,
                 new BigDecimal("22345.67"), "FUBON_INDICES");
@@ -161,5 +167,42 @@ class TaiexIndexPollerTest {
         assertThat(cached.getValue().highPrice()).isNull();
         assertThat(cached.getValue().lowPrice()).isNull();
         assertThat(cached.getValue().volume()).isNull();
+    }
+
+    @Test
+    void sameDayStaleFubonNoLongerSuppressesYahooButEqualOrOlderFallbackCannotWin() {
+        var store = mock(FubonTaiexIndexStore.class);
+        var fallback = new TaiexIndexPoller(macroClient, writer, source, clock, store);
+        var previous = NOW.minusSeconds(90).minusNanos(1_000);
+        when(store.findForTradingDate(TODAY)).thenReturn(TaiexCanonicalData.FindResult.found(
+                new TaiexCanonicalData.CanonicalIndex("0000", "IX0001", "TWSE", TODAY, previous,
+                        new BigDecimal("22345.67"), "FUBON_INDICES")));
+        when(macroClient.fetchIndexIntradayDay("TWSE")).thenReturn(
+                quote(previous.minusSeconds(1)), quote(previous), quote(NOW.minusSeconds(60)));
+        fallback.updateOnce();
+        fallback.updateOnce();
+        verify(writer, never()).writeTaiwanIndexLive(any());
+        fallback.updateOnce();
+        var cached = org.mockito.ArgumentCaptor.forClass(PriceResult.class);
+        verify(writer).writeTaiwanIndexLive(cached.capture());
+        assertThat(cached.getValue().source()).isEqualTo("TWSE指數(5m)");
+        assertThat(cached.getValue().freshnessInstant()).isEqualTo(NOW.minusSeconds(60));
+    }
+
+    @Test
+    void invalidFallbackTimestampAndUnknownOrClosedCalendarMakeNoWrite() {
+        when(clock.isTwMarketOpenKnown()).thenReturn(Optional.empty()).thenReturn(Optional.of(false));
+        poller.scheduledTaiexIntradayUpdate();
+        poller.scheduledTaiexIntradayUpdate();
+        verify(macroClient, never()).fetchIndexIntradayDay(any());
+        when(macroClient.fetchIndexIntradayDay("TWSE")).thenReturn(
+                quote(NOW.minusSeconds(86400)), quote(NOW.plusSeconds(31)));
+        poller.updateOnce();
+        poller.updateOnce();
+        verify(writer, never()).writeTaiwanIndexLive(any());
+    }
+
+    private static DayQuote quote(Instant time) {
+        return new DayQuote(TODAY, null, null, null, new BigDecimal("22345.68"), time);
     }
 }

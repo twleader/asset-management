@@ -9,6 +9,8 @@ import com.steven.assets.externalmaterials.service.FundDividendPoller;
 import com.steven.assets.externalmaterials.service.FundNavBackfillService;
 import com.steven.assets.externalmaterials.service.FundNavPoller;
 import com.steven.assets.externalmaterials.service.HistoricalBackfillService;
+import com.steven.assets.externalmaterials.service.IndexIntradayChartService;
+import com.steven.assets.externalmaterials.service.port.IndexChartSourcePort.IndexIntradayPoint;
 import com.steven.assets.externalmaterials.service.MarketClock;
 import com.steven.assets.externalmaterials.service.MarketDataFetchService;
 import com.steven.assets.externalmaterials.service.PricePoller.RefreshSummary;
@@ -53,6 +55,7 @@ public class InternalPriceController {
     private final com.steven.assets.externalmaterials.service.StockFundamentalPoller stockFundamentalPoller;
     private final com.steven.assets.externalmaterials.service.CommodityPricePoller commodityPricePoller;
     private final QuoteDetailReadService quoteDetailReadService;
+    private final IndexIntradayChartService indexCharts;
 
     /** 台股十秒富邦快照的純讀投影：專用 Redis → canonical PostgreSQL，絕不 request-time 外呼。 */
     @GetMapping("/quote-detail")
@@ -331,12 +334,11 @@ public class InternalPriceController {
 
     /**
      * 指數「當日」分時（最新交易日）。market ∈ {TWSE,TPEX,DJI,SPX,IXIC,SOX,FTSE,DAX,KOSPI,N225}；
-     * TPEX 走官方 MIS，其餘市場走 Yahoo 5m。
+     * TWSE 優先用完整富邦分時，TPEX 走官方 MIS，其他沿用 Yahoo 5m。
      */
     @GetMapping("/macro/index-intraday")
-    public java.util.List<com.steven.assets.externalmaterials.client.MacroDataFetchClient.IndexIntradayPoint>
-        indexIntraday(@RequestParam String market) {
-        return macro.fetchIndexIntraday(market);
+    public java.util.List<IndexIntradayPoint> indexIntraday(@RequestParam String market) {
+        return indexCharts.read(market);
     }
 
     /** 殖利率（TWSE / FinMind / NASDAQ 級聯）。 */

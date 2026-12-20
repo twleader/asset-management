@@ -115,7 +115,22 @@ def task497_jcs(value)
 end
 
 def nginx_routes
-  lines = File.readlines(NGINX, chomp: true)
+  config = File.read(NGINX)
+  # Only the verified loopback server is excluded. A /healthz on 9090 must still fail parity.
+  servers = config.scan(/^    server \{\n.*?^    \}$/m)
+  assert!(servers.length == 2 && config.scan(/^\s*listen\s+([^;]+);/).flatten.sort ==
+          ['127.0.0.1:9091', '9090'], '只允許原 9090 與容器 loopback 9091')
+  probe = servers.find { |server| server.include?('listen 127.0.0.1:9091;') }
+  assert!(probe && probe.scan(/^\s*location\s+([^{]+) \{/).flatten == ['= /healthz', '/'] &&
+          probe.include?('resolver 127.0.0.11 valid=10s ipv6=off;') &&
+          probe.include?('if ($request_method != GET) { return 405; }') &&
+          probe.include?('set $health_upstream bff:8080;') &&
+          probe.scan(/proxy_pass [^;]+;/) == ['proxy_pass http://$health_upstream/actuator/health;'] &&
+          probe.match?(%r{location / \{\s*return 404;\s*\}}), '探針僅能以 GET 代理 BFF 健康狀態')
+  public_config = config.sub(probe, '')
+  assert!(!public_config.include?('/healthz') && !public_config.include?('/actuator/health'),
+          '9090 不得提供內部探針')
+  lines = public_config.lines(chomp: true)
   routes = {}
   lines.each_with_index do |line, index|
     match = line.match(/^(\s*)location = (\/\S+) \{\s*$/)
@@ -134,6 +149,7 @@ def nginx_routes
     assert!(!routes.key?(path), "#{path}: api-gateway exact location 重複")
     routes[path] = guards.first
   end
+  assert!(public_config.scan(/^\s*location\s+=/).length == routes.length, '9090 有未解析的 exact 路徑')
   # This route has a validated path variable, therefore nginx needs a bounded regex rather than
   # a literal location. Normalize only this known regex into the OpenAPI template path.
   regex_index = lines.index { |line| line.match?(%r{location ~ "?\^/api/srpp/daily-report-mail/}) }
@@ -256,12 +272,13 @@ assert!(server_urls.length == 2, 'servers 只能列 loopback 與 Tailscale 私�
 gateway_healthcheck = compose.dig('services', 'api-gateway', 'healthcheck', 'test')
 expected_gateway_healthcheck = [
   'CMD-SHELL',
-  'wget -qO- http://127.0.0.1:9090/api/public/market-index >/dev/null || exit 1'
+  'wget -qO- http://127.0.0.1:9091/healthz >/dev/null || exit 1'
 ]
-assert!(gateway_healthcheck == expected_gateway_healthcheck,
-        'api-gateway healthcheck 必須只探測既有輕量 public market-index，不能讀完整 /api/quotes')
-assert!(MANIFEST.key?(['GET', '/api/public/market-index']),
-        'gateway healthcheck target 必須是既有公開 market-index GET，不得藉 healthcheck 新增 route')
+assert!(gateway_healthcheck == expected_gateway_healthcheck &&
+        compose.dig('services', 'api-gateway', 'healthcheck', 'interval') == '10s',
+        'api-gateway 每十秒只探測容器內部 /healthz')
+assert!(compose.dig('services', 'api-gateway', 'ports') == ['127.0.0.1:9090:9090'],
+        'api-gateway 不得發布探針埠')
 
 paths = document.fetch('paths')
 openapi_routes = {}

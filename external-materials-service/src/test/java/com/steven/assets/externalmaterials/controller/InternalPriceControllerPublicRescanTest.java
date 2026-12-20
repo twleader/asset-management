@@ -13,6 +13,7 @@ import com.steven.assets.externalmaterials.service.FundDividendPoller;
 import com.steven.assets.externalmaterials.service.FundNavBackfillService;
 import com.steven.assets.externalmaterials.service.FundNavPoller;
 import com.steven.assets.externalmaterials.service.HistoricalBackfillService;
+import com.steven.assets.externalmaterials.service.IndexIntradayChartService;
 import com.steven.assets.externalmaterials.service.IntradaySessionQueryService;
 import com.steven.assets.externalmaterials.service.MarketClock;
 import com.steven.assets.externalmaterials.service.MarketDataFetchService;
@@ -69,7 +70,7 @@ class InternalPriceControllerPublicRescanTest {
                 mock(TwRadarRefreshService.class),
                 newsPoller,
                 mock(StockFundamentalPoller.class),
-                mock(CommodityPricePoller.class), quoteDetailReader);
+                mock(CommodityPricePoller.class), quoteDetailReader, mock(IndexIntradayChartService.class));
         mvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
 

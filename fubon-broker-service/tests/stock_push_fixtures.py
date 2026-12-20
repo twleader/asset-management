@@ -74,6 +74,8 @@ class FakeWebsocket:
                 rows.append({"id": channel_id, "symbol": symbol, "channel": "aggregates"})
             if self.auto_ack:
                 self.emit("message", {"event": "subscribed", "data": rows})
+        elif payload["channel"] == "indices" and self.auto_ack:
+            self.emit("message", {"event": "subscribed", "data": {**payload, "id": "test-index"}})
         self.subscribed.set()
 
     def unsubscribe(self, payload):
@@ -104,8 +106,11 @@ class StreamSdk(FakeSdk):
         self.events.append(("init_realtime", mode))
         stock = SimpleNamespace(intraday=Intraday(self.events))
         if mode is None:
+            if self.speed_rest is not None:
+                self.index = FakeWebsocket(f"{self.label}:new-index")
+            else:
+                self.speed_rest = stock
             websocket = self.index
-            self.speed_rest = stock
         else:
             assert mode == "NORMAL", "stocks must explicitly select Normal mode"
             websocket = self.websocket_factory(f"{self.label}:stock:{len(self.normal_clients)}")

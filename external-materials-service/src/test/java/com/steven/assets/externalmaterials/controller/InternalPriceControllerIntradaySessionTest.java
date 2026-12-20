@@ -50,6 +50,7 @@ class InternalPriceControllerIntradaySessionTest {
                 mock(HistoricalBackfillService.class), mock(ExchangeRatePoller.class), mock(PriceFetchClient.class),
                 mock(MarketDataFetchService.class), mock(MacroDataFetchClient.class), query, mock(TwTyphoonClosureService.class),
                 mock(EtfNavPoller.class), mock(TwRadarRefreshService.class), mock(NewsPoller.class),
-                mock(StockFundamentalPoller.class), mock(CommodityPricePoller.class), mock(QuoteDetailReadService.class));
+                mock(StockFundamentalPoller.class), mock(CommodityPricePoller.class), mock(QuoteDetailReadService.class),
+                mock(IndexIntradayChartService.class));
     }
 }

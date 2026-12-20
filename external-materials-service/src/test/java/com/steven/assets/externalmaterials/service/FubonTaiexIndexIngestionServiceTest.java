@@ -4,17 +4,25 @@ import com.steven.assets.externalmaterials.model.marketdata.PriceData.PriceResul
 import com.steven.assets.externalmaterials.model.marketdata.PriceProjectionData;
 import com.steven.assets.externalmaterials.model.marketdata.StockMarketData;
 import com.steven.assets.externalmaterials.model.marketdata.TaiexCanonicalData;
+import com.steven.assets.externalmaterials.service.port.TaiexChartStore;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -24,6 +32,7 @@ class FubonTaiexIndexIngestionServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-08-27T01:00:00Z");
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+    private final TaiexChartStore charts = mock(TaiexChartStore.class);
 
     @Test
     void appliedCanonicalRowProjectsOnlyAfterStoreResultAndPreservesMicroseconds() {
@@ -53,6 +62,8 @@ class FubonTaiexIndexIngestionServiceTest {
         assertThat(cache.getValue().highPrice()).isNull();
         assertThat(cache.getValue().lowPrice()).isNull();
         assertThat(cache.getValue().volume()).isNull();
+        verify(charts).advance("IR0001", canonical.tradingDate(), 0,
+                new TaiexChartStore.Sample(provider, canonical.indexPoint()));
     }
 
     @Test
@@ -84,6 +95,9 @@ class FubonTaiexIndexIngestionServiceTest {
                 .isEqualTo(FubonTaiexIndexIngestionService.IngestionOutcome.CANONICAL_CACHE_REPAIR);
         ArgumentCaptor<PriceResult> writes = ArgumentCaptor.forClass(PriceResult.class);
         verify(writer, times(2)).writeTaiwanIndexLive(writes.capture());
+        verify(charts).advance("IR0001", canonical.tradingDate(), 0,
+                new TaiexChartStore.Sample(provider, canonical.indexPoint()));
+        verifyNoMoreInteractions(charts);
         assertThat(writes.getAllValues()).allSatisfy(row ->
                 assertThat(row.price()).isEqualByComparingTo("22345.67"));
     }
@@ -102,6 +116,7 @@ class FubonTaiexIndexIngestionServiceTest {
 
         verify(store, never()).persist(any());
         verify(writer, never()).writeTaiwanIndexLive(any());
+        verifyNoMoreInteractions(charts);
     }
 
     @Test
@@ -116,11 +131,74 @@ class FubonTaiexIndexIngestionServiceTest {
         assertThat(service.ingest(event(NOW, "22345.67")))
                 .isEqualTo(FubonTaiexIndexIngestionService.IngestionOutcome.DB_FAILED);
         verify(writer, never()).writeTaiwanIndexLive(any());
+        verifyNoMoreInteractions(charts);
     }
 
-    private static FubonTaiexIndexIngestionService service(
+    @Test
+    void independentProjectionFailuresDoNotMaskACommittedPoint() {
+        var store = mock(FubonTaiexIndexStore.class);
+        var writer = mock(PriceCacheWriter.class);
+        var service = service(store, writer, mock(StockSourceQuery.class));
+        var first = canonical(NOW, "20100.00");
+        var second = canonical(NOW.plusSeconds(5), "20100.01");
+        when(store.persist(any())).thenReturn(TaiexCanonicalData.PersistResult.applied(first),
+                TaiexCanonicalData.PersistResult.applied(second));
+        when(writer.writeTaiwanIndexLive(any())).thenThrow(new IllegalStateException())
+                .thenReturn(PriceProjectionData.CacheWriteOutcome.WRITTEN);
+        doThrow(new IllegalStateException()).when(charts).advance("IR0001", second.tradingDate(), 0,
+                new TaiexChartStore.Sample(second.providerUpdatedAt(), second.indexPoint()));
+
+        assertThat(service.ingest(event(NOW, "20100.00")))
+                .isEqualTo(FubonTaiexIndexIngestionService.IngestionOutcome.DB_APPLIED);
+        verify(charts).advance("IR0001", first.tradingDate(), 0,
+                new TaiexChartStore.Sample(first.providerUpdatedAt(), first.indexPoint()));
+        assertThat(service.ingest(event(NOW.plusSeconds(5), "20100.01")))
+                .isEqualTo(FubonTaiexIndexIngestionService.IngestionOutcome.DB_APPLIED);
+        verify(writer, times(2)).writeTaiwanIndexLive(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void lateCompletionCannotResurrectOldRepairOrClearANewerFailure(boolean oldFails) throws Exception {
+        var store = mock(FubonTaiexIndexStore.class);
+        var writer = mock(PriceCacheWriter.class);
+        var service = service(store, writer, mock(StockSourceQuery.class));
+        var first = canonical(NOW, "20100");
+        var second = canonical(NOW.plusSeconds(5), "20101");
+        var blocked = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var failed = PriceProjectionData.CacheWriteOutcome.FAILED;
+        var success = PriceProjectionData.CacheWriteOutcome.WRITTEN;
+        when(store.persist(any())).thenReturn(
+                TaiexCanonicalData.PersistResult.applied(first), TaiexCanonicalData.PersistResult.applied(second),
+                TaiexCanonicalData.PersistResult.stale(first), TaiexCanonicalData.PersistResult.stale(second));
+        when(writer.writeTaiwanIndexLive(any())).thenAnswer(invocation -> {
+            blocked.countDown();
+            assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
+            return oldFails ? failed : success;
+        }).thenReturn(oldFails ? success : failed, success);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var older = executor.submit(() -> service.ingest(event(NOW, "20100")));
+            try {
+                assertThat(blocked.await(5, TimeUnit.SECONDS)).isTrue();
+                assertThat(service.ingest(event(NOW.plusSeconds(5), "20101")))
+                        .isEqualTo(FubonTaiexIndexIngestionService.IngestionOutcome.DB_APPLIED);
+            } finally {
+                release.countDown();
+            }
+            older.get(5, TimeUnit.SECONDS);
+        }
+        assertThat(service.ingest(event(NOW, "20100")))
+                .isEqualTo(FubonTaiexIndexIngestionService.IngestionOutcome.DB_STALE_OR_EQUAL);
+        assertThat(service.ingest(event(NOW.plusSeconds(5), "20101"))).isEqualTo(oldFails
+                ? FubonTaiexIndexIngestionService.IngestionOutcome.DB_STALE_OR_EQUAL
+                : FubonTaiexIndexIngestionService.IngestionOutcome.CANONICAL_CACHE_REPAIR);
+        verify(writer, times(oldFails ? 2 : 3)).writeTaiwanIndexLive(any());
+    }
+
+    private FubonTaiexIndexIngestionService service(
             FubonTaiexIndexStore store, PriceCacheWriter writer, StockSourceQuery source) {
-        return new FubonTaiexIndexIngestionService(store, writer, source, CLOCK, "IR0001");
+        return new FubonTaiexIndexIngestionService(store, writer, source, charts, CLOCK, "IR0001");
     }
 
     private static FubonTaiexIndexEvent event(Instant instant, String index) {

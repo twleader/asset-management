@@ -3,6 +3,7 @@ package com.steven.assets.externalmaterials.client;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.steven.assets.externalmaterials.model.marketdata.IndexDayData.DayQuote;
+import com.steven.assets.externalmaterials.service.port.IndexChartSourcePort;
 import com.steven.assets.externalmaterials.service.port.IndexIntradaySourcePort;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -32,7 +33,7 @@ import org.springframework.stereotype.Component;
  */
 @Slf4j
 @Component
-public class MacroDataFetchClient implements IndexIntradaySourcePort {
+public class MacroDataFetchClient implements IndexIntradaySourcePort, IndexChartSourcePort {
 
     private static final ZoneId TAIPEI = ZoneId.of("Asia/Taipei");
 
@@ -703,15 +704,13 @@ public class MacroDataFetchClient implements IndexIntradaySourcePort {
             // 日經 225：東京證交所 2024-11-05 起收盤由 15:00 延後至 15:30（新增收盤競價）；午休 11:30–12:30 無 bar→留 null
             "N225",  new TradingHours(java.time.LocalTime.of(9, 0),  java.time.LocalTime.of(15, 30)));
 
-    /** 指數「當日」分時一點：time 為當地時區 ISO LocalDateTime（"YYYY-MM-DDTHH:mm:ss"），close 為 5 分 K 收盤。 */
-    public record IndexIntradayPoint(String time, BigDecimal close) {}
-
     /**
      * 指數「當日」分時走勢（Yahoo v8 chart，interval=5m&range=5d）。
      * 依 exchangeTimezoneName 轉當地時區、group by 當地日期，回「最新交易日」整天的 5 分 K 收盤序列。
      * 盤中＝今日部分 bar（即時）、盤後＝最後完整交易日，自動滿足「盤中即時／盤後最後交易日」。
      * transient（不寫 DB）；指數不在 Redis tick 輪詢名單，故不走 Task 88 tick store。
      */
+    @Override
     public List<IndexIntradayPoint> fetchIndexIntraday(String market) {
         if ("TPEX".equals(market)) {
             return fetchTpexIndexIntraday();

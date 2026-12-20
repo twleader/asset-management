@@ -499,7 +499,7 @@ services:
     volumes:
       # Task 421／Requirement 143：具名磁碟區落地 Nginx 錯誤 log，供 bff 的
       # NginxGatewayFailureLogTailer 唯讀擷取 Nginx 自己回應的 502（BFF/business-services
-      # 重建空窗期間 healthcheck 打中的連線失敗，架構上進不到 BFF 應用程式）。
+      # 重建空窗期間真實 API 請求的連線失敗，架構上進不到 BFF 應用程式）。
       - nginx_gateway_log:/var/log/nginx-shared
     depends_on:
       external-materials-service:
@@ -517,7 +517,7 @@ services:
     security_opt:
       - no-new-privileges:true
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/api/public/market-index >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9091/healthz >/dev/null || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 10

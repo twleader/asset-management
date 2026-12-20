@@ -50,7 +50,7 @@ def test_desired_ack_is_not_provider_confirmation_and_empty_scope_opens_no_sdk(t
         wait_for(lambda: stream._confirmed == {"2330": fixture.sdks[0].normal_clients[0].ids.get("2330")})
         sdk = fixture.sdks[0]
         assert fixture.gateway._stock_client is sdk.speed_rest
-        assert fixture.gateway.realtime_stock_websocket() is sdk.index
+        assert fixture.gateway._websocket_stock_client is sdk.index
         assert fixture.gateway._stock_push_websocket_client is sdk.normal_clients[0]
         assert sdk.normal_clients[0] is not sdk.index
         assert sdk.stock.accessed == [] and sdk.index.calls == []
@@ -215,14 +215,19 @@ def test_index_and_stock_reconnect_or_cancellation_do_not_destroy_each_other(tmp
         index_client = fixture.sdks[0].index
         stock_client = fixture.start()
         index_client.emit("disconnect")
-        wait_for(lambda: sum(name == "connect" for name, _ in index_client.calls) == 2)
+        wait_for(lambda: fixture.sdks[0].index is not index_client and fixture.sdks[0].index.subscribed.is_set())
+        new_index = fixture.sdks[0].index
+        assert index_client.disconnected.is_set()
+        assert fixture.gateway._stock_client is fixture.sdks[0].speed_rest
         assert fixture.stream._confirmed and not stock_client.disconnected.is_set()
         stock_client.emit("disconnect")
         wait_for(lambda: len(fixture.sdks[0].normal_clients) == 2 and fixture.stream._confirmed)
-        assert sum(name == "connect" for name, _ in index_client.calls) == 2
+        assert sum(name == "connect" for name, _ in index_client.calls) == 1
+        assert sum(name == "connect" for name, _ in new_index.calls) == 1
         fixture.stream.replace_desired([], fixture.loader.load())
         wait_for(fixture.sdks[0].normal_clients[1].disconnected.is_set)
-        assert not index_client.disconnected.is_set() or sum(name == "disconnect" for name, _ in index_client.calls) == 1
+        assert sum(name == "disconnect" for name, _ in index_client.calls) == 1
+        assert not new_index.disconnected.is_set()
         assert index._worker.is_alive() and "logout" not in fixture.events
     finally:
         index.shutdown()
