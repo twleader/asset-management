@@ -148,12 +148,12 @@ public class PriceCacheWriter implements PriceProjectionPort {
     /**
      * Requirement 116's TAIEX current-state projection.  Unlike equity LIVE this path deliberately
      * has no tick, volume, bid/ask or local day high/low semantics; it only invokes the existing
-     * strict-newer latest-key Lua fence after PostgreSQL has committed the canonical row.
+     * strict-newer latest-key Lua fence for a committed Fubon point or the Yahoo 5m fallback.
      */
     public CacheWriteOutcome writeTaiwanIndexLive(PriceResult result) {
         if (!validTaiwanIndexLive(result)) return CacheWriteOutcome.FAILED;
         return executeLatestWrite(result, result.tradingDate(), result.freshnessInstant(),
-                "LIVE", false, null, null, true);
+                "LIVE", false, result.highPrice(), result.lowPrice(), true);
     }
 
     private static BigDecimal max(BigDecimal left, BigDecimal right) {
@@ -373,9 +373,10 @@ public class PriceCacheWriter implements PriceProjectionPort {
     private static boolean validTaiwanIndexLive(PriceResult result) {
         if (!positive(result) || !timed(result)) return false;
         if (!"0000".equals(result.stockCode()) || !"台股".equals(result.market())
-                || !"FUBON_INDICES".equals(result.source())) return false;
-        if (result.buyPrice() != null || result.sellPrice() != null || result.highPrice() != null
-                || result.lowPrice() != null || result.volume() != null) return false;
+                || result.buyPrice() != null || result.sellPrice() != null || result.volume() != null) return false;
+        boolean canonical = "FUBON_INDICES".equals(result.source())
+                && result.highPrice() == null && result.lowPrice() == null;
+        if (!canonical && !"TWSE指數(5m)".equals(result.source())) return false;
         return result.tradingDate().equals(
                 result.freshnessInstant().atZone(MarketClock.TW_ZONE).toLocalDate());
     }

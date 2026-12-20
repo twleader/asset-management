@@ -3,6 +3,7 @@ package com.steven.assets.externalmaterials.client;
 import com.steven.assets.externalmaterials.service.FubonTaiexIndexEvent;
 import com.steven.assets.externalmaterials.service.FubonTaiexIndexIngestionService;
 import com.steven.assets.externalmaterials.service.ExternalApiErrorLogWriter;
+import com.steven.assets.externalmaterials.service.MarketClock;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -10,6 +11,7 @@ import java.io.ByteArrayInputStream;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -23,8 +25,15 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 class FubonTaiexIndexStreamClientTest {
+
+    private static MarketClock testClock() {
+        MarketClock clock = mock(MarketClock.class);
+        when(clock.instant()).thenReturn(Instant.ofEpochSecond(1_787_792_400));
+        return clock;
+    }
 
     @Test
     void disabledOrInvalidNonSecretGateDoesNotReadTokenOrOpenHttpStream() {
@@ -42,7 +51,7 @@ class FubonTaiexIndexStreamClientTest {
         FubonTaiexIndexIngestionService ingestion = mock(FubonTaiexIndexIngestionService.class);
         FubonTaiexIndexStreamClient client = new FubonTaiexIndexStreamClient(
                 true, true, "IR0001", "http://adapter:8080", "/token", ingestion,
-                (endpoint, token) -> {
+                (endpoint, token, recover) -> {
                     opens.incrementAndGet();
                     return new FubonTaiexIndexStreamClient.RawResponse(503, null);
                 }, millis -> {
@@ -51,7 +60,7 @@ class FubonTaiexIndexStreamClientTest {
                         secondBackoff.countDown();
                         throw new InterruptedException();
                     }
-                }, path -> "token");
+                }, path -> "token", null, testClock());
 
         client.start();
 
@@ -67,13 +76,13 @@ class FubonTaiexIndexStreamClientTest {
         AtomicInteger opens = new AtomicInteger();
         FubonTaiexIndexStreamClient client = new FubonTaiexIndexStreamClient(
                 fubonEnabled, streamEnabled, symbol, "http://adapter:8080", "/never-read", mock(FubonTaiexIndexIngestionService.class),
-                (endpoint, token) -> {
+                (endpoint, token, recover) -> {
                     opens.incrementAndGet();
                     return null;
                 }, millis -> { }, path -> {
                     tokenReads.incrementAndGet();
                     return "secret";
-                });
+                }, null, testClock());
 
         client.start();
 
@@ -88,13 +97,13 @@ class FubonTaiexIndexStreamClientTest {
         AtomicInteger opens = new AtomicInteger();
         FubonTaiexIndexStreamClient client = new FubonTaiexIndexStreamClient(
                 true, true, "IR0001", "http://adapter:8080", "/missing", mock(FubonTaiexIndexIngestionService.class),
-                (endpoint, token) -> {
+                (endpoint, token, recover) -> {
                     opens.incrementAndGet();
                     return null;
                 }, millis -> { }, path -> {
                     tokenReads.incrementAndGet();
                     return null;
-                });
+                }, null, testClock());
 
         client.start();
 
@@ -116,9 +125,9 @@ class FubonTaiexIndexStreamClientTest {
                 + "data: {\"symbol\":\"IR0001\",\"exchange\":\"TWSE\",\"type\":\"INDEX\",\"index\":\"22345.67\",\"time\":1787792400123456}\n\n";
         FubonTaiexIndexStreamClient client = new FubonTaiexIndexStreamClient(
                 true, true, "IR0001", "http://adapter:8080", "/token", ingestion,
-                (endpoint, token) -> new FubonTaiexIndexStreamClient.RawResponse(200,
+                (endpoint, token, recover) -> new FubonTaiexIndexStreamClient.RawResponse(200,
                         new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8))),
-                millis -> { throw new InterruptedException(); }, path -> "token");
+                millis -> { throw new InterruptedException(); }, path -> "token", null, testClock());
 
         client.start();
         assertThat(received.await(2, TimeUnit.SECONDS)).isTrue();
@@ -138,12 +147,12 @@ class FubonTaiexIndexStreamClientTest {
                 + "data: {\"symbol\":\"IR0001\",\"symbol\":\"IR0001\",\"exchange\":\"TWSE\",\"type\":\"INDEX\",\"index\":\"22345.67\",\"time\":1787792400123456}\n\n";
         FubonTaiexIndexStreamClient client = new FubonTaiexIndexStreamClient(
                 true, true, "IR0001", "http://adapter:8080", "/token", ingestion,
-                (endpoint, token) -> new FubonTaiexIndexStreamClient.RawResponse(200,
+                (endpoint, token, recover) -> new FubonTaiexIndexStreamClient.RawResponse(200,
                         new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8))),
                 millis -> {
                     reachedBackoff.countDown();
                     throw new InterruptedException();
-                }, path -> "token");
+                }, path -> "token", null, testClock());
 
         client.start();
         // Reaching backoff proves the malformed EOF frame was fully parsed and rejected without
@@ -162,9 +171,9 @@ class FubonTaiexIndexStreamClientTest {
                 + "id: 1787792400123456\n\n";
         FubonTaiexIndexStreamClient client = new FubonTaiexIndexStreamClient(
                 true, true, "IR0001", "http://adapter:8080", "/token", ingestion,
-                (endpoint, token) -> new FubonTaiexIndexStreamClient.RawResponse(200,
+                (endpoint, token, recover) -> new FubonTaiexIndexStreamClient.RawResponse(200,
                         new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8))),
-                millis -> { reachedBackoff.countDown(); throw new InterruptedException(); }, path -> "token", writer);
+                millis -> { reachedBackoff.countDown(); throw new InterruptedException(); }, path -> "token", writer, testClock());
 
         client.start();
         assertThat(reachedBackoff.await(2, TimeUnit.SECONDS)).isTrue();
@@ -184,12 +193,12 @@ class FubonTaiexIndexStreamClientTest {
         String body = "event: taiex-index\nid: 1787792400123456\n\n";
         FubonTaiexIndexStreamClient client = new FubonTaiexIndexStreamClient(
                 true, true, "IR0001", "http://adapter:8080", "/token", ingestion,
-                (endpoint, token) -> new FubonTaiexIndexStreamClient.RawResponse(200,
+                (endpoint, token, recover) -> new FubonTaiexIndexStreamClient.RawResponse(200,
                         new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8))),
                 millis -> {
                     if (backoffs.incrementAndGet() == 1) firstBackoff.countDown(); else secondBackoff.countDown();
                     new CountDownLatch(1).await();
-                }, path -> "token", writer);
+                }, path -> "token", writer, testClock());
 
         client.start();
         assertThat(firstBackoff.await(2, TimeUnit.SECONDS)).isTrue();
@@ -214,7 +223,7 @@ class FubonTaiexIndexStreamClientTest {
         PipedOutputStream newOutput = new PipedOutputStream(newBody);
         FubonTaiexIndexStreamClient client = new FubonTaiexIndexStreamClient(
                 true, true, "IR0001", "http://adapter:8080", "/token", ingestion,
-                (endpoint, token) -> {
+                (endpoint, token, recover) -> {
                     if (opens.incrementAndGet() == 1) {
                         oldOpen.countDown();
                         awaitIgnoringInterrupts(releaseOld);
@@ -224,7 +233,7 @@ class FubonTaiexIndexStreamClientTest {
                     }
                     newOpen.countDown();
                     return new FubonTaiexIndexStreamClient.RawResponse(200, newBody);
-                }, millis -> { }, path -> "token", writer);
+                }, millis -> { }, path -> "token", writer, testClock());
 
         try {
             client.start();

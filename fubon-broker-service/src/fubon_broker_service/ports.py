@@ -104,7 +104,10 @@ class IndexStreamGateway(Protocol):
     def verify_taiex_index_symbol(self, symbol: str) -> None:
         ...
 
-    def realtime_stock_websocket(self) -> object:
+    def take_index_connection(self, symbol: str) -> StockPushConnection:
+        ...
+
+    def abort_index_connect(self, client: object) -> None:
         ...
 
 

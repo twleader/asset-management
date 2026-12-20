@@ -7,18 +7,19 @@ import com.steven.assets.externalmaterials.model.marketdata.TaiexCanonicalData;
 import com.steven.assets.externalmaterials.service.port.PriceProjectionPort;
 import com.steven.assets.externalmaterials.service.port.StockMarketRepository;
 import com.steven.assets.externalmaterials.service.port.TaiexCanonicalRepository;
+import com.steven.assets.externalmaterials.service.port.TaiexChartStore;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /** DB-first consumer for one normalized Fubon TAIEX event. */
+@Slf4j
 @Service
 public class FubonTaiexIndexIngestionService {
 
@@ -31,29 +32,34 @@ public class FubonTaiexIndexIngestionService {
     private final TaiexCanonicalRepository store;
     private final PriceProjectionPort writer;
     private final StockMarketRepository source;
+    private final TaiexChartStore charts;
     private final Clock clock;
     private final String configuredSymbol;
-    /** Set only after a committed DB apply whose subsequent Redis projection failed. */
-    private final Set<Instant> pendingCacheRepairAt = ConcurrentHashMap.newKeySet();
+    /** Guarded by this. I/O always runs outside the lock. */
+    private record Projection(Instant watermark, long generation, boolean needsRepair) {}
+    private Projection latest;
 
     @Autowired
     public FubonTaiexIndexIngestionService(
             TaiexCanonicalRepository store,
             PriceProjectionPort writer,
             StockMarketRepository source,
+            TaiexChartStore charts,
             @Value("${fubon.taiex-index-stream.symbol:}") String configuredSymbol) {
-        this(store, writer, source, Clock.systemUTC(), configuredSymbol);
+        this(store, writer, source, charts, Clock.systemUTC(), configuredSymbol);
     }
 
     FubonTaiexIndexIngestionService(
             TaiexCanonicalRepository store,
             PriceProjectionPort writer,
             StockMarketRepository source,
+            TaiexChartStore charts,
             Clock clock,
             String configuredSymbol) {
         this.store = store;
         this.writer = writer;
         this.source = source;
+        this.charts = charts;
         this.clock = clock;
         this.configuredSymbol = configuredSymbol == null ? "" : configuredSymbol.trim();
     }
@@ -79,12 +85,12 @@ public class FubonTaiexIndexIngestionService {
                 || persisted.canonical() == null) return IngestionOutcome.DB_FAILED;
 
         if (persisted.status() == TaiexCanonicalData.PersistStatus.APPLIED) {
-            rememberProjectionOutcome(persisted.canonical(), projectCanonical(persisted.canonical()));
+            projectLatest(persisted.canonical(), false);
+            projectChart(persisted.canonical());
             return IngestionOutcome.DB_APPLIED;
         }
         if (persisted.canonical().providerUpdatedAt().equals(candidate.providerUpdatedAt())
-                && pendingCacheRepairAt.contains(persisted.canonical().providerUpdatedAt())) {
-            rememberProjectionOutcome(persisted.canonical(), projectCanonical(persisted.canonical()));
+                && projectLatest(persisted.canonical(), true)) {
             return IngestionOutcome.CANONICAL_CACHE_REPAIR;
         }
         return IngestionOutcome.DB_STALE_OR_EQUAL;
@@ -105,6 +111,47 @@ public class FubonTaiexIndexIngestionService {
         return new TaiexCanonicalData.Candidate(event.symbol(), tradingDate, providerInstant, point);
     }
 
+    // Both projections consume the committed row. A failure of either cannot undo that commit
+    // or prevent the other projection from running. Only latest-price repair permits equal replay.
+    private void projectChart(TaiexCanonicalData.CanonicalIndex canonical) {
+        int slot = TaiexChartSeries.slot(canonical.tradingDate(), canonical.providerUpdatedAt());
+        if (slot < 0) return;
+        try {
+            charts.advance(canonical.providerSymbol(), canonical.tradingDate(), slot,
+                    new TaiexChartStore.Sample(canonical.providerUpdatedAt(), canonical.indexPoint()));
+        } catch (RuntimeException failure) {
+            log.warn("富邦分時圖投影失敗：{}", failure.getClass().getSimpleName());
+        }
+    }
+
+    private synchronized Projection beginProjection(Instant time, boolean repair) {
+        if (repair) {
+            if (latest == null || !latest.needsRepair() || !latest.watermark().equals(time)) return null;
+        } else if (latest != null && !time.isAfter(latest.watermark())) {
+            return null;
+        }
+        latest = new Projection(time, latest == null ? 1 : latest.generation() + 1, false);
+        return latest;
+    }
+
+    private boolean projectLatest(TaiexCanonicalData.CanonicalIndex canonical, boolean repair) {
+        Projection attempt = beginProjection(canonical.providerUpdatedAt(), repair);
+        if (attempt == null) return false;
+        PriceProjectionData.CacheWriteOutcome outcome;
+        try {
+            outcome = projectCanonical(canonical);
+        } catch (RuntimeException failure) {
+            log.warn("富邦大盤即時點位投影失敗：{}", failure.getClass().getSimpleName());
+            outcome = PriceProjectionData.CacheWriteOutcome.FAILED;
+        }
+        synchronized (this) {
+            if (latest == attempt && outcome == PriceProjectionData.CacheWriteOutcome.FAILED) {
+                latest = new Projection(attempt.watermark(), attempt.generation(), true);
+            }
+        }
+        return true;
+    }
+
     private PriceProjectionData.CacheWriteOutcome projectCanonical(TaiexCanonicalData.CanonicalIndex canonical) {
         BigDecimal previousClose = previousCloseBefore(canonical.tradingDate());
         PriceResult result = new PriceResult(
@@ -112,16 +159,6 @@ public class FubonTaiexIndexIngestionService {
                 null, null, null, previousClose, null, null, null,
                 canonical.tradingDate(), canonical.providerUpdatedAt());
         return writer.writeTaiwanIndexLive(result);
-    }
-
-    private void rememberProjectionOutcome(
-            TaiexCanonicalData.CanonicalIndex canonical,
-            PriceProjectionData.CacheWriteOutcome outcome) {
-        if (outcome == PriceProjectionData.CacheWriteOutcome.FAILED) {
-            pendingCacheRepairAt.add(canonical.providerUpdatedAt());
-        } else {
-            pendingCacheRepairAt.remove(canonical.providerUpdatedAt());
-        }
     }
 
     private BigDecimal previousCloseBefore(LocalDate tradingDate) {

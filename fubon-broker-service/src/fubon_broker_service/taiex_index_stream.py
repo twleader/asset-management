@@ -7,17 +7,19 @@ import queue
 import threading
 import time
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime, time as local_time
 from decimal import Decimal
-from typing import Any
 
+from .captures import StockPushConnection
 from .config_values import ConfigSnapshot
+from .errors import SdkCallError
+from .normalization import TAIPEI, utc_now
 from .numeric import NumericError, canonical_decimal
 from .ports import IndexStreamGateway
-from .errors import SdkCallError
 
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("uvicorn.error.taiex")
 
 _REQUIRED_FIELDS = frozenset({"symbol", "exchange", "type", "index", "time"})
 _MAX_TIME_MICROS = 9_223_372_036_854_775_807
@@ -87,7 +89,7 @@ def _decode_message(message: object) -> dict[str, object] | None:
                 parse_int=str,
                 object_pairs_hook=_reject_duplicate_pairs,
             )
-        except (TypeError, ValueError, json.JSONDecodeError):
+        except (TypeError, ValueError, RecursionError):
             return None
         return decoded if isinstance(decoded, dict) else None
     return message if isinstance(message, dict) else None
@@ -138,10 +140,33 @@ def _positive_microseconds(value: object) -> int:
     return parsed
 
 
+@dataclass(eq=False)
+class _Attempt:
+    """One connection generation. An invalidated attempt can never be reactivated."""
+
+    symbol: str
+    cancelled: threading.Event = field(default_factory=threading.Event)
+    connection: StockPushConnection | None = None
+    connect_done: threading.Event = field(default_factory=threading.Event)
+    phase: str = "INIT"
+    deadline: float = float("inf")
+    channel_id: str | None = None
+    reason: str = "CONNECTION_FAILED"
+
+    def cancel(self, reason: str) -> None:
+        if not self.cancelled.is_set():
+            self.reason = reason
+            self.cancelled.set()
+
+
 class TaiexIndexStream:
     """One read-only official indices subscription with in-memory SSE fan-out only."""
 
-    _BACKOFF_SECONDS = (0.25, 0.5, 1.0, 2.0, 5.0)
+    _BACKOFF_SECONDS = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0)
+    _CALL_TIMEOUT = 5.0
+    _CLEANUP_TIMEOUT = 2.0
+    _HEARTBEAT_TIMEOUT = 75.0
+    _RECOVERY_INTERVAL = 90.0
     _QUEUE_SIZE = 16
 
     def __init__(
@@ -150,18 +175,24 @@ class TaiexIndexStream:
         *,
         sleeper: Callable[[float], None] = time.sleep,
         thread_factory: Callable[..., threading.Thread] = threading.Thread,
+        monotonic: Callable[[], float] = time.monotonic,
+        now: Callable[[], datetime] = utc_now,
     ) -> None:
         self._gateway = gateway
         self._sleeper = sleeper
         self._thread_factory = thread_factory
+        self._monotonic, self._now = monotonic, now
+        self._start_lock = threading.Lock()
         self._lock = threading.RLock()
+        # One live attempt and at most one delayed cleanup. A timed-out
+        # owner retains its slot until its last native call actually exits.
+        self._slots = threading.BoundedSemaphore(2)
         self._stop = threading.Event()
-        self._reconnect = threading.Event()
+        self._attempt: _Attempt | None = None
+        self._last_recovery: float | None = None
+        self._lifecycle = 0
         self._worker: threading.Thread | None = None
-        self._websocket: object | None = None
-        self._bound_client: object | None = None
         self._symbol: str | None = None
-        self._verified_symbol: str | None = None
         self._latest: TaiexIndexEvent | None = None
         self._subscribers: set[queue.Queue[TaiexIndexEvent]] = set()
 
@@ -189,200 +220,245 @@ class TaiexIndexStream:
             return "INVALID_TAIEX_INDEX_SYMBOL"
         return "MISCONFIGURED"
 
-    def ensure_started(self, config: ConfigSnapshot) -> None:
+    def ensure_started(self, config: ConfigSnapshot, *, recover: bool = False) -> None:
         if not self.configured(config):
             raise TaiexIndexStreamError(self.configuration_reason(config))
         symbol = config.taiex_index_symbol
         assert symbol is not None
         with self._lock:
-            if self._worker is not None and self._worker.is_alive():
-                if self._symbol == symbol:
+            lifecycle = self._lifecycle
+        # Verification may perform bounded SDK I/O. Never hold the callback
+        # lock during it or allow concurrent consumers to start two workers.
+        with self._start_lock:
+            with self._lock:
+                if lifecycle != self._lifecycle:
+                    raise TaiexIndexStreamError("SERVICE_SHUTDOWN")
+                if self._worker is not None and self._worker.is_alive():
+                    if self._symbol != symbol:
+                        raise TaiexIndexStreamError("TAIEX_INDEX_SYMBOL_CHANGED")
+                    if recover:
+                        self._recover_locked()
                     return
-                # Configuration is process-static in Compose.  If a caller somehow supplies a
-                # different valid symbol while the first one is live, fail closed rather than
-                # accidentally holding two official subscriptions in the same process.
-                raise TaiexIndexStreamError("TAIEX_INDEX_SYMBOL_CHANGED")
-            verification_needed = self._verified_symbol != symbol
-        if verification_needed:
             try:
                 self._gateway.verify_taiex_index_symbol(symbol)
             except SdkCallError as exc:
                 raise TaiexIndexStreamError(exc.reason) from None
             with self._lock:
-                self._verified_symbol = symbol
-        with self._lock:
-            self._stop.clear()
-            self._reconnect.clear()
-            self._symbol = symbol
-            worker = self._thread_factory(target=self._run, name="fubon-taiex-index-stream", daemon=True)
-            self._worker = worker
-            worker.start()
+                if lifecycle != self._lifecycle:
+                    raise TaiexIndexStreamError("SERVICE_SHUTDOWN")
+                self._stop = threading.Event()
+                self._symbol = symbol
+                self._worker = self._thread_factory(
+                    target=self._run, args=(self._stop, symbol), name="fubon-taiex-index-stream", daemon=True
+                )
+                self._worker.start()
+
+    def _recover_locked(self) -> None:
+        # Java supplies the known trading-calendar decision. Never queue a
+        # signal across a session boundary, client replacement or shutdown.
+        local = self._now().astimezone(TAIPEI)
+        if local.weekday() >= 5 or not local_time(9) <= local.time() < local_time(13, 30):
+            return
+        attempt = self._attempt
+        now = self._monotonic()
+        if attempt is None or attempt.cancelled.is_set():
+            return
+        if self._last_recovery is None or now - self._last_recovery >= self._RECOVERY_INTERVAL:
+            self._last_recovery = now
+            attempt.cancel("SOURCE_STALE")
 
     async def events(self) -> AsyncIterator[bytes]:
         subscriber: queue.Queue[TaiexIndexEvent] = queue.Queue(maxsize=self._QUEUE_SIZE)
         with self._lock:
-            latest = self._latest
-            if latest is not None:
-                subscriber.put_nowait(latest)
+            stop = self._stop
+            if self._latest is not None:
+                subscriber.put_nowait(self._latest)
             self._subscribers.add(subscriber)
         try:
-            while not self._stop.is_set():
-                try:
-                    event = subscriber.get_nowait()
-                except queue.Empty:
+            while not stop.is_set():
+                with self._lock:
+                    if not subscriber.empty() and self._attempt and self._active_locked(self._attempt):
+                        frame = subscriber.get_nowait().sse_bytes()
+                    else:
+                        frame = None
+                if frame is None:
                     await asyncio.sleep(0.1)
-                    continue
-                yield event.sse_bytes()
+                else:
+                    yield frame
         finally:
             with self._lock:
                 self._subscribers.discard(subscriber)
 
     def shutdown(self) -> None:
-        self._stop.set()
-        self._reconnect.set()
         with self._lock:
-            client = self._websocket
-            worker = self._worker
+            self._lifecycle += 1
+            self._stop.set()
+            if self._attempt:
+                self._attempt.cancel("SHUTDOWN")
+            worker, self._worker = self._worker, None
+            self._attempt = self._latest = self._last_recovery = None
             self._subscribers.clear()
-        self._unbind_callbacks(client)
-        self._disconnect(client)
-        if worker is not None and worker.is_alive():
-            worker.join(timeout=2.0)
-        with self._lock:
-            if self._worker is worker:
-                self._worker = None
-            self._websocket = None
-            self._verified_symbol = None
+        if worker is not None:
+            worker.join(timeout=self._CLEANUP_TIMEOUT)
 
-    def _run(self) -> None:
-        backoff_index = 0
-        while not self._stop.is_set():
-            client: object | None = None
-            try:
-                client = self._gateway.realtime_stock_websocket()
-                generation = getattr(self._gateway, "session_generation", None)
+    def _active_locked(self, attempt: _Attempt) -> bool:
+        if self._attempt is not attempt or attempt.cancelled.is_set():
+            return False
+        if attempt.connection and self._gateway.session_generation != attempt.connection.generation:
+            attempt.cancel("SESSION_CHANGED")
+        elif self._monotonic() >= attempt.deadline:
+            attempt.cancel(attempt.phase + "_TIMEOUT")
+        return not attempt.cancelled.is_set()
+
+    def _run(self, stop: threading.Event, symbol: str) -> None:
+        backoff = 0
+        while not stop.is_set():
+            if self._slots.acquire(blocking=False):
+                attempt = _Attempt(symbol)
                 with self._lock:
-                    self._websocket = client
-                    symbol = self._symbol
-                if symbol is None:
-                    return
-                self._bind_callbacks(client)
-                self._reconnect.clear()
-                connect = getattr(client, "connect", None)
-                subscribe = getattr(client, "subscribe", None)
-                if not callable(connect) or not callable(subscribe):
-                    raise SdkCallError("INDICES_CLIENT_UNAVAILABLE", misconfigured=True)
-                connect()
-                subscribe({"channel": "indices", "symbol": symbol})
-                backoff_index = 0
-                while not self._reconnect.wait(timeout=0.1):
-                    if generation != getattr(self._gateway, "session_generation", None):
-                        break
-            except SdkCallError:
-                logger.warning("Fubon indices stream unavailable reason=SESSION_UNAVAILABLE")
-            except Exception:
-                logger.warning("Fubon indices stream unavailable reason=STREAM_CONNECT_FAILED")
-            finally:
-                self._unbind_callbacks(client)
-                self._disconnect(client)
+                    if stop.is_set():
+                        self._slots.release()
+                        return
+                    self._attempt = attempt
+                owner = threading.Thread(target=self._own_socket, args=(attempt,), daemon=True,
+                                         name="fubon-taiex-socket")
+                owner.start()
+                while not attempt.cancelled.wait(0.05):
+                    with self._lock:
+                        if not self._active_locked(attempt):
+                            break
                 with self._lock:
-                    if self._websocket is client:
-                        self._websocket = None
-                    self._latest = None
-                    for subscriber in self._subscribers:
-                        while True:
-                            try:
+                    if self._attempt is attempt:
+                        self._attempt = self._latest = None
+                        for subscriber in self._subscribers:
+                            while not subscriber.empty():
                                 subscriber.get_nowait()
-                            except queue.Empty:
-                                break
-            if self._stop.is_set():
-                return
-            delay = self._BACKOFF_SECONDS[min(backoff_index, len(self._BACKOFF_SECONDS) - 1)]
-            backoff_index += 1
-            self._sleep_interruptibly(delay)
+                # disconnect() alone resets PENDING. Let the revoked connect
+                # unwind first; only its owner may perform final disconnect.
+                cleanup_deadline = time.monotonic() + self._CLEANUP_TIMEOUT
+                while (attempt.phase == "CONNECT" and attempt.connection and not attempt.connect_done.is_set()
+                       and time.monotonic() < cleanup_deadline):
+                    self._gateway.abort_index_connect(attempt.connection.client)
+                    attempt.connect_done.wait(0.05)
+                owner.join(max(0, cleanup_deadline - time.monotonic()))
+                if owner.is_alive():
+                    logger.warning("Fubon indices cleanup delayed reason=OWNER_TIMEOUT")
+                if stop.is_set():
+                    return
+                logger.warning("Fubon indices reconnect reason=%s", attempt.reason)
+                if attempt.channel_id:
+                    backoff = 0
+            else:
+                logger.warning("Fubon indices unavailable reason=OWNER_CAPACITY")
+            delay = self._BACKOFF_SECONDS[min(backoff, len(self._BACKOFF_SECONDS) - 1)]
+            backoff += 1
+            if self._sleeper is time.sleep:
+                stop.wait(delay)
+            else:
+                self._sleeper(delay)
 
-    def _bind_callbacks(self, client: object) -> None:
-        with self._lock:
-            if self._bound_client is client:
-                return
-        on = getattr(client, "on", None)
-        if not callable(on):
-            raise SdkCallError("INDICES_CLIENT_UNAVAILABLE", misconfigured=True)
-        on("connect", self._on_connect)
-        on("disconnect", self._on_disconnect)
-        on("error", self._on_error)
-        on("message", self._on_message)
-        with self._lock:
-            self._bound_client = client
-
-    def _unbind_callbacks(self, client: object | None) -> None:
-        if client is None:
-            return
-        with self._lock:
-            if self._bound_client is not client:
-                return
-        off = getattr(client, "off", None)
-        if not callable(off):
-            # Some SDK versions only expose `on`.  Keep the binding marker in that case so a
-            # reconnect on the same client never adds duplicate callbacks; process shutdown still
-            # disconnects it and the owning SDK session is then cleaned up by SdkGateway.
-            return
-        # Do not use an event-only off(name): this SDK client is shared with the existing realtime
-        # session, so a broad unsubscribe could erase another component's callback.  If any exact
-        # callback removal is unsupported, retain the marker for the same no-duplicate reason.
-        for name, callback in (
-            ("connect", self._on_connect),
-            ("disconnect", self._on_disconnect),
-            ("error", self._on_error),
-            ("message", self._on_message),
-        ):
+    def _own_socket(self, attempt: _Attempt) -> None:
+        client = None
+        callbacks = {
+            "disconnect": lambda *_args: attempt.cancel("DISCONNECTED"),
+            "error": lambda *_args: attempt.cancel("SDK_ERROR"),
+            "message": lambda message, *_args: self._on_message(attempt, message),
+        }
+        try:
+            connection = self._gateway.take_index_connection(attempt.symbol)
+            client = connection.client
+            with self._lock:
+                attempt.connection = connection
+                if not self._active_locked(attempt):
+                    return
+                for name, callback in callbacks.items():
+                    client.on(name, callback)
+                attempt.phase = "CONNECT"
+                attempt.deadline = self._monotonic() + self._CALL_TIMEOUT
             try:
-                off(name, callback)
-            except Exception:
-                return
-        with self._lock:
-            if self._bound_client is client:
-                self._bound_client = None
-
-    def _on_connect(self, *_args: Any, **_kwargs: Any) -> None:
-        # The worker performs the matching subscribe immediately after connect().
-        return None
-
-    def _on_disconnect(self, *_args: Any, **_kwargs: Any) -> None:
-        self._reconnect.set()
-
-    def _on_error(self, *_args: Any, **_kwargs: Any) -> None:
-        self._reconnect.set()
-
-    def _on_message(self, message: object, *_args: Any, **_kwargs: Any) -> None:
-        with self._lock:
-            symbol = self._symbol
-        if symbol is None:
-            return
-        event = normalize_vendor_message(message, symbol)
-        if event is None:
-            return
-        with self._lock:
-            self._latest = event
-            for subscriber in tuple(self._subscribers):
+                client.connect()
+            finally:
+                attempt.connect_done.set()
+            with self._lock:
+                if not self._active_locked(attempt):
+                    return
+                attempt.phase = "SUBSCRIBE"
+                attempt.deadline = self._monotonic() + self._CALL_TIMEOUT
+            client.subscribe({"channel": "indices", "symbol": attempt.symbol})
+            with self._lock:
+                if not self._active_locked(attempt):
+                    return
+                if attempt.channel_id is None:
+                    attempt.phase = "ACK"
+                else:
+                    self._live_locked(attempt)
+            attempt.cancelled.wait()
+        except Exception:
+            attempt.cancel(attempt.phase + "_FAILED")
+        finally:
+            attempt.cancel("RETIRED")
+            if client is not None:
+                for name, callback in callbacks.items():
+                    try:
+                        client.off(name, callback)
+                    except Exception:
+                        pass
                 try:
-                    subscriber.put_nowait(event)
-                except queue.Full:
-                    # A slow consumer is never allowed to block the official SDK callback.
-                    continue
+                    client.disconnect()
+                except Exception:
+                    logger.warning("Fubon indices cleanup failed reason=DISCONNECT_FAILED")
+            self._slots.release()
 
-    def _sleep_interruptibly(self, seconds: float) -> None:
-        # The injected sleeper keeps deterministic tests instant; real shutdown is still bounded.
-        if self._sleeper is time.sleep:
-            self._stop.wait(seconds)
-        else:
-            self._sleeper(seconds)
+    def _live_locked(self, attempt: _Attempt) -> None:
+        attempt.phase = "HEARTBEAT"
+        attempt.deadline = self._monotonic() + self._HEARTBEAT_TIMEOUT
 
-    @staticmethod
-    def _disconnect(client: object | None) -> None:
-        disconnect = getattr(client, "disconnect", None) if client is not None else None
-        if callable(disconnect):
-            try:
-                disconnect()
-            except Exception:
-                return None
+    def _on_message(self, attempt: _Attempt, message: object) -> None:
+        envelope = _decode_message(message)
+        if envelope is None:
+            return
+        kind = envelope.get("event")
+        with self._lock:
+            if not self._active_locked(attempt):
+                return
+            if kind in ("error", "unsubscribed"):
+                attempt.cancel("PROVIDER_REJECTED")
+                return
+            if kind == "subscribed":
+                row = envelope.get("data")
+                if isinstance(row, list) and len(row) == 1:
+                    row = row[0]
+                if (attempt.phase not in ("SUBSCRIBE", "ACK") or not isinstance(row, dict)
+                        or row.get("channel") != "indices" or row.get("symbol") != attempt.symbol
+                        or not isinstance(row.get("id"), str) or not row["id"].strip()):
+                    attempt.cancel("INVALID_ACK")
+                    return
+                attempt.channel_id = row["id"]
+                if attempt.phase == "ACK":
+                    self._live_locked(attempt)
+                logger.info("Fubon indices subscription ACK")
+                return
+            if attempt.channel_id is None:
+                return
+            if kind in ("pong", "heartbeat"):
+                if attempt.phase == "HEARTBEAT":
+                    self._live_locked(attempt)
+                return
+            if envelope.get("id") != attempt.channel_id:
+                return
+            event = normalize_vendor_message(envelope, attempt.symbol)
+            if event is None:
+                return
+            if self._latest and event.time <= self._latest.time:
+                # Only a byte-equivalent replay can be useful (DB-first cache
+                # repair); it must not count as fresh data or change the quote.
+                if event != self._latest:
+                    return
+            else:
+                if attempt.phase == "HEARTBEAT":
+                    self._live_locked(attempt)
+                self._latest = event
+            for subscriber in self._subscribers:
+                if subscriber.full():
+                    subscriber.get_nowait()
+                subscriber.put_nowait(event)

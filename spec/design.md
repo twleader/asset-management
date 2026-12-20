@@ -14578,3 +14578,9 @@ external-materials 的 PriceFetchClient 美股即時 GET 及 UsPriceBasisSources
 V3 的 zeroTargetHighZoneExit 來源清單保留原 UsPriceBasisSources，加入共用傳輸與盤中報價兩支來源。由既有產生器更新三個相同的權威副本，隨取數服務、後端和 BFF 一起部署。公式版本、計算規則與案例輸出維持。
 
 美股收盤時點的唯一來源是既有純 JDK 類別 com.steven.assets.service.srpp.us.UsSessionTimes。PriceFetchClient 委派 scheduledClose，移除第二套日期與時段算式。兩個獨立 Docker 建置使用同一份編譯輸入。由 scripts/generate-srpp-formula-v3.py 自動將原始碼逐位元複製至 external-materials-service 的同套件路徑，納入 V3 並由 --check 唯讀檢查缺漏與漂移。取價服務不反向呼叫業務服務。
+
+### Task 684 台股加權指數復原與五分鐘圖
+
+富邦 adapter 的指數訂閱每輪使用獨立 client 與世代，SDK 建連截止五秒、清理兩秒，失敗只可撤銷該輪，不能假造認證或無限堆積阻塞執行緒。訂閱需對應 ACK，錯誤、失聯或缺 ACK 時退避重建。Java 既有內部 SSE 以獨立監測判斷來源新鮮度，已確認開盤且連續缺新鮮點位 90 秒，記入 FUBON_TAIEX_INDEX_STREAM 並關閉該輪，重開同一驗證 GET 時用內部 X-Taiex-Recover: stale 要求重訂，兩側都限制頻率，只有新鮮已提交點位解除資料告警。盤外有 ACK 足以驗證訂閱，不代表盤中已收資料。TaiexIndexPoller 以同一來源時效標準切換，兩來源均保護 Redis 單調與收盤順位。
+
+external-materials 在 DB 確認 APPLIED 後以專用限期 Redis 投影按台北來源時刻建立分時格，逐格只前進。每格以首次接納點開、最高與最低觀測值為高低、最新點收，最後來源微秒與四值原子更新，精確十進位比較，不以資料庫補零後的位數誤判。只代表系統採納的觀測值，並非交易所正式 K 線。僅投影收點服務 TWSE 當日圖，不進 tick 或日線。讀取沿既有 internal macro 圖表入口與五分鐘時標，一整條只用同一來源。09:00 到未滿 13:30 檢查最新點距現在最多 90 秒；自 13:30 起只驗全日 54 個已完成格與 13:30 這一分鐘內的終端格，不再要求收盤點距現在 90 秒內。新增的純業務政策與 Redis I/O 以 port 隔離。沿用原日線與市場契約。Nginx 額外只 listen 容器 127.0.0.1:9091，專用 GET /healthz 反向代理 bff:8080/actuator/health，無其他入口，不掛 host 或 9090。

@@ -108,6 +108,35 @@ class PriceCacheWriterFubonRedisIntegrationTest {
     }
 
     @Test
+    void indexFallbackPreservesOhlcAndCannotDowngradeFreshLiveOrVerifiedClose() throws Exception {
+        Instant at = Instant.parse("2026-08-21T05:00:00Z");
+        String key = "price:台股:0000";
+        PriceResult fubon = new PriceResult("0000", "台股", new BigDecimal("22001"), null, null,
+                "FUBON_INDICES", "台股大盤", null, null, null, null, null, null, null, DATE, at);
+        PriceResult yahoo = new PriceResult("0000", "台股", new BigDecimal("22000"), null, null,
+                "TWSE指數(5m)", "台股大盤", null, null, new BigDecimal("21990"), null,
+                new BigDecimal("22050"), new BigDecimal("21900"), null, DATE, at);
+        assertThat(writer.writeTaiwanIndexLive(fubon)).isEqualTo(PriceProjectionData.CacheWriteOutcome.WRITTEN);
+        assertThat(writer.writeTaiwanIndexLive(yahoo)).isEqualTo(PriceProjectionData.CacheWriteOutcome.REJECTED_STALE);
+        assertThat(writer.writeTaiwanIndexLive(yahoo.withTiming(DATE, at.minusSeconds(1))))
+                .isEqualTo(PriceProjectionData.CacheWriteOutcome.REJECTED_STALE);
+        assertThat(writer.writeTaiwanIndexLive(yahoo.withTiming(DATE, at.plusSeconds(1))))
+                .isEqualTo(PriceProjectionData.CacheWriteOutcome.WRITTEN);
+        var payload = MAPPER.readTree(redis.opsForValue().get(key));
+        assertThat(payload.path("openPrice").intValue()).isEqualTo(21990);
+        assertThat(payload.path("highPrice").intValue()).isEqualTo(22050);
+        assertThat(payload.path("lowPrice").intValue()).isEqualTo(21900);
+        assertThat(writer.writeVerifiedClose(fubon.withTiming(DATE, at.plusSeconds(2))))
+                .isEqualTo(PriceProjectionData.CacheWriteOutcome.WRITTEN);
+        assertThat(writer.writeTaiwanIndexLive(yahoo.withTiming(DATE, at.plusSeconds(3))))
+                .isEqualTo(PriceProjectionData.CacheWriteOutcome.REJECTED_STALE);
+        assertThat(MAPPER.readTree(redis.opsForValue().get(key)).path("quoteStatus").asText()).isEqualTo("VERIFIED_CLOSE");
+        assertThat(redis.keys("price:ticks:台股:0000:*")).isEmpty();
+        org.mockito.Mockito.verifyNoInteractions(highLowTracker);
+        assertThat(awaitMessages(3)).hasSize(3);
+    }
+
+    @Test
     void marketClosedIsFirstGateForMissingCurrentAndHasZeroSideEffects() throws Exception {
         ProviderWriteResult result = writer.writeProviderTimed(observation("2026-08-21T05:00:00Z"), false, true);
 

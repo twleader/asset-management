@@ -79,7 +79,7 @@ class IntradayTechnicalGatewayAdapter:
 install_log_redaction(
     logger,
     logging.getLogger("fubon_broker_service.sdk_gateway"),
-    logging.getLogger("fubon_broker_service.taiex_index_stream"),
+    logging.getLogger("uvicorn.error.taiex"),
     logging.getLogger("fubon_broker_service.stock_push_stream"),
 )
 
@@ -587,9 +587,12 @@ def create_app(
         return result
 
     @application.get("/internal/market-data/taiex-index/stream")
-    async def taiex_index_sse(_config: ConfigSnapshot = Depends(authorize)) -> StreamingResponse:
+    async def taiex_index_sse(request: Request, _config: ConfigSnapshot = Depends(authorize)) -> StreamingResponse:
+        recovery = request.headers.getlist("X-Taiex-Recover")
+        if recovery and recovery != ["stale"]:
+            raise HTTPException(status_code=400, detail={"reason": "INVALID_REQUEST"})
         try:
-            index_stream.ensure_started(_config)
+            await run_in_threadpool(index_stream.ensure_started, _config, recover=bool(recovery))
         except TaiexIndexStreamError as exc:
             outcome_counters.increment(Outcome.MISCONFIGURED)
             raise HTTPException(status_code=503, detail=redact_mapping({"reason": exc.reason})) from None
