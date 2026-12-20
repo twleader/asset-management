@@ -287,8 +287,27 @@ export const bffApi = {
     browseGdriveExportDir: (subpath = '') => api.get('/bff/commodity-price/export/browse-gdrive', { params: { subpath }, skipErrorToast: true })
   },
 
-  // ExchangeRate（公開資訊 → 台幣兌美元）
+  // ExchangeRate（公開資訊 → 匯率查詢）
   exchangeRate: {
+    getPair: (base, quote, months, { signal } = {}) =>
+      api.get('/bff/exchange-rate/pair', {
+        params: { base, quote, months },
+        signal,
+        skipErrorToast: true
+      }),
+    backfillPair: (base, quote) =>
+      api.post('/bff/exchange-rate/pair/backfill', null, {
+        params: { base, quote },
+        timeout: 180000,
+        skipErrorToast: true
+      }),
+    exportPair: (start, end, base, quote) =>
+      api.get('/bff/exchange-rate/pair/export', {
+        params: { base, quote, start, end },
+        responseType: 'blob',
+        timeout: 120000,
+        skipErrorToast: true
+      }),
     getHistory: (currency = 'USD') =>
       api.get('/bff/exchange-rate', { params: { currency } }),
     backfill:   (currency = 'USD', since) =>

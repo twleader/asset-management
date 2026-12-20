@@ -2,6 +2,8 @@ package com.steven.assets.externalmaterials.service;
 
 import com.steven.assets.externalmaterials.client.NewsRow;
 import com.steven.assets.externalmaterials.client.TwseInfoFetchClient;
+import com.steven.assets.externalmaterials.model.marketdata.FxQuoteBasis;
+import com.steven.assets.externalmaterials.model.marketdata.FxRateQuote;
 import com.steven.assets.externalmaterials.model.marketdata.PriceData;
 import com.steven.assets.externalmaterials.model.marketdata.StockMarketData.ClosePoint;
 import com.steven.assets.externalmaterials.model.marketdata.StockMarketData.DatedClose;
@@ -383,15 +385,37 @@ public class StockSourceQuery implements StockUniversePort, StockMarketRepositor
                 }));
     }
 
-    /** Upsert 匯率歷史（同一 currency+rate_date 視為覆寫）。 */
-    public void upsertExchangeRate(String currency, LocalDate rateDate, BigDecimal buyRate, BigDecimal sellRate) {
-        // Unverified/Yahoo writers may not erase a validated spot receipt.
-        jdbc.update("""
-            INSERT INTO exchange_rate_history(currency,rate_date,buy_rate,sell_rate) VALUES(?,?,?,?)
+    // 來源欄位與兩側價格一同更新。無原文憑證的寫入永遠不能取代已驗證的美元列。
+    private static final String UPSERT_RATE = """
+            INSERT INTO exchange_rate_history(currency,rate_date,buy_rate,sell_rate,quote_basis)
+            VALUES(?,?,?,?,?)
             ON CONFLICT(currency,rate_date) DO UPDATE SET buy_rate=EXCLUDED.buy_rate,sell_rate=EXCLUDED.sell_rate,
-              source_capture_id=NULL,source_member_sha256=NULL
+              quote_basis=EXCLUDED.quote_basis,source_capture_id=NULL,source_member_sha256=NULL
             WHERE exchange_rate_history.source_capture_id IS NULL
-            """,currency,rateDate,buyRate,sellRate);
+              AND (exchange_rate_history.buy_rate,exchange_rate_history.sell_rate,exchange_rate_history.quote_basis)
+                  IS DISTINCT FROM (EXCLUDED.buy_rate,EXCLUDED.sell_rate,EXCLUDED.quote_basis)
+            """;
+
+    /** 未指定報價基礎的舊幣別及暫定價不可沿用先前的來源標記。 */
+    public void upsertExchangeRate(String currency, LocalDate rateDate, BigDecimal buyRate, BigDecimal sellRate) {
+        jdbc.update(UPSERT_RATE, currency, rateDate, buyRate, sellRate, null);
+    }
+
+    /** 新三幣共用盤中與歷史寫入，批次處理十年資料，避免逐日往返資料庫。 */
+    @Transactional
+    public void upsertQuotedRates(String currency, List<FxRateQuote> rows) {
+        String required = FxQuoteBasis.REQUIRED.get(currency);
+        if (required == null || rows.stream().anyMatch(r -> !required.equals(r.quoteBasis())
+                || !FxQuoteBasis.validPair(r.buyRate(), r.sellRate()))) {
+            throw new IllegalArgumentException("FX_QUOTE_BASIS_MISMATCH");
+        }
+        jdbc.batchUpdate(UPSERT_RATE, rows, 500, (ps, row) -> {
+            ps.setString(1, currency);
+            ps.setObject(2, row.rateDate());
+            ps.setBigDecimal(3, row.buyRate());
+            ps.setBigDecimal(4, row.sellRate());
+            ps.setString(5, row.quoteBasis());
+        });
     }
 
     @Transactional
@@ -425,7 +449,7 @@ public class StockSourceQuery implements StockUniversePort, StockMarketRepositor
         jdbc.update("""
             INSERT INTO exchange_rate_history(currency,rate_date,buy_rate,sell_rate,source_capture_id,source_member_sha256)
             VALUES(?,?,?,?,?,?) ON CONFLICT(currency,rate_date) DO UPDATE SET buy_rate=EXCLUDED.buy_rate,sell_rate=EXCLUDED.sell_rate,
-              source_capture_id=EXCLUDED.source_capture_id,source_member_sha256=EXCLUDED.source_member_sha256
+              quote_basis=NULL,source_capture_id=EXCLUDED.source_capture_id,source_member_sha256=EXCLUDED.source_member_sha256
             WHERE (exchange_rate_history.buy_rate,exchange_rate_history.sell_rate,exchange_rate_history.source_capture_id,exchange_rate_history.source_member_sha256)
               IS DISTINCT FROM (EXCLUDED.buy_rate,EXCLUDED.sell_rate,EXCLUDED.source_capture_id,EXCLUDED.source_member_sha256)
             """,currency,date,buy,sell,capture,member);
@@ -602,10 +626,11 @@ public class StockSourceQuery implements StockUniversePort, StockMarketRepositor
                 availabilityBasis);
     }
 
-    /** 系統需追蹤的非 TWD 計價幣別：強制含 USD（美股），加上 fund_master.active 上的非 TWD 幣別。 */
+    /** 美元、匯率查詢固定三幣與所有啟用基金的非台幣幣別。 */
     public Set<String> collectTrackedCurrencies() {
         Set<String> set = new LinkedHashSet<>();
         set.add("USD");
+        set.addAll(FxQuoteBasis.REQUIRED.keySet());
         jdbc.query("SELECT DISTINCT currency FROM fund_master WHERE active = TRUE", rs -> {
             String c = rs.getString(1);
             if (c != null && !c.isBlank() && !"TWD".equalsIgnoreCase(c.trim())) {

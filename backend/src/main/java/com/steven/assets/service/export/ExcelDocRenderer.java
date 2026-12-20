@@ -153,7 +153,7 @@ public class ExcelDocRenderer {
 
     /**
      * TEXT／DATE／TIMESTAMP／BOOL_ZH／LIST_LINES 一律不套 CellStyle（既有這些格都是 {@code cell(row, i, v, null)}）；
-     * 只有 MONEY／NUM2／NUM4／NUM6 才套。
+     * 僅數值欄套用數字格式。
      */
     private static CellStyle styleFor(ExportDoc.Format format, Styles st) {
         return switch (format) {
@@ -161,6 +161,7 @@ public class ExcelDocRenderer {
             case NUM2 -> st.num2;
             case NUM4 -> st.num4;
             case NUM6 -> st.num6;
+            case NUM10 -> st.num10();
             case NUM0 -> st.num0;
             default -> null;
         };
@@ -181,7 +182,7 @@ public class ExcelDocRenderer {
     }
 
     /**
-     * 九種樣式。<b>不是「兩支既有服務的聯集」</b>——{@code ExcelExportService.Styles.section} 是粗體 13pt、
+     * 預設九種樣式，僅交叉匯率額外建立十位格式。<b>不是「兩支既有服務的聯集」</b>——{@code ExcelExportService.Styles.section} 是粗體 13pt、
      * {@code TradingRadarExportService.Styles.section} 是粗體 12pt，取聯集會靜默改掉其中一支的字級。
      *
      * <p>{@code money} 與 {@code num2} 的格式字串同為 {@code #,##0.00}，但<b>必須是兩個獨立的 CellStyle 實例</b>
@@ -201,8 +202,11 @@ public class ExcelDocRenderer {
         final CellStyle num4;
         final CellStyle num6;
         final CellStyle num0;
+        private final Workbook workbook;
+        private CellStyle num10;
 
         Styles(Workbook wb) {
+            this.workbook = wb;
             DataFormat fmt = wb.createDataFormat();
 
             Font headFont = wb.createFont();
@@ -243,6 +247,14 @@ public class ExcelDocRenderer {
 
             num0 = wb.createCellStyle();
             num0.setDataFormat(fmt.getFormat("#,##0"));
+        }
+
+        private CellStyle num10() {
+            if (num10 == null) {
+                num10 = workbook.createCellStyle();
+                num10.setDataFormat(workbook.createDataFormat().getFormat("#,##0.0000######"));
+            }
+            return num10;
         }
 
         CellStyle of(ExportDoc.LineStyle style) {

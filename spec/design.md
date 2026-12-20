@@ -845,7 +845,7 @@ The exact internal reader never repairs cache or triggers upstream IO. `market !
 
 ```
 src/
-├── App.vue              # Root layout: sidebar navigation + router-view（含「公開資訊」sub-menu：交易日曆 / 台幣兌美元 / 排程列表，Requirement 36）。`<router-view>` 的動態元件必掛 `:key="route.fullPath"`（Requirement 136／Task 411）：同一元件對應多筆不同資料（如 `SnapshotFormView` 同時服務新增與逐筆編輯）時，Vue Router 預設會在同類路由切換間重用元件實例、不重新掛載，`onMounted` 的一次性資料載入不會重跑，畫面殘留上一次的資料。`:key` 隨路由變化即強制整個元件卸載重掛，是防止「元件重用＋殘留舊資料」這類錯誤的根本手段；各別頁面若有能力自行以 `watch(() => route.params.id, ...)` 重新載入資料，屬雙重防護，不能取代 `:key`。
+├── App.vue              # Root layout: sidebar navigation + router-view（含「公開資訊」sub-menu：交易日曆 / 匯率查詢 / 排程列表，Requirement 36）。`<router-view>` 的動態元件必掛 `:key="route.fullPath"`（Requirement 136／Task 411）：同一元件對應多筆不同資料（如 `SnapshotFormView` 同時服務新增與逐筆編輯）時，Vue Router 預設會在同類路由切換間重用元件實例、不重新掛載，`onMounted` 的一次性資料載入不會重跑，畫面殘留上一次的資料。`:key` 隨路由變化即強制整個元件卸載重掛，是防止「元件重用＋殘留舊資料」這類錯誤的根本手段；各別頁面若有能力自行以 `watch(() => route.params.id, ...)` 重新載入資料，屬雙重防護，不能取代 `:key`。
 ├── main.js              # App bootstrap, plugin registration
 ├── router/index.js      # Route definitions (32 routes，含 4 條 redirect)
 ├── stores/assetStore.js # Pinia global state
@@ -910,7 +910,7 @@ src/
 | `/snapshots/:id/edit` | SnapshotFormView | 編輯快照 |
 | `/history` | AssetHistoryView | 歷史趨勢 |
 | `/realized-gains` | RealizedGainView | 已實現損益 |
-| `/exchange-rate` | ExchangeRateView | 匯率走勢 |
+| `/exchange-rate` | ExchangeRateView | 匯率查詢（五幣雙向） |
 | `/trading-calendar` | TradingCalendarView | 交易日曆 |
 | `/schedule-list` | ScheduleListView | 排程列表（後端各定時任務／爬蟲時間一覽） |
 | `/crawler-data` | CrawlerDataView | 爬蟲資訊查詢（依日期查 `news_headline` 爬回資料 ＋ 設定 NewsPoller 多個執行時間；Requirement 38） |
@@ -4641,6 +4641,14 @@ empty value（`DEFAULT_EMPTY_VALUES` 含 `null`），綁 `null` 時 `hasModelVal
 
 ---
 
+## Task 685 匯率查詢（Requirement 10）
+
+登入頁只經專屬 /api/bff/exchange-rate/pair，轉送 business /api/market-data/exchange-rate/pair。GET 要求 base、quote，months 預設 120，限 1/3/6/12/24/36/60/120。GET /export 另帶 start、end（含首尾）。POST /backfill 回補近十年。只收互異的 TWD/USD/JPY/KRW/CNY 大寫來源協定碼。錯誤參數回 400。舊單幣端點、排程、其他幣別與 9090 契約不變。
+
+business 匯率服務以同一次 repository 區間查詢取需要的外幣，台幣視為 1。每日各幣以台幣表示，B/Q 買價為 B 買除 Q 賣，賣價為 B 賣除 Q 買，參考中間價為各自未捨入中間價之比。僅用同日雙邊有效資料，交叉及反向保留十位小數，圖表統計與手動下載共用計算。傳回當期升冪序列、價差、單位、報價基礎及統計。查詢與下載純讀，頁面明示最新可得資料日，改由既有背景更新和手動回補供應。
+
+只有 external-materials-service 向來源取數。既有啟動回補與每日匯率工作涵蓋四外幣及原追蹤集合。JPY、CNY 固定即期，KRW 僅 FinMind TaiwanExchangeRate 的現金買賣，沿來源日期，不混入即期。exchange_rate_history 買賣欄各由 numeric(10,4) 擴為 numeric(11,5)，不存換算結果，不改 USD 四位語意及來源驗證。新增 nullable quote_basis varchar(8) 記錄來源欄位類別，既有列為 null。只在成功取得三幣的指定欄位時原子寫入 SPOT 或 CASH；每次啟動強制重抓這三幣十年，不靠最早日。新查詢和下載對三幣一律排除缺少或不符來源類別的列。DataInitializer 更新新安裝選單名稱，migration 只改 app_feature.code=/exchange-rate 且仍用舊預設的 display_name。既有資產、交易及排程匯出不採用跨幣計算。基金現值與配息仍依共用的即期買入公式，JPY/CNY 原始即期資料校正可能改變其換算結果。getFundValuationRate 對 KRW 現金、JPY/CNY 非 SPOT 或缺有效買價回 null，基金兩服務在無有效匯率時沿缺資料分支，不乘以 null 或零。既有 USD、ZAR 等口徑及凍結快照不變。
+
 ## Requirement 42（Task 204）：台幣兌美元匯率 Excel 匯出與排程自動匯出到指定目錄
 
 > **Task 512 現行修訂：** 本節關於singleton／共用設定、children、舊端點及rollback的歷史契約，已由下方「Task 512 修訂」取代；資料來源、雙格式與Drive安全規則保留。
@@ -4677,7 +4685,7 @@ empty value（`DEFAULT_EMPTY_VALUES` 含 `null`），綁 `null` 時 `hasModelVal
 ### 幣別維度的取捨
 
 排程表**不設 `currency` 欄**，`ExchangeRateExportScheduleService` 以常數 `USD` 產檔。理由：
-本頁是「台幣兌美元」單一幣別頁，多幣別頁面目前不存在，加欄等於為不存在的需求預留未使用欄位。
+Task 685 將查詢與手動匯出擴充為多幣頁。既有排程含立即匯出仍專用於 USD/TWD，不隨畫面選擇改變。
 business 匯出端點仍保留 `currency` 參數（預設 `USD`、`CURRENCY_PATTERN` 驗證），與同檔其他匯率端點一致；
 差別在於「查詢端點對外可帶幣別」vs「排程設定不暴露該維度」。日後真要多幣別再加欄補 migration。
 

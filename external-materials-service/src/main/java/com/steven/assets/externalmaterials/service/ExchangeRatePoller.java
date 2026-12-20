@@ -4,6 +4,8 @@ import com.steven.assets.externalmaterials.client.BotFxFetchClient;
 import com.steven.assets.externalmaterials.client.FxSpotQuote;
 import com.steven.assets.externalmaterials.client.MegaFxFetchClient;
 import com.steven.assets.externalmaterials.client.YahooFxFetchClient;
+import com.steven.assets.externalmaterials.model.marketdata.FxQuoteBasis;
+import com.steven.assets.externalmaterials.model.marketdata.FxRateQuote;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -16,6 +18,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.List;
 import java.util.Set;
 import java.util.Optional;
 import java.util.concurrent.Executor;
@@ -28,8 +31,7 @@ import java.util.function.Supplier;
  * 從 business-services HistoricalDataService 搬遷至此。所有對外行情 API 集中在 external-materials-service。
  *
  * 來源鏈（見 design.md「匯率來源鏈」、Task 142、Task 306）：台銀牌告 {@link BotFxFetchClient} 為當日主來源
- * （真實即期買賣）；台銀失敗時改抓兆豐銀行牌告 API {@link MegaFxFetchClient}（同樣真實即期買賣、涵蓋所有
- * 追蹤幣別）；兩者皆失敗時，USD 改用 {@link YahooFxFetchClient} 當日中間價暫定（buy=sell=mid），隔日由
+ * （真實即期買賣）；台銀失敗時改抓兆豐銀行牌告 API {@link MegaFxFetchClient}（同樣真實即期買賣，韓圓僅用 FinMind 現金價）；兩者皆失敗時，USD 改用 {@link YahooFxFetchClient} 當日中間價暫定（buy=sell=mid），隔日由
  * 17:00 FinMind 以真實買賣價覆寫同一 (currency, rate_date) 列。
  */
 @Slf4j
@@ -203,10 +205,20 @@ public class ExchangeRatePoller {
     @Scheduled(cron = "0 0 17 * * MON-FRI", zone = "Asia/Taipei")
     public void dailyExchangeRateUpdate() {
         log.info("排程：收盤後 FinMind 增量補匯率");
-        LocalDate since = LocalDate.now().minusDays(5);
+        LocalDate today = LocalDate.now(clock);
+        LocalDate since = today.minusDays(5);
         for (String currency : store.collectTrackedCurrencies()) {
-            if("USD".equals(currency))backfill.backfillExchangeRateFrom(currency,LocalDate.now(ZoneId.of("Asia/Taipei")).minusYears(2).minusMonths(1));
-            else backfill.backfillExchangeRate(currency, since);
+            try {
+                if ("USD".equals(currency)) {
+                    backfill.backfillExchangeRateFrom(currency, today.minusYears(2).minusMonths(1));
+                } else if (FxQuoteBasis.REQUIRED.containsKey(currency)) {
+                    backfill.backfillExchangeRateFrom(currency, since);
+                } else {
+                    backfill.backfillExchangeRate(currency, since);
+                }
+            } catch (RuntimeException ex) {
+                log.warn("收盤補抓 {} 匯率失敗：{}", currency, ex.getMessage());
+            }
         }
     }
 
@@ -218,7 +230,7 @@ public class ExchangeRatePoller {
     /**
      * 抓單一幣別當日即期匯率寫入今日列。
      * 優先台銀牌告（含真實即期買入/賣出）；台銀失敗時改抓兆豐銀行牌告（同樣含真實即期買入/賣出，
-     * 涵蓋所有追蹤幣別）；兩者皆失敗時，USD 才退到 Yahoo 當日中間價暫定（buy=sell=mid），隔日 17:00
+     * 韓圓不走即期流程）；兩者皆失敗時，USD 才退到 Yahoo 當日中間價暫定（buy=sell=mid），隔日 17:00
      * FinMind 會以真實買賣價覆寫同一 (currency, rate_date) 列。USD 以外幣別若台銀與兆豐皆缺值，
      * 不另尋備援，接受沿用 FinMind 的 T-1 值。
      *
@@ -227,12 +239,17 @@ public class ExchangeRatePoller {
      * @return 是否成功寫入今日列（台銀、兆豐、Yahoo 任一）
      */
     boolean updateOne(String currency, LocalDate today) {
-        Optional<FxSpotQuote> bot = botFx.fetchSpot(currency);
+        if ("KRW".equalsIgnoreCase(currency)) return false;
+        boolean requireSpot = FxQuoteBasis.SPOT.equals(FxQuoteBasis.REQUIRED.get(currency));
+        Optional<FxSpotQuote> bot = botFx.fetchSpot(currency)
+                .filter(q -> !requireSpot || FxQuoteBasis.validPair(q.spotBuy(), q.spotSell()));
         if (bot.isPresent()) {
             upsertSpot("台灣銀行", currency, today, bot.get());
             return true;
         }
-        Optional<FxSpotQuote> mega = megaFx.fetchSpot(currency);
+        Optional<FxSpotQuote> mega = megaFx.fetchSpot(currency)
+                .filter(q -> !requireSpot || (FxQuoteBasis.validPair(q.spotBuy(), q.spotSell())
+                        && q.sourceUpdatedAt() != null && q.sourceUpdatedAt().atZone(TAIPEI).toLocalDate().equals(today)));
         if (mega.isPresent()) {
             upsertSpot("兆豐銀行", currency, today, mega.get());
             return true;
@@ -250,8 +267,13 @@ public class ExchangeRatePoller {
     }
 
     private void upsertSpot(String sourceName, String currency, LocalDate today, FxSpotQuote q) {
-        if("USD".equals(currency)&&q.evidence()!=null)store.upsertExchangeRate(currency,today,q.spotBuy(),q.spotSell(),q.evidence());
-        else store.upsertExchangeRate(currency, today, q.spotBuy(), q.spotSell());
+        if (FxQuoteBasis.SPOT.equals(FxQuoteBasis.REQUIRED.get(currency))) {
+            store.upsertQuotedRates(currency, List.of(new FxRateQuote(today, q.spotBuy(), q.spotSell(), FxQuoteBasis.SPOT)));
+        } else if ("USD".equals(currency) && q.evidence() != null) {
+            store.upsertExchangeRate(currency, today, q.spotBuy(), q.spotSell(), q.evidence());
+        } else {
+            store.upsertExchangeRate(currency, today, q.spotBuy(), q.spotSell());
+        }
         log.info("{} {} 匯率: buy={}, sell={} ({})", sourceName, currency, q.spotBuy(), q.spotSell(), today);
     }
 }

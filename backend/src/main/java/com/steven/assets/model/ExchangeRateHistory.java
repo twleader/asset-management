@@ -34,19 +34,32 @@ public class ExchangeRateHistory {
     @Column(nullable = false)
     private LocalDate rateDate;
 
-    /** 即期買入 (銀行買入) */
-    @Column(precision = 10, scale = 4)
+    /** 銀行買入外幣，以台幣計價 */
+    @Column(precision = 11, scale = 5)
     private BigDecimal buyRate;
 
-    /** 即期賣出 (銀行賣出) */
-    @Column(precision = 10, scale = 4)
+    /** 銀行賣出外幣，以台幣計價 */
+    @Column(precision = 11, scale = 5)
     private BigDecimal sellRate;
+
+    /** 實際取得的牌價欄位。歷史未確認列為 null，美元來源憑證仍獨立驗證。 */
+    @Column(name = "quote_basis", length = 8)
+    private String quoteBasis;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "source_capture_id")
     private ExchangeRateSourceCapture sourceCapture;
     @Column(name = "source_member_sha256", length = 64)
     private String sourceMemberSha256;
+
+    // PostgreSQL 擴位會替既有美元補上第五位零，保留原 API 及排程輸出的四位精度。
+    @PostLoad
+    void restoreUsdScale() {
+        if ("USD".equals(currency)) {
+            if (buyRate != null && buyRate.stripTrailingZeros().scale() <= 4) buyRate = buyRate.setScale(4);
+            if (sellRate != null && sellRate.stripTrailingZeros().scale() <= 4) sellRate = sellRate.setScale(4);
+        }
+    }
 
     /** Audit member hash is an explicitly approved cryptographic receipt, not a financial derived metric. */
     @Transient public boolean isSpotBasisVerified() {
@@ -76,10 +89,14 @@ public class ExchangeRateHistory {
     /**
      * 外幣基金台幣估值匯率 = 即期買入（銀行買入外幣的價）。
      * 與銀行對帳單的「參考現值 / 配息」口徑一致：贖回 / 領息時銀行向你買回外幣，套用買入價。
-     * 不可用中間價（會高估）。buyRate 缺漏才 fallback midRate（雙保險）。
+     * 韓圓僅現金價，日圓、人民幣須明確為即期買價。其他幣別延續既有缺值行為。
      */
     @Transient
     public BigDecimal getFundValuationRate() {
+        if ("KRW".equals(currency)) return null;
+        if ("JPY".equals(currency) || "CNY".equals(currency)) {
+            return "SPOT".equals(quoteBasis) && buyRate != null && buyRate.signum() > 0 ? buyRate : null;
+        }
         return buyRate != null ? buyRate : getMidRate();
     }
 }

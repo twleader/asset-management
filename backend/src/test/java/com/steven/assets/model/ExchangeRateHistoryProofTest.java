@@ -10,6 +10,10 @@ class ExchangeRateHistoryProofTest {
   var source=ExchangeRateSourceCapture.builder().id(1L).provider("FINMIND_TAIWAN_EXCHANGE_RATE").rateBasis("BANK_SPOT_SELLING").sourceUrl("https://api.finmindtrade.com/api/v4/data?dataset=TaiwanExchangeRate&data_id=USD&start_date=2024-11-08&end_date=2026-11-13").capturedAt(Instant.parse("2026-11-14T02:57:54Z")).sourceSha256("a".repeat(64)).build();
   row.setSourceCapture(source);row.setSourceMemberSha256("34f61bfc25675e69e5a517c5f6dcb6d3a90a1ea30f7f5e38772d3efd775a421b");
   assertThat(row.isSpotBasisVerified()).isTrue();assertThat(row.getRateBasis()).isEqualTo("BANK_SPOT_SELLING");
+  row.setBuyRate(new BigDecimal("32.79000"));row.setSellRate(new BigDecimal("32.89000"));
+  row.restoreUsdScale();
+  assertThat(row.getBuyRate()).isEqualTo("32.7900");assertThat(row.getSellRate()).isEqualTo("32.8900");
+  assertThat(row.isSpotBasisVerified()).isTrue();
   row.setSellRate(new BigDecimal("33.11"));assertThat(row.isSpotBasisVerified()).isFalse();assertThat(row.getRateBasis()).isEqualTo("UNKNOWN");
  }
  @Test void identicalUndatedBankBodyCannotReusePreviousDayAuthority() {
