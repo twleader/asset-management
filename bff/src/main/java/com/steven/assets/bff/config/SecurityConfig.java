@@ -93,6 +93,7 @@ public class SecurityConfig {
                                 "/api/public/portfolio-advice/latest",
                                 "/api/public/trading-radar/today",
                                 "/api/public/trading-radar/stock",
+                                "/api/public/trading-radar/details",
                                 "/api/public/transactions",
                                 "/api/public/trading-calendar",
                                 "/api/public/commodity-prices",

@@ -1,19 +1,24 @@
 package com.steven.assets.bff.tradingradar;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.steven.assets.bff.publicapi.StrictPublicJsonResponse;
 import com.steven.assets.bff.security.AuthConstants;
 import com.steven.assets.bff.security.BffUser;
 import com.steven.assets.bff.security.BusinessUserClient;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -32,6 +37,7 @@ public class PublicTradingRadarService {
     private static final Pattern EMAIL = Pattern.compile(
             "^[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}$", Pattern.CASE_INSENSITIVE);
     private static final int EMAIL_MAX_LENGTH = 254;
+    private static final Set<String> BATCH_QUERY = Set.of("market", "stockCodes", "email");
     private static final Duration DOWNSTREAM_TIMEOUT = Duration.ofSeconds(5);
 
     private final BusinessUserClient users;
@@ -42,8 +48,9 @@ public class PublicTradingRadarService {
      * owner 改由該帳號決定（Requirement 140）。
      */
     public Mono<PublicTradingRadarRelay> today(String email) {
-        return relay("/internal/public-trading-radar/current/list",
-                StrictPublicJsonResponse.Contract.TRADING_RADAR_LIST, email);
+        return relay(uri -> uri.path("/internal/public-trading-radar/current/list").build(),
+                StrictPublicJsonResponse.Contract.TRADING_RADAR_LIST, email)
+                .map(PublicTradingRadarRelay::new);
     }
 
     /** 指定展開列的 selector 在 BFF 本地先完整驗證，無效輸入不能 bootstrap 或 outbound。 */
@@ -55,15 +62,52 @@ public class PublicTradingRadarService {
         return relay(uri -> uri.path("/internal/public-trading-radar/current/stock")
                 .queryParam("stockCode", stockCode)
                 .queryParam("market", market)
-                .build(), StrictPublicJsonResponse.Contract.TRADING_RADAR_STOCK_DETAIL, normalizedEmail);
+                .build(), StrictPublicJsonResponse.Contract.TRADING_RADAR_STOCK_DETAIL, normalizedEmail)
+                .map(PublicTradingRadarRelay::new);
     }
 
-    private Mono<PublicTradingRadarRelay> relay(
-            String path, StrictPublicJsonResponse.Contract contract, String email) {
-        return relay(uri -> uri.path(path).build(), contract, email);
+    /** Validate a single decoded CSV, preserving order and leading zeros. Never split repeated keys. */
+    public Mono<List<PublicTradingRadarRelay>> details(MultiValueMap<String, String> query, boolean hasBody) {
+        String email = normalizeEmail(query.getFirst("email"));
+        if (query.containsKey("email") && (query.get("email").size() != 1 || email == null)) {
+            throw new PublicTradingRadarEmailRequestException();
+        }
+        if (hasBody || !BATCH_QUERY.containsAll(query.keySet()) || !List.of("台股").equals(query.get("market"))
+                || !query.containsKey("stockCodes") || query.get("stockCodes").size() != 1) {
+            throw new PublicTradingRadarRequestException();
+        }
+        String csv = query.getFirst("stockCodes");
+        if (csv == null || csv.length() > StrictPublicJsonResponse.MAX_RADAR_DETAILS * 13 - 1) {
+            throw new PublicTradingRadarRequestException();
+        }
+        String[] codes = csv.split(",", -1);
+        if (codes.length > StrictPublicJsonResponse.MAX_RADAR_DETAILS
+                || Arrays.stream(codes).anyMatch(code -> !CODE.matcher(code).matches())
+                || Arrays.stream(codes).distinct().count() != codes.length) {
+            throw new PublicTradingRadarRequestException();
+        }
+        return relay(uri -> uri.path("/internal/public-trading-radar/current/details")
+                        .queryParam("market", "台股").queryParam("stockCodes", csv).build(),
+                StrictPublicJsonResponse.Contract.TRADING_RADAR_DETAILS, email)
+                .onErrorMap(InvalidMediaTypeException.class, ignored -> new PublicTradingRadarPayloadException())
+                .map(body -> matchDetails(body, codes));
     }
 
-    private Mono<PublicTradingRadarRelay> relay(
+    private List<PublicTradingRadarRelay> matchDetails(JsonNode body, String[] codes) {
+        if (body.size() != codes.length) {
+            throw new PublicTradingRadarPayloadException();
+        }
+        for (int i = 0; i < codes.length; i++) {
+            JsonNode stock = body.get(i).get("stock");
+            if (!"台股".equals(stock.get("market").textValue())
+                    || !codes[i].equals(stock.get("stockCode").textValue())) {
+                throw new PublicTradingRadarPayloadException();
+            }
+        }
+        return body.valueStream().map(PublicTradingRadarRelay::new).toList();
+    }
+
+    private Mono<JsonNode> relay(
             java.util.function.Function<org.springframework.web.util.UriBuilder, java.net.URI> uri,
             StrictPublicJsonResponse.Contract contract, String email) {
         return resolveOwner(email).flatMap(admin -> businessServicesClient.get()
@@ -128,12 +172,14 @@ public class PublicTradingRadarService {
         return trimmed;
     }
 
-    private Mono<PublicTradingRadarRelay> relayResponse(
+    private Mono<JsonNode> relayResponse(
             ClientResponse response, StrictPublicJsonResponse.Contract contract) {
         if (response.statusCode().is2xxSuccessful()) {
-            return StrictPublicJsonResponse.decode(response, contract,
-                            PublicTradingRadarPayloadException::new)
-                    .map(PublicTradingRadarRelay::new);
+            if (contract == StrictPublicJsonResponse.Contract.TRADING_RADAR_DETAILS
+                    && !HttpStatus.OK.equals(response.statusCode())) {
+                return response.releaseBody().then(Mono.error(new PublicTradingRadarPayloadException()));
+            }
+            return StrictPublicJsonResponse.decode(response, contract, PublicTradingRadarPayloadException::new);
         }
         if (response.statusCode().equals(HttpStatus.NOT_FOUND)) {
             return response.releaseBody().then(Mono.error(new PublicTradingRadarStockNotFoundException()));

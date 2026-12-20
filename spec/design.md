@@ -14592,3 +14592,9 @@ V3 的 zeroTargetHighZoneExit 來源清單保留原 UsPriceBasisSources，加入
 富邦 adapter 的指數訂閱每輪使用獨立 client 與世代，SDK 建連截止五秒、清理兩秒，失敗只可撤銷該輪，不能假造認證或無限堆積阻塞執行緒。訂閱需對應 ACK，錯誤、失聯或缺 ACK 時退避重建。Java 既有內部 SSE 以獨立監測判斷來源新鮮度，已確認開盤且連續缺新鮮點位 90 秒，記入 FUBON_TAIEX_INDEX_STREAM 並關閉該輪，重開同一驗證 GET 時用內部 X-Taiex-Recover: stale 要求重訂，兩側都限制頻率，只有新鮮已提交點位解除資料告警。盤外有 ACK 足以驗證訂閱，不代表盤中已收資料。TaiexIndexPoller 以同一來源時效標準切換，兩來源均保護 Redis 單調與收盤順位。
 
 external-materials 在 DB 確認 APPLIED 後以專用限期 Redis 投影按台北來源時刻建立分時格，逐格只前進。每格以首次接納點開、最高與最低觀測值為高低、最新點收，最後來源微秒與四值原子更新，精確十進位比較，不以資料庫補零後的位數誤判。只代表系統採納的觀測值，並非交易所正式 K 線。僅投影收點服務 TWSE 當日圖，不進 tick 或日線。讀取沿既有 internal macro 圖表入口與五分鐘時標，一整條只用同一來源。09:00 到未滿 13:30 檢查最新點距現在最多 90 秒；自 13:30 起只驗全日 54 個已完成格與 13:30 這一分鐘內的終端格，不再要求收盤點距現在 90 秒內。新增的純業務政策與 Redis I/O 以 port 隔離。沿用原日線與市場契約。Nginx 額外只 listen 容器 127.0.0.1:9091，專用 GET /healthz 反向代理 bff:8080/actuator/health，無其他入口，不掛 host 或 9090。
+
+### Task 686 台股雷達批次與日報等價加速
+
+沿用公開雷達的 owner、時限與嚴格明細投影。9090 精確 GET /api/public/trading-radar/details 接受 market=台股、stockCodes（1 至 40 個相異 ASCII 代號以半形逗號連接）、選填 email，每鍵至多一次，不接受其他參數。business 驗證選擇器後每請求一次 getCurrent，按要求順序由同一份資料產生原單檔完整 DTO 陣列。缺任一檔整批 404，無部分成功。BFF 依既有單檔驗證逐筆檢查，另核對數量、順序、市場及共同快照身分。沿用安全錯誤與既有精確路由隔離。金融 OpenAPI 28 增為 29，觀測 1 不變。日報保留原始收據並以每檔一次成功核算，失敗遵守原後備界線。報表核驗只在同次產表內共用未變的已驗資料，既有產出與逐腿檢查不變。規則依完整來源分批，禁止自動確認。政策與 Swagger 指紋按原發布鏈更新。
+
+錯誤登錄沿用 api_error_log_operation 的外鍵契約。透過 v1.179.0 增加 OPEN_API 的 OPEN_TRADING_RADAR_DETAILS 種子，與 BFF、後端目錄對齊，不變動任何表結構或歷史列。SRPP 執行索引明列台股批次傳輸對應既有逐檔 GET 的方式，模型的單檔端點仍為邏輯明細契約及原後備。

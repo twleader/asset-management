@@ -15,7 +15,8 @@ import tempfile
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
-ROUTES = ("/api/public/srpp/report-calculations", "/api/public/srpp/us-report-calculations")
+ROUTES = ("/api/public/srpp/report-calculations", "/api/public/srpp/us-report-calculations",
+          "/api/public/trading-radar/details")
 
 UPSTREAM = r'''
 import json
@@ -95,7 +96,12 @@ import json
 import sys
 host, route = sys.argv[1:]
 results=[]
-for method, path, status in [("POST",route,405),("PUT",route,405),("DELETE",route,405),("GET",route+"/child",404)]:
+cases = [("POST",route,405),("PUT",route,405),("DELETE",route,405),("GET",route+"/child",404)]
+if route.endswith("/trading-radar/details"):
+    cases.extend([("HEAD", route, 405), ("GET", route + ";x=1", 404), ("GET", route + "/", 404),
+                  ("GET", route.replace("/details", "/%64etails"), 404),
+                  ("GET", route.replace("/details", "//details"), 404)])
+for method, path, status in cases:
     client=http.client.HTTPConnection(host,9090,timeout=5)
     client.request(method,path)
     response=client.getresponse();response.read()
@@ -124,7 +130,7 @@ def main() -> None:
     for image in ("nginx:alpine", "python:3-alpine"):
         docker("image", "inspect", image)
     config = (ROOT / "api-gateway/nginx.conf").read_text()
-    # Build a causal control by reverting only the two route-local buffering switches.
+    # Build a causal control by reverting only the tested route-local buffering switches.
     baseline = config
     for route in ROUTES:
         pattern = re.compile(r"(location = " + re.escape(route) + r" \{)(.*?)(\n        \})", re.S)
