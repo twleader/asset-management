@@ -14606,3 +14606,7 @@ external-materials 在 DB 確認 APPLIED 後以專用限期 Redis 投影按台�
 ### Task 688 台股日報組表及雙格式核對
 
 SRPP 組表工具只從完整成功 MCP 記錄核對巢狀 validation 和 data，仍須經獨立驗證還原。共用預檢重用失敗定位，另以提示與可選的明示表格範本處理版本缺漏。D-207 以台股 renderer 的欄位呈現和換行方式校驗兩份實際報告。保留原始格式的檢核及原財務計算。資產端同 Task 687 僅同步 manifest、兩個 golden、insert-only SQL，不動 API、交易條件、排程或資料庫結構。
+
+### Task 689 以正式收盤核對同日富邦分時末值
+
+在 external-materials-service 的 IndexIntradayChartService 保留 Task 684 整條選源與 TaiexChartSeries 驗證。只在 TWSE 台北當日 13:30 起且通過原有 55 格判定時，經 StockMarketRepository.loadRecentTaiexCloses(1) 讀證交所日線，只以當日有效收盤比較。尚無當日或相等時回原序列。遇不一致再經 TaiexCanonicalRepository.findForTradingDate 讀同日已提交的富邦最新點，限合法且時間嚴格晚於原收盤格、不晚於本次查詢、價格與當日正式值十進位相等時，複製序列，只替換末筆 close。13:31 起的原始樣本依舊不進 Redis 圖表格。13:30 是時段標籤，不變造來源時間。無合法候選、讀取失敗或異常資料沿用整圖備援。只記錄必要的非敏感核對結果，不新增外部查詢或回寫行情。
