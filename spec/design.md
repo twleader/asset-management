@@ -14598,3 +14598,7 @@ external-materials 在 DB 確認 APPLIED 後以專用限期 Redis 投影按台�
 沿用公開雷達的 owner、時限與嚴格明細投影。9090 精確 GET /api/public/trading-radar/details 接受 market=台股、stockCodes（1 至 40 個相異 ASCII 代號以半形逗號連接）、選填 email，每鍵至多一次，不接受其他參數。business 驗證選擇器後每請求一次 getCurrent，按要求順序由同一份資料產生原單檔完整 DTO 陣列。缺任一檔整批 404，無部分成功。BFF 依既有單檔驗證逐筆檢查，另核對數量、順序、市場及共同快照身分。沿用安全錯誤與既有精確路由隔離。金融 OpenAPI 28 增為 29，觀測 1 不變。日報保留原始收據並以每檔一次成功核算，失敗遵守原後備界線。報表核驗只在同次產表內共用未變的已驗資料，既有產出與逐腿檢查不變。規則依完整來源分批，禁止自動確認。政策與 Swagger 指紋按原發布鏈更新。
 
 錯誤登錄沿用 api_error_log_operation 的外鍵契約。透過 v1.179.0 增加 OPEN_API 的 OPEN_TRADING_RADAR_DETAILS 種子，與 BFF、後端目錄對齊，不變動任何表結構或歷史列。SRPP 執行索引明列台股批次傳輸對應既有逐檔 GET 的方式，模型的單檔端點仍為邏輯明細契約及原後備。
+
+### Task 687 台股日報相容性及預檢回饋
+
+在 SRPP 台股雷達讀取端限定處理帶區偏移的 ISO 時間小數位，保留原始來源。僅調整組表端失敗診斷與兩軌共同操作規格，成功路徑仍走相同 renderer、daily-core 及原有交付檢查。維持 Task 686 批次契約與現有 9090 路徑、資料庫結構、公式、模型、時窗及權限。依既有發行鏈同步 manifest、golden 與 insert-only SQL，重建及重新建立 business-services，保留其他服務。
