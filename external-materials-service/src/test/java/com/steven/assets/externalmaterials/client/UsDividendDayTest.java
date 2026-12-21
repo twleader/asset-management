@@ -4,16 +4,20 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.steven.assets.externalmaterials.model.marketdata.DividendData.FetchStatus;
 import com.steven.assets.externalmaterials.model.marketdata.DividendNormalization;
 import com.steven.assets.externalmaterials.service.port.UsDividendDaySource;
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
@@ -63,6 +67,55 @@ class UsDividendDayTest {
         }
         verify(http, times(2)).send(argThat((HttpRequest r) -> r.uri().equals(URL)
                 && r.timeout().isPresent() && r.method().equals("GET")), any());
+    }
+
+    @Test
+    void sessionFailureUsesOneIsolatedGetAndCannotBorrowCachedRangeEvidence() throws Exception {
+        var range = mock(HttpClient.class);
+        var separate = new NasdaqDividendCalendarClient(range, http, new ObjectMapper(), Clock.fixed(NOW, ZoneOffset.UTC));
+        @SuppressWarnings("unchecked") HttpResponse<String> ok = mock(HttpResponse.class);
+        when(ok.statusCode()).thenReturn(200);
+        when(ok.body()).thenReturn(calendar("null"));
+        when(range.send(any(), any())).thenAnswer(call -> ok);
+        when(http.send(any(), any())).thenThrow(new IOException());
+
+        assertThat(separate.fetch("ABC", "美股", DATE, DATE).complete()).isTrue();
+        var day = separate.fetchSessionDay(DATE);
+        for (String code : List.of("ABC", "XYZ")) {
+            var failed = day.forSymbol(code);
+            assertThat(failed.status()).isEqualTo(FetchStatus.FAILED);
+            assertThat(failed.errorReason()).isEqualTo("NASDAQ_DAY_UNAVAILABLE_IOException");
+            assertThat(failed.dateGroupsComplete()).isFalse();
+        }
+        assertThat(separate.fetch("XYZ", "美股", DATE, DATE).complete()).isTrue();
+        var captured = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(range).send(captured.capture(), any());
+        assertThat(captured.getValue().headers().map()).isEqualTo(Map.of(
+                "User-Agent", List.of("Mozilla/5.0"), "Accept", List.of("application/json")));
+        verify(http).send(captured.capture(), any());
+        var request = captured.getValue();
+        assertThat(request.uri()).isEqualTo(URL);
+        assertThat(request.method()).isEqualTo("GET");
+        assertThat(request.bodyPublisher()).isEmpty();
+        assertThat(request.version()).contains(HttpClient.Version.HTTP_1_1);
+        assertThat(request.timeout()).contains(Duration.ofSeconds(20));
+        assertThat(request.headers().map()).isEqualTo(Map.of(
+                "User-Agent", List.of("SRPP/1.0"), "Accept", List.of("application/json, text/plain, */*"),
+                "Accept-Language", List.of("en-US,en;q=0.9"), "Accept-Encoding", List.of("identity")));
+    }
+
+    @Test
+    void interruptedDayFailsWithoutRetryAndRestoresInterrupt() throws Exception {
+        when(http.send(any(), any())).thenThrow(new InterruptedException());
+        try {
+            var failed = client.fetchSessionDay(DATE).forSymbol("ABC");
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+            assertThat(failed.status()).isEqualTo(FetchStatus.FAILED);
+            assertThat(failed.errorReason()).isEqualTo("NASDAQ_DAY_INTERRUPTED");
+        } finally {
+            Thread.interrupted();
+        }
+        verify(http).send(any(), any());
     }
 
     @Test

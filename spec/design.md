@@ -14610,3 +14610,7 @@ SRPP 組表工具只從完整成功 MCP 記錄核對巢狀 validation 和 data�
 ### Task 689 以正式收盤核對同日富邦分時末值
 
 在 external-materials-service 的 IndexIntradayChartService 保留 Task 684 整條選源與 TaiexChartSeries 驗證。只在 TWSE 台北當日 13:30 起且通過原有 55 格判定時，經 StockMarketRepository.loadRecentTaiexCloses(1) 讀證交所日線，只以當日有效收盤比較。尚無當日或相等時回原序列。遇不一致再經 TaiexCanonicalRepository.findForTradingDate 讀同日已提交的富邦最新點，限合法且時間嚴格晚於原收盤格、不晚於本次查詢、價格與當日正式值十進位相等時，複製序列，只替換末筆 close。13:31 起的原始樣本依舊不進 Redis 圖表格。13:30 是時段標籤，不變造來源時間。無合法候選、讀取失敗或異常資料沿用整圖備援。只記錄必要的非敏感核對結果，不新增外部查詢或回寫行情。
+
+### Task 690 美股查詢時效與逐檔原件
+
+SRPP 以各來源時鐘和原有五分鐘限制顯示最早期限，保留原三項 packageTiming 與逐檔問題。技術預檢可指定經日曆核實的完成日，從同輪批次、序列及取得紀錄以既有驗證器重核。公開來源工具只在開放取證時保存輸入的原文及收據，無自動已讀或採用。資產端沿用原有 API、模型、公式與資料表。external-materials-service 的 NasdaqDividendCalendarClient 僅當日日曆使用 Task 681 的 HTTP/1.1、禁止轉址及具名 JSON 請求設定，原 45 日路徑獨立。保留來源失敗與事件核實規格。同步規則包、SQL、兩份 golden 及 V3 涵蓋此 Java 原檔的來源指紋。
