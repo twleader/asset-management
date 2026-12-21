@@ -45,6 +45,7 @@ public class NasdaqDividendCalendarClient implements DividendUpcomingScopeClient
     private static final DateTimeFormatter US_DATE = DateTimeFormatter.ofPattern("M/d/uuuu", Locale.US);
 
     private final HttpClient http;
+    private final HttpClient sessionHttp;
     private final ObjectMapper mapper;
     private final Clock clock;
     /**
@@ -60,11 +61,17 @@ public class NasdaqDividendCalendarClient implements DividendUpcomingScopeClient
 
     public NasdaqDividendCalendarClient() {
         this(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
-                .followRedirects(HttpClient.Redirect.NORMAL).build(), new ObjectMapper(), Clock.systemUTC());
+                .followRedirects(HttpClient.Redirect.NORMAL).build(), UsNasdaqTransport.newClient(),
+                new ObjectMapper(), Clock.systemUTC());
     }
 
     NasdaqDividendCalendarClient(HttpClient http, ObjectMapper mapper, Clock clock) {
+        this(http, http, mapper, clock);
+    }
+
+    NasdaqDividendCalendarClient(HttpClient http, HttpClient sessionHttp, ObjectMapper mapper, Clock clock) {
         this.http = http;
+        this.sessionHttp = sessionHttp;
         this.mapper = mapper.copy().enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
                 .setNodeFactory(com.fasterxml.jackson.databind.node.JsonNodeFactory.withExactBigDecimals(true));
         this.clock = clock;
@@ -108,9 +115,14 @@ public class NasdaqDividendCalendarClient implements DividendUpcomingScopeClient
     public Day fetchSessionDay(LocalDate date) {
         String url = URL + date;
         try {
-            var request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(20))
-                    .header("User-Agent", UA).header("Accept", "application/json").GET().build();
-            var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            var request = HttpRequest.newBuilder(URI.create(url)).version(HttpClient.Version.HTTP_1_1)
+                    .timeout(Duration.ofSeconds(20))
+                    .header("User-Agent", "SRPP/1.0")
+                    .header("Accept", "application/json, text/plain, */*")
+                    .header("Accept-Language", "en-US,en;q=0.9")
+                    .header("Accept-Encoding", "identity")
+                    .GET().build();
+            var response = sessionHttp.send(request, HttpResponse.BodyHandlers.ofString());
             Instant at = clock.instant();
             if (response.statusCode() != 200 || !request.uri().equals(response.uri()))
                 return failedDay(date, at, "NASDAQ_DAY_HTTP_OR_URL_INVALID");
