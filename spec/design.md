@@ -14602,3 +14602,7 @@ external-materials 在 DB 確認 APPLIED 後以專用限期 Redis 投影按台�
 ### Task 687 台股日報相容性及預檢回饋
 
 在 SRPP 台股雷達讀取端限定處理帶區偏移的 ISO 時間小數位，保留原始來源。僅調整組表端失敗診斷與兩軌共同操作規格，成功路徑仍走相同 renderer、daily-core 及原有交付檢查。維持 Task 686 批次契約與現有 9090 路徑、資料庫結構、公式、模型、時窗及權限。依既有發行鏈同步 manifest、golden 與 insert-only SQL，重建及重新建立 business-services，保留其他服務。
+
+### Task 688 台股日報組表及雙格式核對
+
+SRPP 組表工具只從完整成功 MCP 記錄核對巢狀 validation 和 data，仍須經獨立驗證還原。共用預檢重用失敗定位，另以提示與可選的明示表格範本處理版本缺漏。D-207 以台股 renderer 的欄位呈現和換行方式校驗兩份實際報告。保留原始格式的檢核及原財務計算。資產端同 Task 687 僅同步 manifest、兩個 golden、insert-only SQL，不動 API、交易條件、排程或資料庫結構。
