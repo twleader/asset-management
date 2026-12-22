@@ -3566,7 +3566,7 @@ FROM stock_price_history WHERE market='台股';
 
 **Acceptance Criteria:**
 
-- [ ] **SDK 必須隔離在 Linux/amd64 Python 服務：**新增 network-internal `fubon-broker-service`，以 Python 3.13、`platform: linux/amd64` 執行官方 `fubon_neo` 2.2.9。image build 只可下載固定 Linux x86_64 zip URL，先驗 zip SHA-256 `9592e7afb9eba2412ac4a5852df0a138850f6c9803136e7dae503d3606d3b432`，再驗 wheel SHA-256 `6cf623a601e4b42d4255e79e72d0cf60ac4d20247784bbeb8a478adfcb1864e3`；固定依賴 `fugle-marketdata==2.5.0rc5`。官方 zip/wheel 安裝媒介不得 commit 或進 build context，multi-stage final image 不保留下載 archive/wheel；hash 驗證後安裝出的 runtime package 可且必須存在 final image。憑證、API key、密碼、personal id 與 account identity 仍不得進任何 image layer 或 log。
+- [ ] **SDK 必須隔離在 Linux/amd64 Python 服務：**新增 network-internal `fubon-broker-service`，以 Python 3.13、`platform: linux/amd64` 執行官方 `fubon_neo` 2.5.0（Task 694 由 2.2.9 升級）。image build 只可下載固定 Linux x86_64 zip URL，先驗 zip SHA-256 `22dcc0633ed9c3c77346fa27630a6d75ba74ae30426b5bd90bc59d98d389fc01`，再驗 wheel SHA-256 `a3779adc30a73659923b33cdde20c3616ae9b4ce408282efac9a387e641800df`；固定依賴 `fugle-marketdata==2.8.0`。官方 zip/wheel 安裝媒介不得 commit 或進 build context，multi-stage final image 不保留下載 archive/wheel；hash 驗證後安裝出的 runtime package 可且必須存在 final image。憑證、API key、密碼、personal id 與 account identity 仍不得進任何 image layer 或 log。
 - [ ] **容器與秘密 fail closed：**服務不發布 host port，只加入 `asset-net`，以 non-root、read-only root filesystem、`tmpfs /tmp`、drop all capabilities 與 `no-new-privileges` 執行。秘密由 host `secrets/fubon/` 唯讀掛入 `/run/secrets/fubon`；`.env`／`.env.example` 只放 `FUBON_ENABLED` 與 host 目錄路徑，不放秘密值。`FUBON_ENABLED=false` 時 process 仍 healthy、狀態為 `NOT_CONFIGURED`，不得拖垮既有 stack；`true` 但秘密缺漏／權限錯誤時為 `MISCONFIGURED`，所有功能端點回 503 且絕不呼叫 SDK、寫庫存或降級到別的帳務來源。Python、backend與external都必須lazy讀secret/config-state；缺`shared/internal-service-token`不得在constructor／`@Value` binding階段拋錯導致Spring startup unhealthy，而是client typed `MISCONFIGURED` short-circuit、零外呼／零寫入。
 - [ ] **官方首次啟用先決條件與最小憑證：**部署 README 必須要求使用者在 API key 第一次使用前，先依富邦官方流程以一般帳密＋憑證完成首次連線測試；本服務永不接收、保存或使用一般下單帳戶登入密碼，只接受已啟用且具必要唯讀權限的 API key、personal id、PFX 與 PFX password。權限不足、API key 未啟用或官方先決流程未完成皆明確 503/no-write，不得要求把一般登入密碼放進 secret 目錄。
 - [ ] **唯讀 adapter 邊界：**Python 服務只提供 health/config、portfolio dry-read 與台股 quote 的 token-protected normalized internal API；不得提供、匯入或呼叫任何下單／改單／刪單能力，不連 PostgreSQL／Redis，也不反向呼叫 business-services。使用 `apikey_login(personal_id,key,cert_path,cert_pass)` 後選定唯一 stock account；若 selector 未設定，只有「恰好一個」stock account 才可繼續，零個或多個一律拒絕。行情功能必須在 login 成功後呼叫 `sdk.init_realtime()`，再且只有再從 `sdk.marketdata.rest_client.stock` 取得 REST client；未初始化的 `FubonSDK()` 沒有可用 `marketdata` attribute，init/refresh 失敗皆回 503 且 no fallback。所有 response/log/metric 不得暴露 raw personal id、account、API key、憑證路徑或密碼。
@@ -7628,3 +7628,13 @@ Task 669 補抓工作計為一筆，三個時點。SchedulePublicBffController.J
 ### Task 691 補充 Requirement 199 台股熊市低檔條件揭露
 
 台股早午報讀者要能從熊市分批觀察表判斷每檔距離門檻還差哪些條件。Codex 與 Claude 的 HTML 和純文字都應列明五項指標及其門檻、至少兩項的規則、各檔實際值與達標或未達分組。證據不完整時須標示待核對，不能當成零項。雷達方向與配置限制獨立保留，不改買賣條件。
+
+### Task 694 補充 Requirements 90、116、196（富邦官方 SDK 升級）
+
+**User Story**　身為持有人，我希望富邦轉接服務在 2.2.9 於 2026/12/31 停止支援前改用 2.5.0，庫存、帳務、行情與推播維持原有行為。
+
+**Acceptance Criteria**
+- 轉接服務只安裝富邦官網固定網址的 2.5.0 Linux x86_64 套件，zip 與 wheel 均須通過固定 SHA-256，相依版本通過 `pip check`。任一不符即建置失敗。
+- 既有內部端點的請求、回應、拒絕條件、排程與資料寫入不變，也不新增券商查詢。不得使用 SDK 的下單、改單、撤單、條件單、圈存、匯撥或轉帳方法。
+- 官網 wheel 與 PyPI 同名 wheel 的雜湊不同，部署前須查明差異並留下比對結果。仍只安裝官網套件。
+- 保留升級前的映像，可不重新建置即回復到 2.2.9。

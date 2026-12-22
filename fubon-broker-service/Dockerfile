@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 FROM python-base AS test
 WORKDIR /app
-COPY requirements.txt requirements-test.txt ./
+COPY Dockerfile requirements.txt requirements-test.txt ./
 RUN python -m pip install --no-cache-dir -r requirements.txt -r requirements-test.txt
 COPY src/ ./src/
 COPY tests/ ./tests/
@@ -16,9 +16,9 @@ CMD ["pytest", "-q"]
 
 FROM python-base AS sdk-builder
 
-ARG FUBON_SDK_URL=https://www.fbs.com.tw/TradeAPI_SDK/fubon_binary/fubon_neo-2.2.9-cp37-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.zip
-ARG FUBON_SDK_ZIP_SHA256=9592e7afb9eba2412ac4a5852df0a138850f6c9803136e7dae503d3606d3b432
-ARG FUBON_SDK_WHEEL_SHA256=6cf623a601e4b42d4255e79e72d0cf60ac4d20247784bbeb8a478adfcb1864e3
+ARG FUBON_SDK_URL=https://www.fbs.com.tw/TradeAPI_SDK/fubon_binary/fubon_neo-2.5.0-cp37-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.zip
+ARG FUBON_SDK_ZIP_SHA256=22dcc0633ed9c3c77346fa27630a6d75ba74ae30426b5bd90bc59d98d389fc01
+ARG FUBON_SDK_WHEEL_SHA256=a3779adc30a73659923b33cdde20c3616ae9b4ce408282efac9a387e641800df
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl unzip \
@@ -31,7 +31,7 @@ RUN set -eu; \
     printf '%s  %s\n' "$FUBON_SDK_ZIP_SHA256" /tmp/fubon-sdk.zip | sha256sum --check --strict; \
     mkdir /tmp/fubon-sdk; \
     unzip -q /tmp/fubon-sdk.zip -d /tmp/fubon-sdk; \
-    wheel="$(find /tmp/fubon-sdk -type f -name 'fubon_neo-2.2.9-*.whl')"; \
+    wheel="$(find /tmp/fubon-sdk -type f -name 'fubon_neo-2.5.0-*.whl')"; \
     test -n "$wheel"; \
     test "$(find /tmp/fubon-sdk -type f -name '*.whl' | wc -l)" -eq 1; \
     printf '%s  %s\n' "$FUBON_SDK_WHEEL_SHA256" "$wheel" | sha256sum --check --strict; \

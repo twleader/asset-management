@@ -206,7 +206,7 @@ def enabled(tmp_path):
 @pytest.mark.parametrize("mode", ["pre_open_error", "no_callback", "authenticating"])
 def test_pinned_sdk_failure_exits_connect_and_replaces_client_without_leaked_spinner(
         tmp_path, monkeypatch, caplog, mode):
-    # Exercise real 2.5.0rc5 connect(), including the unbounded PENDING loop.
+    # Exercise real 2.8.0 connect(), including the unbounded PENDING loop.
     # Stub only network I/O and capture whether the owner really exited.
     old = WebSocketClient(url="wss://offline.invalid", sdk_token="not-real")
     entered = threading.Event()
