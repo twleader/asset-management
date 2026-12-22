@@ -13,6 +13,7 @@ public enum FubonOutcome {
     BROKER_MISSING,
     DRY_RUN,
     SUCCESS,
+    PARTIAL_SUCCESS,
     EMPTY_CLEARED,
     CACHE_UPDATE_FAILED,
     ROLLED_BACK

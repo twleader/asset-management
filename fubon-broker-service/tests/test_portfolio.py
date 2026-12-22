@@ -293,3 +293,69 @@ def test_null_accounting_data_is_not_empty_proof():
     gateway.pair = replace(gateway.pair, inventories=response(None))
     with pytest.raises(PortfolioError, match="ACCOUNTING_DATA_NOT_LIST"):
         PortfolioService(gateway, now=lambda: NOW).read()
+
+
+def test_accept_unreconciled_holds_only_mismatched_codes_in_order():
+    result = service(
+        [inventory_row(code="2454"), inventory_row(), inventory_row(code="00719B", board=5, odd=0)],
+        [
+            unrealized_row(code="2454", qty=4),
+            unrealized_row(),
+            # Held rows are not cost-checked: the unrealized side can be zero shares without a cost.
+            unrealized_row(code="00719B", qty=0, cost=None),
+        ],
+    ).read(accept_unreconciled=True)
+
+    assert result["positions"] == [{"stockCode": "2330", "shares": 3, "costPrice": "12.345"}]
+    assert result["unreconciledCodes"] == ["00719B", "2454"]
+    assert result["emptyConfirmed"] is False
+    assert result["reason"] is None
+
+
+def test_accept_unreconciled_without_mismatch_only_adds_an_empty_list():
+    pair = ([inventory_row()], [unrealized_row()])
+    strict = service(*pair).read()
+    assert "unreconciledCodes" not in strict
+    assert service(*pair).read(accept_unreconciled=True) == {**strict, "unreconciledCodes": []}
+
+
+@pytest.mark.parametrize(
+    ("inventories", "unrealized"),
+    [
+        ([inventory_row()], [unrealized_row(qty=4)]),
+        (
+            [inventory_row(), inventory_row(code="2317", board=0, odd=0)],
+            [unrealized_row(qty=4), unrealized_row(code="2317", qty=0, cost=None)],
+        ),
+    ],
+    ids=["all-mismatched", "matched-rows-are-all-zero"],
+)
+def test_accept_unreconciled_requires_one_positive_matched_position(inventories, unrealized):
+    with pytest.raises(PortfolioError, match="QUANTITY_MISMATCH"):
+        service(inventories, unrealized).read(accept_unreconciled=True)
+
+
+@pytest.mark.parametrize(
+    ("inventory", "unrealized", "reason"),
+    [
+        (inventory_row(order_type="Margin"), unrealized_row(order_type="Margin", qty=4), "UNSUPPORTED_POSITION_TYPE"),
+        (inventory_row(), unrealized_row(buy_sell="Sell", qty=4), "UNSUPPORTED_POSITION_TYPE"),
+        (inventory_row(), unrealized_row(code="2454", qty=4), "IDENTITY_SET_MISMATCH"),
+        (inventory_row(), unrealized_row(qty=10_000_000_000), "INTEGER_RANGE_EXCEEDED"),
+        (inventory_row(date="2026/08/20"), unrealized_row(qty=4), "STALE_SOURCE_DATE"),
+        (inventory_row(account_number="WRONG"), unrealized_row(qty=4), "WRONG_SOURCE_ACCOUNT"),
+    ],
+)
+def test_accept_unreconciled_keeps_every_other_check_batch_wide(inventory, unrealized, reason):
+    with pytest.raises(PortfolioError, match=reason):
+        service(
+            [inventory_row(code="0050"), inventory], [unrealized_row(code="0050"), unrealized]
+        ).read(accept_unreconciled=True)
+
+
+def test_direct_normalize_stays_strict():
+    gateway = Gateway(
+        [inventory_row(), inventory_row(code="2317")], [unrealized_row(), unrealized_row(code="2317", qty=4)]
+    )
+    with pytest.raises(PortfolioError, match="QUANTITY_MISMATCH"):
+        PortfolioService(gateway, now=lambda: NOW).normalize(gateway.pair, date(2026, 8, 21))

@@ -6,11 +6,15 @@ import com.steven.assets.model.BrokerEntity;
 import com.steven.assets.repository.AssetSnapshotRepository;
 import com.steven.assets.repository.BrokerRepository;
 import com.steven.assets.repository.StockRepository;
+import com.steven.assets.service.HoldingCostCachePort;
 import com.steven.assets.service.MarketDataService;
 import com.steven.assets.service.UserAdminService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -19,15 +23,19 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -115,7 +123,7 @@ class FubonInventorySyncServiceTest {
         ready();
         FubonDtos.PortfolioResponse stale = new FubonDtos.PortfolioResponse(
                 "batch-1", TODAY.minusDays(1), "abcdefabcdefabcd", false,
-                List.of(position("2330")), null, Map.of());
+                List.of(position("2330")), null, Map.of(), List.of());
         when(brokerClient.readPortfolio()).thenReturn(FubonDtos.CallResult.success(stale));
 
         FubonDtos.SyncResponse result = service.syncManual(true);
@@ -210,7 +218,7 @@ class FubonInventorySyncServiceTest {
                 .thenReturn(Optional.of(snapshot));
         when(brokerRepository.findByCode("fubon")).thenReturn(Optional.of(
                 BrokerEntity.builder().code("fubon").active(true).build()));
-        when(writer.replace(eq(9L), eq(7L), eq(TODAY), anyList(), eq(false)))
+        when(writer.replace(eq(9L), eq(7L), eq(TODAY), anyList(), eq(false), eq(List.of())))
                 .thenReturn(new FubonInventoryWriter.CommitResult(7L, 1, false));
 
         FubonDtos.SyncResponse result = service.syncManual(false);
@@ -220,7 +228,7 @@ class FubonInventorySyncServiceTest {
         assertThat(result.replaceCount()).isEqualTo(1);
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<FubonInventoryWriter.PreparedPosition>> captor = ArgumentCaptor.forClass(List.class);
-        verify(writer).replace(eq(9L), eq(7L), eq(TODAY), captor.capture(), eq(false));
+        verify(writer).replace(eq(9L), eq(7L), eq(TODAY), captor.capture(), eq(false), eq(List.of()));
         assertThat(captor.getValue()).singleElement().satisfies(position -> {
             assertThat(position.stockCode()).isEqualTo("2330");
             assertThat(position.shares()).isEqualTo(3);
@@ -243,7 +251,7 @@ class FubonInventorySyncServiceTest {
                 AssetSnapshot.builder().id(7L).ownerUserId(9L).snapshotDate(TODAY).build()));
         when(brokerRepository.findByCode("fubon")).thenReturn(Optional.of(
                 BrokerEntity.builder().code("fubon").active(true).build()));
-        when(writer.replace(9L, 7L, TODAY, List.of(), true))
+        when(writer.replace(9L, 7L, TODAY, List.of(), true, List.of()))
                 .thenReturn(new FubonInventoryWriter.CommitResult(7L, 0, true));
 
         FubonDtos.SyncResponse result = service.syncManual(false);
@@ -262,7 +270,108 @@ class FubonInventorySyncServiceTest {
         when(userAdminService.configuredAdmin()).thenReturn(Optional.empty());
 
         assertThat(service.syncManual(false).outcome()).isEqualTo(FubonOutcome.NO_OWNER);
-        verify(writer, never()).replace(any(), any(), any(), anyList(), anyBoolean());
+        verify(writer, never()).replace(any(), any(), any(), anyList(), anyBoolean(), anyList());
+    }
+
+    @Test
+    void heldCodesCommitAsPartialSuccessAndOnlyReconciledCodesAreQuoted() {
+        FubonInventorySyncService subject = heldBatchReadyToCommit(true);
+
+        FubonDtos.SyncResponse result = subject.syncManual(false);
+
+        assertThat(result.outcome()).isEqualTo(FubonOutcome.PARTIAL_SUCCESS);
+        assertThat(result.reason()).isEqualTo("SYNC_COMMITTED_WITH_HELD_POSITIONS");
+        assertThat(result.heldCodes()).containsExactly("00719B", "009826");
+        assertThat(result.positionCount()).isEqualTo(1);
+        verify(brokerClient).readTwQuotes(List.of("2330"));
+        verify(writer).replace(eq(9L), eq(7L), eq(TODAY), anyList(), eq(false), eq(List.of("00719B", "009826")));
+    }
+
+    @Test
+    void cacheFailureTakesPrecedenceOverPartialSuccessAndStillNamesHeldCodes() {
+        FubonDtos.SyncResponse result = heldBatchReadyToCommit(false).syncManual(false);
+
+        assertThat(result.outcome()).isEqualTo(FubonOutcome.CACHE_UPDATE_FAILED);
+        assertThat(result.heldCodes()).containsExactly("00719B", "009826");
+    }
+
+    @Test
+    void dryRunAndQuoteFailureWithHeldCodesKeepTheirOutcomeAndNameThem() {
+        ready();
+        when(brokerClient.readPortfolio()).thenReturn(FubonDtos.CallResult.success(
+                heldPortfolio(false, List.of(position("2330")), List.of("009826"))));
+        when(marketDataService.isTwTradingDayKnown(TODAY)).thenReturn(Optional.of(true));
+        when(brokerClient.readTwQuotes(List.of("2330")))
+                .thenReturn(FubonDtos.CallResult.success(quoteBatch(quote(TODAY, "2330"))))
+                .thenReturn(FubonDtos.CallResult.failure("ADAPTER_5XX"));
+
+        FubonDtos.SyncResponse dryRun = service.syncManual(true);
+        FubonDtos.SyncResponse quoteFailed = service.syncManual(false);
+
+        assertThat(dryRun.outcome()).isEqualTo(FubonOutcome.DRY_RUN);
+        assertThat(dryRun.heldCodes()).containsExactly("009826");
+        assertThat(quoteFailed.outcome()).isEqualTo(FubonOutcome.QUOTE_FAILED);
+        assertThat(quoteFailed.heldCodes()).containsExactly("009826");
+        verifyNoInteractions(writer);
+    }
+
+    static Stream<Arguments> invalidHeldBatches() {
+        FubonDtos.Position tsmc = new FubonDtos.Position("2330", 3, CanonicalFubonDecimal.parsePositive("12.345"));
+        List<String> hundred = IntStream.range(0, 100).mapToObj(i -> "%04d".formatted(i)).toList();
+        return Stream.of(
+                Arguments.of("lowercase", false, List.of(tsmc), List.of("00719b")),
+                Arguments.of("null code", false, List.of(tsmc), Collections.singletonList(null)),
+                Arguments.of("duplicate", false, List.of(tsmc), List.of("009826", "009826")),
+                Arguments.of("overlap", false, List.of(tsmc), List.of("2330")),
+                Arguments.of("no positions", false, List.of(), List.of("009826")),
+                Arguments.of("empty confirmed", true, List.of(), List.of("009826")),
+                Arguments.of("empty confirmed with positions", true, List.of(tsmc), List.of("009826")),
+                Arguments.of("over combined limit", false, List.of(tsmc), hundred));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidHeldBatches")
+    void invalidHeldCodesRejectTheWholeBatch(
+            String name, boolean emptyConfirmed, List<FubonDtos.Position> positions, List<String> held) {
+        ready();
+        when(brokerClient.readPortfolio()).thenReturn(FubonDtos.CallResult.success(
+                heldPortfolio(emptyConfirmed, positions, held)));
+
+        FubonDtos.SyncResponse result = service.syncManual(false);
+
+        assertThat(result.outcome()).isEqualTo(FubonOutcome.RECONCILE_FAILED);
+        assertThat(result.reason()).isEqualTo("INVALID_PORTFOLIO_BATCH");
+        assertThat(result.heldCodes()).isEmpty();
+        verify(brokerClient, never()).readTwQuotes(anyList());
+        verifyNoInteractions(marketDataService, writer);
+    }
+
+    private FubonInventorySyncService heldBatchReadyToCommit(boolean cachePublished) {
+        HoldingCostCachePort cache = mock(HoldingCostCachePort.class);
+        when(cache.publish(any())).thenReturn(cachePublished);
+        ready();
+        when(brokerClient.readPortfolio()).thenReturn(FubonDtos.CallResult.success(
+                heldPortfolio(false, List.of(position("2330")), List.of("00719B", "009826"))));
+        when(marketDataService.isTwTradingDayKnown(TODAY)).thenReturn(Optional.of(true));
+        when(brokerClient.readTwQuotes(List.of("2330")))
+                .thenReturn(FubonDtos.CallResult.success(quoteBatch(quote(TODAY, "2330"))));
+        when(userAdminService.configuredAdmin()).thenReturn(Optional.of(AppUser.builder()
+                .id(9L).role(AppUser.ROLE_ADMIN).status(AppUser.STATUS_ACTIVE).build()));
+        when(snapshotRepository.findLatestForFubonConfiguredOwner(9L)).thenReturn(Optional.of(
+                AssetSnapshot.builder().id(7L).ownerUserId(9L).snapshotDate(TODAY).build()));
+        when(brokerRepository.findByCode("fubon")).thenReturn(Optional.of(
+                BrokerEntity.builder().code("fubon").active(true).build()));
+        when(writer.replace(any(), any(), any(), anyList(), anyBoolean(), anyList()))
+                .thenReturn(new FubonInventoryWriter.CommitResult(7L, 1, false));
+        return new FubonInventorySyncService(configState, brokerClient, marketDataService, userAdminService,
+                snapshotRepository, brokerRepository, stockRepository, writer, counters,
+                Clock.fixed(Instant.parse("2026-08-21T04:00:00Z"), ZoneOffset.UTC), true, cache);
+    }
+
+    private static FubonDtos.PortfolioResponse heldPortfolio(
+            boolean emptyConfirmed, List<FubonDtos.Position> positions, List<String> held) {
+        return new FubonDtos.PortfolioResponse("batch-1", TODAY, "abcdefabcdefabcd",
+                emptyConfirmed, positions, null, Map.of(), held);
     }
 
     private void ready() {

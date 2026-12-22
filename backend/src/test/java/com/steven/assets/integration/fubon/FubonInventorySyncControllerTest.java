@@ -67,6 +67,6 @@ class FubonInventorySyncControllerTest {
 
     private FubonDtos.SyncResponse response(boolean dryRun) {
         return new FubonDtos.SyncResponse(FubonOutcome.DRY_RUN, dryRun, "batch-1",
-                1, 0, null, "DRY_RUN_COMPLETE", Map.of());
+                1, 0, null, "DRY_RUN_COMPLETE", java.util.List.of(), Map.of());
     }
 }

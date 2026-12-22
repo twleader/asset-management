@@ -87,6 +87,7 @@ install_log_redaction(
 class PortfolioReadRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     dryRun: StrictBool
+    acceptUnreconciled: StrictBool = False
 
     @field_validator("dryRun")
     @classmethod
@@ -456,11 +457,16 @@ def create_app(
 
     @application.post("/internal/portfolio/read")
     def portfolio_read(
-        _request: PortfolioReadRequest,
+        request: PortfolioReadRequest,
         _config: ConfigSnapshot = Depends(authorize),
     ) -> dict[str, object]:
         try:
-            result = portfolio.read()
+            result = portfolio.read(accept_unreconciled=request.acceptUnreconciled)
+            held_codes = result.get("unreconciledCodes")
+            if held_codes:
+                logger.warning(
+                    "Fubon portfolio positions held reason=QUANTITY_MISMATCH codes=%s", ",".join(held_codes)
+                )
             outcome_counters.increment(Outcome.DRY_RUN)
             result["counters"] = outcome_counters.snapshot()
             return result

@@ -8,6 +8,7 @@ import com.steven.assets.apierrorlog.ApiErrorLogRecorder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.web.reactive.function.client.WebClient;
 
 import java.io.IOException;
@@ -21,7 +22,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -58,7 +62,52 @@ class FubonHttpClientTest {
         assertThat(result.body().emptyConfirmed()).isTrue();
         assertThat(result.body().counters()).containsEntry("DRY_RUN", 1L);
         assertThat(seenToken.get()).isEqualTo("shared-token");
-        assertThat(seenBody.get()).isEqualTo("{\"dryRun\":true}");
+        assertThat(seenBody.get()).isEqualTo("{\"dryRun\":true,\"acceptUnreconciled\":true}");
+        // The fixture omits unreconciledCodes, as an adapter without held-position support would.
+        assertThat(result.body().unreconciledCodes()).isEmpty();
+    }
+
+    @Test
+    void heldPortfolioSucceedsAndRecordsOneApiErrorWithoutCodes() {
+        ApiErrorLogRecorder recorder = mock(ApiErrorLogRecorder.class);
+        server.createContext("/internal/portfolio/read", exchange -> respond(exchange, 200, """
+                {"batchId":"batch-1","queryDate":"2026-08-21","accountFingerprint":"abcdefabcdefabcd",
+                 "emptyConfirmed":false,"positions":[{"stockCode":"2330","shares":3,"costPrice":"12.345"}],
+                 "reason":null,"counters":{},"unreconciledCodes":["009826"]}
+                """));
+
+        var result = client(recorder).readPortfolio();
+
+        assertThat(result.success()).isTrue();
+        assertThat(result.body().unreconciledCodes()).containsExactly("009826");
+        ArgumentCaptor<Throwable> failure = ArgumentCaptor.forClass(Throwable.class);
+        verify(recorder).record(failure.capture(), any(), eq("FUBON_PORTFOLIO_READ"), any(), any());
+        assertThat(failure.getValue()).hasMessageContaining("reason=QUANTITY_MISMATCH_HELD");
+        assertThat(failure.getValue().getMessage()).doesNotContain("009826");
+    }
+
+    @Test
+    void nullOrEmptyUnreconciledCodesAreEmptyAndNotRecorded() {
+        ApiErrorLogRecorder recorder = mock(ApiErrorLogRecorder.class);
+        for (String codes : List.of("null", "[]")) {
+            server.createContext("/internal/portfolio/read", exchange -> respond(exchange, 200, """
+                    {"batchId":"batch-1","queryDate":"2026-08-21","accountFingerprint":"abcdefabcdefabcd",
+                     "emptyConfirmed":true,"positions":[],"reason":null,"counters":{},"unreconciledCodes":%s}
+                    """.formatted(codes)));
+            var result = client(recorder).readPortfolio();
+            assertThat(result.success()).isTrue();
+            assertThat(result.body().unreconciledCodes()).isEmpty();
+            server.removeContext("/internal/portfolio/read");
+        }
+        verifyNoInteractions(recorder);
+    }
+
+    @Test
+    void adapterRejectingTheNewRequestFieldIsAReadFailure() {
+        server.createContext("/internal/portfolio/read", exchange -> respond(exchange, 400, "{}"));
+        var result = client(FubonConfigState.State.READY, "shared-token").readPortfolio();
+        assertThat(result.success()).isFalse();
+        assertThat(result.reason()).isEqualTo("ADAPTER_4XX");
     }
 
     @Test
@@ -166,6 +215,13 @@ class FubonHttpClientTest {
         assertThat(client.readFilledTrades(LocalDate.of(2026, 9, 7), LocalDate.of(2026, 9, 6)).reason()).isEqualTo("INVALID_REQUEST");
 
         verifyNoInteractions(recorder);
+    }
+
+    private FubonHttpClient client(ApiErrorLogRecorder recorder) {
+        FubonConfigState config = mock(FubonConfigState.class);
+        when(config.snapshot()).thenReturn(new FubonConfigState.Snapshot(FubonConfigState.State.READY, "shared-token", "READY"));
+        return new FubonHttpClient(WebClient.builder().baseUrl(baseUrl).build(), config, Duration.ofSeconds(2),
+                FubonAccountingFixtures.CLOCK, recorder);
     }
 
     private FubonHttpClient client(FubonConfigState.State state, String token) {

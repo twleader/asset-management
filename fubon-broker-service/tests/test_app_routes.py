@@ -12,13 +12,14 @@ from fubon_broker_service.app import create_app
 from fubon_broker_service.bank_balance import BankBalanceError
 from fubon_broker_service.config import ConfigLoader
 from fubon_broker_service.etf_holdings import EtfHoldingsService
+from fubon_broker_service.portfolio import PortfolioService
 from fubon_broker_service.realized_gain import RealizedGainError
 from fubon_broker_service.redaction import redact, redact_mapping
-from fubon_broker_service.sdk_gateway import SdkCallError
+from fubon_broker_service.sdk_gateway import AccountingPair, SdkCallError, SelectedAccount
 from fubon_broker_service.settlement import SettlementError
 from fubon_broker_service.trades import TradeReadError
 
-from helpers import TOKEN, fixed_now, ready_config
+from helpers import TOKEN, account, fixed_now, inventory_row, ready_config, response as sdk_response, unrealized_row
 
 
 class Gateway:
@@ -37,9 +38,11 @@ class Gateway:
 class Portfolio:
     def __init__(self):
         self.calls = 0
+        self.accept_unreconciled = []
 
-    def read(self):
+    def read(self, accept_unreconciled=False):
         self.calls += 1
+        self.accept_unreconciled.append(accept_unreconciled)
         return {
             "batchId": "batch",
             "queryDate": "2026-08-21",
@@ -92,7 +95,7 @@ class EtfHoldings:
 
 
 class ExplodingPortfolio:
-    def read(self):
+    def read(self, accept_unreconciled=False):
         raise RuntimeError("TEST_PERSONAL_ID_SENTINEL TEST_API_KEY_SENTINEL")
 
 
@@ -442,6 +445,94 @@ def test_portfolio_has_no_commit_mode_and_invalid_requests_are_400(tmp_path):
             json={"dryRun": True, "personalId": "forbidden"},
         ).status_code == 400
     assert portfolio.calls == 0
+
+
+@pytest.mark.parametrize("value", ["true", 1, 0, None, []])
+def test_portfolio_accept_unreconciled_must_be_a_json_boolean(tmp_path, value):
+    client, _gateway, portfolio, *_rest = client_for(ready_config(tmp_path))
+    with client:
+        response = client.post(
+            "/internal/portfolio/read",
+            headers={"X-Internal-Service-Token": TOKEN},
+            json={"dryRun": True, "acceptUnreconciled": value},
+        )
+    assert response.status_code == 400
+    assert portfolio.calls == 0
+
+
+def test_portfolio_accept_unreconciled_is_opt_in(tmp_path):
+    client, _gateway, portfolio, *_rest = client_for(ready_config(tmp_path))
+    headers = {"X-Internal-Service-Token": TOKEN}
+    with client:
+        for extra in ({}, {"acceptUnreconciled": False}, {"acceptUnreconciled": True}):
+            assert client.post(
+                "/internal/portfolio/read", headers=headers, json={"dryRun": True, **extra}
+            ).status_code == 200
+    assert portfolio.accept_unreconciled == [False, False, True]
+
+
+def real_portfolio_client(tmp_path, inventories, unrealized):
+    gateway = Gateway()
+    gateway.read_accounting_pair = lambda: AccountingPair(
+        sdk_response(inventories),
+        sdk_response(unrealized),
+        SelectedAccount(account(), "001", "00001234567"),
+        TOKEN,
+    )
+    portfolio = PortfolioService(gateway, now=fixed_now)
+    return TestClient(create_app(ready_config(tmp_path), gateway, portfolio, Quotes(), Trades()))
+
+
+MISMATCHED_PAIR = (
+    [inventory_row(), inventory_row(code="009826", board=21_777, odd=0)],
+    [unrealized_row(), unrealized_row(code="009826", qty=18_666, cost="47.89")],
+)
+
+
+@pytest.mark.parametrize("extra", [{}, {"acceptUnreconciled": False}])
+def test_portfolio_quantity_mismatch_stays_503_without_opt_in(tmp_path, extra):
+    with real_portfolio_client(tmp_path, *MISMATCHED_PAIR) as client:
+        response = client.post(
+            "/internal/portfolio/read",
+            headers={"X-Internal-Service-Token": TOKEN},
+            json={"dryRun": True, **extra},
+        )
+    assert response.status_code == 503
+    assert response.json() == {"detail": {"reason": "QUANTITY_MISMATCH"}}
+
+
+def test_portfolio_opt_in_returns_held_codes_only_and_logs_no_sensitive_values(tmp_path, caplog):
+    with caplog.at_level(logging.WARNING), real_portfolio_client(tmp_path, *MISMATCHED_PAIR) as client:
+        response = client.post(
+            "/internal/portfolio/read",
+            headers={"X-Internal-Service-Token": TOKEN},
+            json={"dryRun": True, "acceptUnreconciled": True},
+        )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["positions"] == [{"stockCode": "2330", "shares": 3, "costPrice": "12.345"}]
+    assert body["unreconciledCodes"] == ["009826"]
+    assert body["emptyConfirmed"] is False
+    for held_value in ("21777", "18666", "47.89"):
+        assert held_value not in response.text
+
+    messages = [r.getMessage() for r in caplog.records if r.name == "fubon_broker_service.app"]
+    # Exact text: no shares, account, branch or cost can be present.
+    assert messages == ["Fubon portfolio positions held reason=QUANTITY_MISMATCH codes=009826"]
+
+
+def test_portfolio_opt_in_without_mismatch_returns_empty_list_and_no_warning(tmp_path, caplog):
+    with caplog.at_level(logging.WARNING), real_portfolio_client(
+        tmp_path, [inventory_row()], [unrealized_row()]
+    ) as client:
+        response = client.post(
+            "/internal/portfolio/read",
+            headers={"X-Internal-Service-Token": TOKEN},
+            json={"dryRun": True, "acceptUnreconciled": True},
+        )
+    assert response.status_code == 200
+    assert response.json()["unreconciledCodes"] == []
+    assert not [r for r in caplog.records if r.name == "fubon_broker_service.app"]
 
 
 def test_etf_holdings_request_body_validation_matrix(tmp_path):

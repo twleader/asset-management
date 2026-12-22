@@ -88,10 +88,10 @@ class FubonSnapshotLockPostgresTest {
         try {
             var partialReturn = new FubonInventoryWriter.PreparedPosition(
                     "2330", 101, new BigDecimal("10"), new BigDecimal("11"), "台積電");
-            writer.replace(9L, snapshotId, TODAY, List.of(partialReturn), false);
+            writer.replace(9L, snapshotId, TODAY, List.of(partialReturn), false, List.of());
             var originalCash = new FubonInventoryWriter.PreparedPosition(
                     "2330", 1, new BigDecimal("10"), new BigDecimal("11"), "台積電");
-            writer.replace(9L, snapshotId, TODAY, List.of(originalCash), false);
+            writer.replace(9L, snapshotId, TODAY, List.of(originalCash), false, List.of());
 
             transaction.executeWithoutResult(status -> {
                 var persisted = lentHoldings.findBySnapshotIdOrderByStockCode(snapshotId).getFirst();
@@ -341,7 +341,7 @@ class FubonSnapshotLockPostgresTest {
                         "2330", 3, new BigDecimal("12.345"), new BigDecimal("20"), "台積電"),
                 new FubonInventoryWriter.PreparedPosition(
                         "9999", 9_999_999_999L, new BigDecimal("1000000000"),
-                        new BigDecimal("1000000000"), "溢位筆")), false))
+                        new BigDecimal("1000000000"), "溢位筆")), false, List.of()))
                 .isInstanceOf(FubonInventoryWriter.CommitRejected.class)
                 .hasMessage("MONEY_PRECISION_EXCEEDED");
 
@@ -356,6 +356,68 @@ class FubonSnapshotLockPostgresTest {
             assertThat(unchanged.getTotalStockValue()).isEqualByComparingTo("60");
             assertThat(unchanged.getTotalAssets()).isEqualByComparingTo("60");
         });
+    }
+
+    @Test
+    void heldRowsAndTheirLoanRecordSurviveCommitUnchangedWhileOtherRowsUpdate() {
+        var transaction = new TransactionTemplate(transactionManager);
+        List<Long> heldIds = new ArrayList<>();
+        transaction.executeWithoutResult(status -> {
+            AssetSnapshot current = snapshotRepository.findById(snapshotId).orElseThrow();
+            for (int i = 0; i < 2; i++) {
+                StockHolding row = holding(current, "00719B", fubon, "300", "290");
+                row.setShares(new BigDecimal("5000"));
+                row.setEstimatedDividend(new BigDecimal("7"));
+                row.setDividendRate(new BigDecimal("0.04"));
+                row.setTransactionType("買");
+                row.setTransactionDate(TODAY.minusDays(30 + i));
+                row.setDisplayOrder(8);
+                current.getStocks().add(row);
+            }
+            current.getStocks().add(holding(current, "1101", fubon, "70", "60"));
+            snapshotRepository.saveAndFlush(current);
+            current.getStocks().stream().filter(row -> "00719B".equals(row.getStockCode()))
+                    .map(StockHolding::getId).forEach(heldIds::add);
+            var loan = new FubonLentHolding(snapshotId, "00719B");
+            FubonLentHoldingConfirmation.confirm(loan, 5000, 10000, CLOCK.instant());
+            lentHoldings.save(loan);
+        });
+        try {
+            writer.replace(9L, snapshotId, TODAY, List.of(new FubonInventoryWriter.PreparedPosition(
+                    "2330", 3, new BigDecimal("12.345"), new BigDecimal("20"), "台積電")), false,
+                    List.of("00719B", "009826"));
+
+            transaction.executeWithoutResult(status -> {
+                entityManager.clear();
+                AssetSnapshot reloaded = snapshotRepository.findById(snapshotId).orElseThrow();
+                assertThat(reloaded.getStocks()).extracting(StockHolding::getStockCode)
+                        .containsExactlyInAnyOrder("2330", "0050", "00719B", "00719B");
+                List<StockHolding> held = reloaded.getStocks().stream()
+                        .filter(row -> "00719B".equals(row.getStockCode())).toList();
+                assertThat(held).extracting(StockHolding::getId).containsExactlyInAnyOrderElementsOf(heldIds);
+                assertThat(held).extracting(StockHolding::getTransactionDate)
+                        .containsExactlyInAnyOrder(TODAY.minusDays(30), TODAY.minusDays(31));
+                assertThat(held).allSatisfy(row -> {
+                    assertThat(row.getShares()).isEqualByComparingTo("5000");
+                    assertThat(row.getInvestmentCost()).isEqualByComparingTo("290");
+                    assertThat(row.getCurrentValue()).isEqualByComparingTo("300");
+                    assertThat(row.getEstimatedDividend()).isEqualByComparingTo("7");
+                    assertThat(row.getDividendRate()).isEqualByComparingTo("0.04");
+                    assertThat(row.getTransactionType()).isEqualTo("買");
+                    assertThat(row.getDisplayOrder()).isEqualTo(8);
+                });
+                assertThat(reloaded.getStocks()).filteredOn(row -> "2330".equals(row.getStockCode()))
+                        .singleElement().satisfies(row -> assertThat(row.getShares()).isEqualByComparingTo("3"));
+                assertThat(reloaded.getTotalStockValue()).isEqualByComparingTo("710");
+                assertTotalsMatchChildren(reloaded);
+                var loan = lentHoldings.findBySnapshotIdOrderByStockCode(snapshotId).getFirst();
+                assertThat(loan.isRequiresReconfirmation()).isFalse();
+                assertThat(loan.getRevision()).isEqualTo(1);
+            });
+        } finally {
+            transaction.executeWithoutResult(status ->
+                    lentHoldings.findBySnapshotIdOrderByStockCode(snapshotId).forEach(entityManager::remove));
+        }
     }
 
     private void seed(LocalDate date, Long ownerUserId) {
@@ -497,7 +559,7 @@ class FubonSnapshotLockPostgresTest {
     private void replaceFubon() {
         writer.replace(9L, snapshotId, TODAY, List.of(
                 new FubonInventoryWriter.PreparedPosition(
-                        "2330", 3, new BigDecimal("12.345"), new BigDecimal("20"), "台積電")), false);
+                        "2330", 3, new BigDecimal("12.345"), new BigDecimal("20"), "台積電")), false, List.of());
     }
 
     private void fullUpdateForRace() {

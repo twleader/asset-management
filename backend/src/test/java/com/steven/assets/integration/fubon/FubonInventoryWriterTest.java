@@ -10,6 +10,7 @@ import com.steven.assets.repository.BrokerRepository;
 import com.steven.assets.repository.FubonLentHoldingRepository;
 import com.steven.assets.service.AssetSnapshotMutationLock;
 import com.steven.assets.service.FubonLentHoldingConfirmation;
+import com.steven.assets.service.HoldingCostSnapshot;
 import com.steven.assets.service.SnapshotAggregateCalculator;
 import com.steven.assets.service.UserAdminService;
 import org.junit.jupiter.api.BeforeEach;
@@ -80,11 +81,11 @@ class FubonInventoryWriterTest {
         when(lentHoldings.findBySnapshotIdOrderByStockCode(7L)).thenReturn(List.of(holding));
         var partialReturn = new FubonInventoryWriter.PreparedPosition(
                 "00912B", 2500, new BigDecimal("32"), new BigDecimal("34"), "合成債券");
-        writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(partialReturn), false);
+        writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(partialReturn), false, List.of());
 
         var reverted = new FubonInventoryWriter.PreparedPosition(
                 "00912B", 2000, new BigDecimal("32"), new BigDecimal("34"), "合成債券");
-        writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(reverted), false);
+        writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(reverted), false, List.of());
 
         assertThat(holding.isRequiresReconfirmation()).isTrue();
         assertThat(holding.getRevision()).isEqualTo(2);
@@ -100,7 +101,7 @@ class FubonInventoryWriterTest {
 
         FubonInventoryWriter.CommitResult result = writer.replace(9L, 7L, snapshot.getSnapshotDate(),
                 List.of(new FubonInventoryWriter.PreparedPosition(
-                        "2330", 3, new BigDecimal("12.345"), new BigDecimal("20"), "台積電")), false);
+                        "2330", 3, new BigDecimal("12.345"), new BigDecimal("20"), "台積電")), false, List.of());
 
         assertThat(result.snapshotId()).isEqualTo(7L);
         assertThat(result.replaceCount()).isEqualTo(1);
@@ -139,7 +140,7 @@ class FubonInventoryWriterTest {
 
         writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(
                 new FubonInventoryWriter.PreparedPosition("0056", 2, new BigDecimal("30"), new BigDecimal("45"), "元大高股息"),
-                new FubonInventoryWriter.PreparedPosition("2330", 1, BigDecimal.TEN, new BigDecimal("15"), "台積電")), false);
+                new FubonInventoryWriter.PreparedPosition("2330", 1, BigDecimal.TEN, new BigDecimal("15"), "台積電")), false, List.of());
 
         assertThat(snapshot.getStocks()).containsExactlyInAnyOrder(reduced, unchanged, otherBroker, otherMarket);
         assertThat(reduced.getTransactionDate()).isEqualTo(snapshot.getSnapshotDate());
@@ -164,7 +165,7 @@ class FubonInventoryWriterTest {
         snapshot.getStocks().addAll(List.of(first, second));
 
         writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(new FubonInventoryWriter.PreparedPosition(
-                "2330", incomingShares, BigDecimal.TEN, new BigDecimal("20"), "台積電")), false);
+                "2330", incomingShares, BigDecimal.TEN, new BigDecimal("20"), "台積電")), false, List.of());
 
         assertThat(snapshot.getStocks()).singleElement()
                 .extracting(StockHolding::getTransactionDate).isEqualTo(expectedDate);
@@ -179,7 +180,7 @@ class FubonInventoryWriterTest {
                 holding("2330", fubon, "100", "90", null, null, 1)));
 
         FubonInventoryWriter.CommitResult result = writer.replace(
-                9L, 7L, snapshot.getSnapshotDate(), List.of(), true);
+                9L, 7L, snapshot.getSnapshotDate(), List.of(), true, List.of());
 
         assertThat(result.emptyCleared()).isTrue();
         assertThat(snapshot.getStocks()).containsExactly(preserved);
@@ -194,7 +195,7 @@ class FubonInventoryWriterTest {
 
         writer.replace(9L, 7L, snapshot.getSnapshotDate(),
                 List.of(new FubonInventoryWriter.PreparedPosition(
-                        "2330", 2, new BigDecimal("50"), new BigDecimal("60"), "台積電")), false);
+                        "2330", 2, new BigDecimal("50"), new BigDecimal("60"), "台積電")), false, List.of());
 
         StockHolding mapped = snapshot.getStocks().getFirst();
         assertThat(mapped.getDividendRate()).isNull();
@@ -206,7 +207,7 @@ class FubonInventoryWriterTest {
     void firstInventoryRowUsesSourceCostAndCurrentValueOverflowRollsBackBeforeSave() {
         writer.replace(9L, 7L, snapshot.getSnapshotDate(),
                 List.of(new FubonInventoryWriter.PreparedPosition(
-                        "2330", 1, new BigDecimal("999999999999999999.99"), BigDecimal.ONE, "台積電")), false);
+                        "2330", 1, new BigDecimal("999999999999999999.99"), BigDecimal.ONE, "台積電")), false, List.of());
         assertThat(snapshot.getStocks().getFirst().getInvestmentCost())
                 .isEqualByComparingTo("999999999999999999.99");
         assertThat(snapshot.getStocks().getFirst().getTransactionDate()).isEqualTo(snapshot.getSnapshotDate());
@@ -214,7 +215,7 @@ class FubonInventoryWriterTest {
         snapshot.getStocks().clear();
         assertThatThrownBy(() -> writer.replace(9L, 7L, snapshot.getSnapshotDate(),
                 List.of(new FubonInventoryWriter.PreparedPosition(
-                        "2330", 9_999_999_999L, BigDecimal.ONE, new BigDecimal("1000000000"), "台積電")), false))
+                        "2330", 9_999_999_999L, BigDecimal.ONE, new BigDecimal("1000000000"), "台積電")), false, List.of()))
                 .isInstanceOf(FubonInventoryWriter.CommitRejected.class)
                 .hasMessage("MONEY_PRECISION_EXCEEDED");
         verify(snapshotRepository).saveAndFlush(snapshot);
@@ -223,12 +224,12 @@ class FubonInventoryWriterTest {
     @Test
     void repeatedInventoryAndUnchangedQuantityMeanCorrectionReplaceRatherThanAccumulateCost() {
         var first = new FubonInventoryWriter.PreparedPosition("009826", 2000, new BigDecimal("10.06"), new BigDecimal("10.03"), "貝萊德世界股票");
-        writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(first), false);
-        writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(first), false);
+        writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(first), false, List.of());
+        writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(first), false, List.of());
         assertThat(snapshot.getStocks().getFirst().getInvestmentCost()).isEqualByComparingTo("20120");
         snapshot.getStocks().getFirst().setTransactionDate(LocalDate.of(2026, 8, 20));
         var corrected = new FubonInventoryWriter.PreparedPosition("009826", 2000, new BigDecimal("10.0612345"), new BigDecimal("10.03"), "貝萊德世界股票");
-        var committed = writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(corrected), false);
+        var committed = writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(corrected), false, List.of());
         assertThat(snapshot.getStocks().getFirst().getInvestmentCost()).isEqualByComparingTo("20122.47");
         assertThat(snapshot.getStocks().getFirst().getTransactionDate()).isEqualTo(LocalDate.of(2026, 8, 20));
         assertThat(snapshot.getTotalStockCost()).isEqualByComparingTo("20122");
@@ -241,16 +242,93 @@ class FubonInventoryWriterTest {
     void legalOperandsWhoseCostProductOverflowsAreRejectedBeforePersistence() {
         assertThatThrownBy(() -> writer.replace(9L, 7L, snapshot.getSnapshotDate(),
                 List.of(new FubonInventoryWriter.PreparedPosition("2330", 9_999_999_999L,
-                        new BigDecimal("1000000000"), BigDecimal.ONE, "台積電")), false))
+                        new BigDecimal("1000000000"), BigDecimal.ONE, "台積電")), false, List.of()))
                 .isInstanceOf(FubonInventoryWriter.CommitRejected.class).hasMessage("MONEY_PRECISION_EXCEEDED");
         verify(snapshotRepository, never()).saveAndFlush(snapshot);
     }
 
     @Test
     void latestSnapshotAndBrokerAreRecheckedUnderLock() {
-        assertThatThrownBy(() -> writer.replace(9L, 8L, snapshot.getSnapshotDate(), List.of(), true))
+        assertThatThrownBy(() -> writer.replace(9L, 8L, snapshot.getSnapshotDate(), List.of(), true, List.of()))
                 .isInstanceOf(FubonInventoryWriter.CommitRejected.class)
                 .hasMessage("LATEST_SNAPSHOT_CHANGED");
+        verify(snapshotRepository, never()).saveAndFlush(snapshot);
+    }
+
+    @Test
+    void heldRowsStayUntouchedWhileReconciledRowsUpdateAndRemovedRowsDisappear() {
+        StockHolding held = holding("00719B", fubon, "300", "290", "7", "0.04", 3);
+        held.setId(501L);
+        held.setShares(new BigDecimal("10000"));
+        held.setTransactionType("買");
+        held.setTransactionDate(LocalDate.of(2026, 7, 1));
+        held.setTransactionExchangeRate(new BigDecimal("31.2"));
+        held.setOriginalCurrencyValue(new BigDecimal("11"));
+        StockHolding heldTwin = holding("00719B", fubon, "30", "29", null, null, 3);
+        heldTwin.setId(502L);
+        StockHolding updated = holding("2330", fubon, "10", "10", null, null, 1);
+        StockHolding removed = holding("1101", fubon, "50", "50", null, null, 2);
+        snapshot.getStocks().addAll(List.of(held, heldTwin, updated, removed));
+
+        var result = writer.replace(9L, 7L, snapshot.getSnapshotDate(),
+                List.of(new FubonInventoryWriter.PreparedPosition(
+                        "2330", 3, BigDecimal.TEN, new BigDecimal("20"), "台積電")), false, List.of("00719B", "009826"));
+
+        // 009826 is held but had no row, so nothing is created for it.
+        assertThat(snapshot.getStocks()).containsExactly(held, heldTwin, updated);
+        assertThat(held.getId()).isEqualTo(501L);
+        assertThat(held.getBroker()).isSameAs(fubon);
+        assertThat(held.getShares()).isEqualByComparingTo("10000");
+        assertThat(held.getInvestmentCost()).isEqualByComparingTo("290");
+        assertThat(held.getCurrentValue()).isEqualByComparingTo("300");
+        assertThat(held.getEstimatedDividend()).isEqualByComparingTo("7");
+        assertThat(held.getDividendRate()).isEqualByComparingTo("0.04");
+        assertThat(held.getCurrency()).isEqualTo("TWD");
+        assertThat(held.getOriginalCurrencyValue()).isEqualByComparingTo("11");
+        assertThat(held.getTransactionType()).isEqualTo("買");
+        assertThat(held.getTransactionDate()).isEqualTo(LocalDate.of(2026, 7, 1));
+        assertThat(held.getTransactionExchangeRate()).isEqualByComparingTo("31.2");
+        assertThat(held.getDisplayOrder()).isEqualTo(3);
+        assertThat(heldTwin.getId()).isEqualTo(502L);
+        assertThat(heldTwin.getShares()).isEqualByComparingTo("1");
+        assertThat(heldTwin.getCurrentValue()).isEqualByComparingTo("30");
+        assertThat(updated.getShares()).isEqualByComparingTo("3");
+        assertThat(snapshot.getTotalStockValue()).isEqualByComparingTo("390");
+        assertThat(snapshot.getTotalStockCost()).isEqualByComparingTo("349");
+        assertThat(result.replaceCount()).isEqualTo(1);
+        assertThat(result.costs().entries()).extracting(HoldingCostSnapshot.Entry::stockCode)
+                .containsExactly("00719B", "00719B", "2330");
+    }
+
+    @Test
+    void heldLentPositionIsNotObservedWhileOthersStillAre() {
+        var heldLoan = new FubonLentHolding(7L, "00719B");
+        FubonLentHoldingConfirmation.confirm(heldLoan, 5000, 10000, Instant.parse("2026-08-21T02:00:00Z"));
+        var otherLoan = new FubonLentHolding(7L, "2330");
+        FubonLentHoldingConfirmation.confirm(otherLoan, 1000, 2, Instant.parse("2026-08-21T02:00:00Z"));
+        when(lentHoldings.findBySnapshotIdOrderByStockCode(7L)).thenReturn(List.of(heldLoan, otherLoan));
+
+        writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(new FubonInventoryWriter.PreparedPosition(
+                "2330", 3, BigDecimal.TEN, new BigDecimal("20"), "台積電")), false, List.of("00719B"));
+
+        assertThat(heldLoan.isRequiresReconfirmation()).isFalse();
+        assertThat(heldLoan.getRevision()).isEqualTo(1);
+        assertThat(otherLoan.isRequiresReconfirmation()).isTrue();
+    }
+
+    @Test
+    void heldCodesThatOverlapPositionsOrAnEmptyProofAreRejectedBeforeMutation() {
+        StockHolding previous = holding("2330", fubon, "100", "90", null, null, 1);
+        snapshot.getStocks().add(previous);
+        assertThatThrownBy(() -> writer.replace(9L, 7L, snapshot.getSnapshotDate(),
+                List.of(new FubonInventoryWriter.PreparedPosition(
+                        "2330", 3, BigDecimal.TEN, new BigDecimal("20"), "台積電")), false, List.of("2330")))
+                .isInstanceOf(FubonInventoryWriter.CommitRejected.class).hasMessage("HELD_POSITION_OVERLAP");
+        assertThatThrownBy(() -> writer.replace(
+                9L, 7L, snapshot.getSnapshotDate(), List.of(), true, List.of("2330")))
+                .isInstanceOf(FubonInventoryWriter.CommitRejected.class).hasMessage("EMPTY_SEMANTICS_MISMATCH");
+        assertThat(snapshot.getStocks()).containsExactly(previous);
+        assertThat(previous.getShares()).isEqualByComparingTo("1");
         verify(snapshotRepository, never()).saveAndFlush(snapshot);
     }
 
@@ -273,17 +351,17 @@ class FubonInventoryWriterTest {
     @Test void identicalRefreshPreservesPersistedRowAndPriceUpdateStillRecalculatesTheSameIdentity() {
         StockHolding previous=holding("2330",fubon,"100","90",null,"0.05",1);previous.setId(91001L);snapshot.getStocks().add(previous);
         var original=new FubonInventoryWriter.PreparedPosition("2330",1,new BigDecimal("90"),new BigDecimal("100"),"台積電");
-        writer.replace(9L,7L,snapshot.getSnapshotDate(),List.of(original),false);
-        writer.replace(9L,7L,snapshot.getSnapshotDate(),List.of(original),false);
+        writer.replace(9L,7L,snapshot.getSnapshotDate(),List.of(original),false, List.of());
+        writer.replace(9L,7L,snapshot.getSnapshotDate(),List.of(original),false, List.of());
         assertThat(snapshot.getStocks()).containsExactly(previous);assertThat(snapshot.getStocks().getFirst()).isSameAs(previous);assertThat(previous.getId()).isEqualTo(91001L);
-        writer.replace(9L,7L,snapshot.getSnapshotDate(),List.of(new FubonInventoryWriter.PreparedPosition("2330",1,new BigDecimal("90"),new BigDecimal("120"),"台積電")),false);
+        writer.replace(9L,7L,snapshot.getSnapshotDate(),List.of(new FubonInventoryWriter.PreparedPosition("2330",1,new BigDecimal("90"),new BigDecimal("120"),"台積電")),false, List.of());
         assertThat(previous.getTransactionDate()).isNull();
         assertThat(snapshot.getStocks().getFirst()).isSameAs(previous);assertThat(previous.getId()).isEqualTo(91001L);assertThat(previous.getCurrentValue()).isEqualByComparingTo("120");assertThat(previous.getEstimatedDividend()).isEqualByComparingTo("6");assertThat(snapshot.getTotalAssets()).isEqualByComparingTo("120");
     }
     @Test void duplicateIncomingIdentityIsRejectedBeforeMutatingOrPersistingTheCurrentScope() {
         StockHolding previous=holding("2330",fubon,"100","90",null,null,1);previous.setId(91001L);snapshot.getStocks().add(previous);
         var position=new FubonInventoryWriter.PreparedPosition("2330",1,new BigDecimal("90"),new BigDecimal("100"),"台積電");
-        assertThatThrownBy(()->writer.replace(9L,7L,snapshot.getSnapshotDate(),List.of(position,position),false)).isInstanceOf(FubonInventoryWriter.CommitRejected.class).hasMessage("INVALID_PREPARED_POSITION");
+        assertThatThrownBy(()->writer.replace(9L,7L,snapshot.getSnapshotDate(),List.of(position,position),false, List.of())).isInstanceOf(FubonInventoryWriter.CommitRejected.class).hasMessage("INVALID_PREPARED_POSITION");
         assertThat(snapshot.getStocks()).containsExactly(previous);verify(snapshotRepository,never()).saveAndFlush(snapshot);
     }
 }
