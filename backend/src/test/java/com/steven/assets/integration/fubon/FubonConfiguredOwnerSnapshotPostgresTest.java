@@ -380,8 +380,8 @@ class FubonConfiguredOwnerSnapshotPostgresTest {
 
     @Test void deferredCommitFailureNeverPublishesCostsAndKeepsPreviousInventory() {
         tx(() -> {
-            var loan = new FubonLentHolding(snapshotId, "2330");
-            FubonLentHoldingConfirmation.confirm(loan, 200, 1, NOW);
+            var loan = new FubonLentHolding(snapshotId, fubonBroker.getId(), "2330");
+            FubonLentHoldingConfirmation.confirm(loan, 200, 1, 0, NOW);
             em.persist(loan);
             em.createNativeQuery("CREATE OR REPLACE FUNCTION reject_inventory_commit() RETURNS trigger LANGUAGE plpgsql AS "
                     + "'BEGIN RAISE EXCEPTION ''synthetic deferred cost rejection''; RETURN NEW; END'").executeUpdate();
@@ -397,7 +397,7 @@ class FubonConfiguredOwnerSnapshotPostgresTest {
                 assertThat(snapshots.findById(snapshotId).orElseThrow().getStocks().stream()
                         .filter(stock -> stock.getBroker().getCode().equals("fubon")).findFirst().orElseThrow().getInvestmentCost())
                         .isEqualByComparingTo("20");
-                var unchanged = em.find(FubonLentHolding.class, new FubonLentHolding.IdKey(snapshotId, "2330"));
+                var unchanged = em.find(FubonLentHolding.class, new FubonLentHolding.IdKey(snapshotId, fubonBroker.getId(), "2330"));
                 assertThat(unchanged.isRequiresReconfirmation()).isFalse();
                 assertThat(unchanged.getRevision()).isEqualTo(1);
                 assertThat(unchanged.getLentShares()).isEqualTo(200);
@@ -406,7 +406,7 @@ class FubonConfiguredOwnerSnapshotPostgresTest {
             tx(() -> {
                 em.createNativeQuery("DROP TRIGGER IF EXISTS reject_inventory_commit ON stock_holding").executeUpdate();
                 em.createNativeQuery("DROP FUNCTION IF EXISTS reject_inventory_commit()").executeUpdate();
-                em.remove(em.find(FubonLentHolding.class, new FubonLentHolding.IdKey(snapshotId, "2330")));
+                em.remove(em.find(FubonLentHolding.class, new FubonLentHolding.IdKey(snapshotId, fubonBroker.getId(), "2330")));
             });
         }
     }

@@ -8,7 +8,6 @@ import { createSnapshotFormReadScope } from './snapshotFormReadScope.js'
 import * as quotes from './displayQuote.js'
 import * as dates from './localDate.js'
 import * as livePrices from './livePrices.js'
-import { lentPart } from './lentHoldings.js'
 import { useSnapshotFormLentPreview } from './snapshotFormLentPreview.js'
 
 // Execute the real SFC setup and compiled render with Vue's actual reactivity.
@@ -60,7 +59,7 @@ function harness(t, { id = '7', handlers = {}, panelData = {} } = {}) {
     return Promise.resolve().then(() => (handlers[name] ?? fallback)(...args))
   }
   const store = vue.reactive({ currentSnapshot: null, fetchSnapshots: async () => handlers.fetchSnapshots?.() })
-  const deps = { ...vue, ...quotes, ...dates, ...livePrices, lentPart, createSnapshotFormPanelLoader, calculatePanelContext: panelContext,
+  const deps = { ...vue, ...quotes, ...dates, ...livePrices, createSnapshotFormPanelLoader, calculatePanelContext: panelContext,
     createSnapshotFormReadScope, useSnapshotFormLentPreview, useRoute: () => route, useRouter: () => ({ replace: path => navigations.push(path) }),
     useAssetStore: () => store, bffApi: { snapshotForm: api },
     livePriceStream: stream,
@@ -386,7 +385,7 @@ test('old save failure after A to B to A cannot unlock the current save', async 
 })
 
 const bond = { stockCode: '00001B', stockName: '測試債券 ETF', lentShares: 300,
-  totalHeldShares: 570, estimatedValue: 12000, canCombine: true, brokerId: 1, brokerCashShares: 200 }
+  totalHeldShares: 570, estimatedValue: 12000, canCombine: true }
 const equity = { stockCode: '9991', stockName: '測試股票', lentShares: 20,
   totalHeldShares: 20, estimatedValue: 800, canCombine: true }
 const cashRows = [200, 70].map((shares, index) => ({
@@ -397,8 +396,10 @@ const stocksData = (lentPositions, stocks = cashRows) => ({ snapshot: { stocks }
 
 // 以固定回應驗證畫面採用 BFF 結果，測試端不重做核對或估值。
 const preview = {
-  positions: [{ ...bond, heldValue: 22800 }], standalone: [{ ...equity, heldValue: 800 }],
-  stockCount: 2, totalValue: 12800, twValue: 23600, warnings: []
+  positions: [{ ...bond, heldValue: 22800, heldShares: 570, heldCost: 17100, heldAvgCost: 30, heldProfit: 5700,
+    heldProfitRate: 0.333333, heldDividend: 228 }], standalone: [{ ...equity, heldValue: 800 }],
+  stockCount: 2, totalValue: 12800, twValue: 23600, twCost: 17100, twProfit: 5700, twProfitRate: 0.333333, twDividend: 228,
+  warnings: []
 }
 const previewCalls = h => h.calls.filter(c => c.name === 'lentPreview')
 function previewHarness(t, options = {}) {
@@ -419,15 +420,16 @@ test('只送出借標的現股草稿，顯示 BFF 台股小計、全出借及持
   await h.tick()
   const [id, draft] = previewCalls(h)[0].args
   assert.equal(id, 7)
-  assert.deepEqual(draft, { snapshotVersion: 'v1', snapshotDate: '2026-09-23', twCashValue: 10800, twStockCount: 1,
-    groups: [{ stockCode: bond.stockCode, cashValue: 10800, brokerRows: [{ brokerId: 1, shares: 200 }, { brokerId: 2, shares: 70 }] }] })
+  assert.deepEqual(draft, { snapshotVersion: 'v1', snapshotDate: '2026-09-23', twCashValue: 10800, twCashCost: 8100, twCashDividend: 108,
+    twStockCount: 1, groups: [{ stockCode: bond.stockCode, cashValue: 10800, dividend: 108,
+      brokerRows: [{ brokerId: 1, shares: 200, cost: 6000 }, { brokerId: 2, shares: 70, cost: 2100 }] }] })
   const [row] = v.twStocks.value
   assert.equal(v.stockShares(row), 270)
   assert.equal(v.lendingFor(row).totalHeldShares, 570)
   assert.equal(v.lendingFor(row).heldValue, 22800)
   assert.equal(v.twStockCount.value, 2)
   assert.deepEqual(v.twLending.value.standalone, preview.standalone)
-  assert.deepEqual(v.twSummary.value, { value: 23600, cost: 17100, profit: 5700, profitRate: 1 / 3, dividend: 228 })
+  assert.deepEqual(v.twSummary.value, { value: 23600, cost: 17100, profit: 5700, profitRate: 0.333333, dividend: 228 })
   assert.deepEqual([v.heldCost(row), v.heldProfit(row), v.heldAvgCost(row), v.heldDividend(row)], [17100, 5700, 30, 228])
   assert.equal(v.summaryTotalAssets.value, 24100)
   assert.doesNotThrow(() => h.render())
@@ -435,7 +437,7 @@ test('只送出借標的現股草稿，顯示 BFF 台股小計、全出借及持
   const payload = h.calls.find(c => c.name === 'update').args[1]
   assert.deepEqual(payload.stocks.map(r => [r.brokerId, r.shares, r.currentValue, r.estimatedDividend]),
     [[1, 200, 8000, 80], [2, 70, 2800, 28]])
-  assert.doesNotMatch(JSON.stringify(payload), /lent|totalHeldShares|heldValue|estimatedValue|9991/)
+  assert.doesNotMatch(JSON.stringify(payload), /lent|[hH]eld|estimatedValue|twCost|twCash|9991/)
   assert.equal(v.hasLending.value, false)
   await h.tick()
   assert.equal(v.summaryTotalAssets.value, 24100)
@@ -466,11 +468,27 @@ test('券商或股數變更立即撤下舊預覽，未完成的股數傳 null，
   const [row] = v.twStocks.value
   const [a] = row.brokerRows
   v.form.notes = '測試'
-  a.investmentCost += 200
-  assert.equal(v.twSummary.value.cost, 17600) // 出借成本隨該券商草稿均價同步
   await h.tick()
   assert.equal(previewCalls(h).length, 1)
-  assert.equal(v.twLending.value.totalValue, 12800)
+  const slow = deferred()
+  h.handlers.lentPreview = () => slow.promise
+  a.investmentCost += 200
+  assert.equal(v.hasLending.value, false)
+  assert.equal(v.lendingPending.value, true)
+  assert.equal(v.twSummary.value.cost, 8300) // 預覽完成前只含現股
+  await h.tick()
+  const costDraft = previewCalls(h)[1].args[1]
+  assert.deepEqual([costDraft.twCashCost, costDraft.groups[0].brokerRows[0].cost], [8300, 6200])
+  h.handlers.lentPreview = () => ({ ...preview, twCost: 18000 })
+  a.investmentCost += 100
+  assert.equal(previewCalls(h)[1].args[2].signal.aborted, true)
+  slow.resolve({ ...preview, twCost: 17600 })
+  await h.tick()
+  assert.equal(v.twSummary.value.cost, 18000, '舊成本的回應不得蓋過新草稿')
+  row.storedEstimatedDividend = 500
+  assert.equal(v.lendingPending.value, true)
+  await h.tick()
+  assert.deepEqual([previewCalls(h).at(-1).args[1].twCashDividend, previewCalls(h).at(-1).args[1].groups[0].dividend], [500, 500])
   h.handlers.lentPreview = () => ({ ...preview, positions: [], twValue: 11600, totalValue: 800, warnings: ['現股明細已變更'] })
   a.sharesStr = ''
   assert.equal(v.hasLending.value, false)
@@ -490,6 +508,38 @@ test('券商或股數變更立即撤下舊預覽，未完成的股數傳 null，
   assert.equal(groups[0].brokerRows[0].brokerId, null)
   assert.equal(v.lendingFor(row), undefined)
   assert.match(v.twLending.value.warnings[0], /明細已變更/)
+})
+
+test('非出借標的的成本變更也立即作廢預覽並送出新合計', async t => {
+  const other = { ...cashRows[0], stockCode: '9992', stockName: '其他持股', shares: 10, investmentCost: 300, currentValue: 400 }
+  const h = previewHarness(t, { panelData: { stocks: stocksData([bond, equity], [...cashRows, other]) } })
+  const v = h.view
+  await v.loadFormData()
+  await h.tick()
+  assert.equal(v.hasLending.value, true)
+  v.twStocks.value.find(row => row.stockCode === '9992').brokerRows[0].investmentCost = 350
+  assert.equal(v.hasLending.value, false)
+  assert.equal(v.lendingPending.value, true)
+  assert.equal(previewCalls(h)[0].args[2].signal.aborted, true)
+  await h.tick()
+  assert.deepEqual(previewCalls(h).map(call => call.args[1].twCashCost), [8400, 8450])
+  assert.deepEqual(previewCalls(h)[1].args[1].groups.map(group => group.stockCode), [bond.stockCode])
+})
+
+test('成本或市值未知時該列維持現股數字並提示，小計採 BFF 結果', async t => {
+  const unknown = Object.fromEntries(['heldShares', 'heldCost', 'heldAvgCost', 'heldProfit', 'heldProfitRate', 'heldDividend']
+    .map(key => [key, null]))
+  const h = previewHarness(t, { handlers: { lentPreview: () => ({ ...preview, positions: [{ ...preview.positions[0], ...unknown }],
+    twCost: 8100, twProfit: 2700, twProfitRate: 0.333333, twDividend: 108 }) } })
+  const v = h.view
+  await v.loadFormData()
+  await h.tick()
+  const [row] = v.twStocks.value
+  assert.ok(v.lendingFor(row))
+  assert.equal(v.heldFor(row), null)
+  assert.deepEqual([v.heldCost(row), v.heldProfit(row), v.heldAvgCost(row), v.heldDividend(row)], [8100, 2700, 30, 108])
+  assert.deepEqual(v.twSummary.value, { value: 23600, cost: 8100, profit: 2700, profitRate: 0.333333, dividend: 108 })
+  assert.doesNotThrow(() => h.render())
 })
 
 test('四區塊完成前與無出借紀錄時不預覽，失敗時不帶入舊值', async t => {
@@ -528,9 +578,15 @@ test('SSE 合併價格更新，在途只留最新一筆待送，持續更新仍�
   h.handlers.lentPreview = () => next.promise
   const quote = price => v.applyLivePrice({ market: '台股', stockCode: bond.stockCode, price, quoteStatus: 'LIVE',
     tradingDate: snapshotDate, updatedAt: `${snapshotDate}T10:00:${price}+08:00`, priceChange: 1, changePercent: 1 })
+  const shown = v.twLending.value
   quote(41)
   quote(42)
+  await flush()
+  assert.equal(v.twLending.value, shown, '股價變動保留上次完整預覽')
+  assert.equal(previewCalls(h)[0].args[2].signal.aborted, false)
   await h.tick()
+  assert.equal(v.twLending.value, shown)
+  assert.deepEqual([previewCalls(h)[1].args[1].twCashCost, previewCalls(h)[1].args[1].twCashDividend], [8100, 113.4])
   assert.equal(previewCalls(h).length, 2)
   assert.equal(previewCalls(h)[1].args[1].twCashValue, 11340)
   assert.equal(v.summaryTotalAssets.value, 23600)
@@ -568,7 +624,7 @@ test('日期、複製、重載和切頁取消在途預覽，忽略晚到回應�
     await h.tick()
   }
   assert.equal(previewCalls(h)[1].args[1].snapshotDate, '2026-09-01')
-  assert.deepEqual(previewCalls(h)[2].args[1].groups[0].brokerRows, [{ brokerId: 1, shares: 200 }])
+  assert.deepEqual(previewCalls(h)[2].args[1].groups[0].brokerRows, [{ brokerId: 1, shares: 200, cost: 6000 }])
   assert.equal(previewCalls(h).length, 5)
   old.forEach(d => d.resolve(preview))
   await flush()
@@ -579,12 +635,14 @@ test('日期、複製、重載和切頁取消在途預覽，忽略晚到回應�
 })
 
 // t666。台股兩券商現股 10 股，出借 4 股。美英股同代號，表單報價刻意與儀表板不同。
-const loan = { ...bond, lentShares: 4, totalHeldShares: 14, estimatedValue: 400, brokerCashShares: 6 }
+const loan = { ...bond, lentShares: 4, totalHeldShares: 14, estimatedValue: 400 }
 const saved = {
   basis: 'LENT_CLOSE', totalAssets: 4200, totalDeposit: 200, totalFundValue: 300,
   twStockValue: 1400, usStockValue: 2000, ukStockValue: 300,
   cashValues: { '台股_00001B': 1000, '美股_TEST': 2000, '英股_TEST': 300 },
-  lending: { positions: [{ ...loan, heldValue: 1400 }], standalone: [], stockCount: 1, totalValue: 400, twValue: 1400, warnings: [] }
+  lending: { positions: [{ ...loan, heldValue: 1400, heldShares: 14, heldCost: 1120, heldAvgCost: 80, heldProfit: 280,
+    heldProfitRate: 0.25, heldDividend: 14 }], standalone: [], stockCount: 1, totalValue: 400, twValue: 1400,
+  twCost: 1120, twProfit: 280, twProfitRate: 0.25, twDividend: 14, warnings: [] }
 }
 const live = {
   ...saved, basis: 'LIVE', totalAssets: 3850.25, twStockValue: 1050,

@@ -8,9 +8,12 @@ import java.util.Optional;
 
 public interface FubonLentHoldingRepository extends Repository<FubonLentHolding, FubonLentHolding.IdKey> {
 
-    List<FubonLentHolding> findBySnapshotIdOrderByStockCode(Long snapshotId);
+    List<FubonLentHolding> findBySnapshotIdOrderByStockCodeAscBrokerIdAsc(Long snapshotId);
 
-    Optional<FubonLentHolding> findBySnapshotIdAndStockCode(Long snapshotId, String stockCode);
+    List<FubonLentHolding> findBySnapshotIdAndBrokerIdOrderByStockCode(Long snapshotId, Long brokerId);
+
+    Optional<FubonLentHolding> findBySnapshotIdAndBrokerIdAndStockCode(
+            Long snapshotId, Long brokerId, String stockCode);
 
     FubonLentHolding save(FubonLentHolding holding);
 }

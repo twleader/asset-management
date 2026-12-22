@@ -81,8 +81,8 @@ class FubonSnapshotLockPostgresTest {
     void fubonSyncPersistsLoanMismatchInTheSameSnapshotAndDoesNotRevertConfirmationOnMatchingShares() {
         var transaction = new TransactionTemplate(transactionManager);
         transaction.executeWithoutResult(status -> {
-            var record = new FubonLentHolding(snapshotId, "2330");
-            FubonLentHoldingConfirmation.confirm(record, 250, 1, CLOCK.instant());
+            var record = new FubonLentHolding(snapshotId, fubon.getId(), "2330");
+            FubonLentHoldingConfirmation.confirm(record, 250, 1, 0, CLOCK.instant());
             lentHoldings.save(record);
         });
         try {
@@ -94,7 +94,7 @@ class FubonSnapshotLockPostgresTest {
             writer.replace(9L, snapshotId, TODAY, List.of(originalCash), false, List.of());
 
             transaction.executeWithoutResult(status -> {
-                var persisted = lentHoldings.findBySnapshotIdOrderByStockCode(snapshotId).getFirst();
+                var persisted = lentHoldings.findBySnapshotIdOrderByStockCodeAscBrokerIdAsc(snapshotId).getFirst();
                 assertThat(persisted.isRequiresReconfirmation()).isTrue();
                 assertThat(persisted.getLentShares()).isEqualTo(250);
                 assertThat(persisted.getReferenceCashShares()).isEqualTo(1);
@@ -103,7 +103,43 @@ class FubonSnapshotLockPostgresTest {
             });
         } finally {
             transaction.executeWithoutResult(status ->
-                    lentHoldings.findBySnapshotIdOrderByStockCode(snapshotId).forEach(entityManager::remove));
+                    lentHoldings.findBySnapshotIdOrderByStockCodeAscBrokerIdAsc(snapshotId).forEach(entityManager::remove));
+        }
+    }
+
+    @Test
+    void fubonSyncPersistsFullDeductionAndLeavesOtherBrokerLoanUntouched() {
+        var transaction = new TransactionTemplate(transactionManager);
+        transaction.executeWithoutResult(status -> {
+            for (Long brokerId : List.of(fubon.getId(), other.getId())) {
+                var record = new FubonLentHolding(snapshotId, brokerId, "2330");
+                FubonLentHoldingConfirmation.confirm(record, 250, 400, 250, CLOCK.instant().minusSeconds(60));
+                lentHoldings.save(record);
+            }
+        });
+        try {
+            writer.replace(9L, snapshotId, TODAY, List.of(new FubonInventoryWriter.PreparedPosition(
+                    "2330", 150, new BigDecimal("10"), new BigDecimal("11"), "台積電")), false, List.of());
+
+            transaction.executeWithoutResult(status -> {
+                entityManager.clear();
+                var synced = lentHoldings.findBySnapshotIdAndBrokerIdAndStockCode(
+                        snapshotId, fubon.getId(), "2330").orElseThrow();
+                assertThat(synced.isRequiresReconfirmation()).isFalse();
+                assertThat(synced.getReferenceCashShares()).isEqualTo(150);
+                assertThat(synced.getUndeductedShares()).isZero();
+                assertThat(synced.getLentShares()).isEqualTo(250);
+                assertThat(synced.getRevision()).isEqualTo(2);
+                assertThat(synced.getConfirmedAt()).isEqualTo(CLOCK.instant().minusSeconds(60));
+                var untouched = lentHoldings.findBySnapshotIdAndBrokerIdAndStockCode(
+                        snapshotId, other.getId(), "2330").orElseThrow();
+                assertThat(untouched.getReferenceCashShares()).isEqualTo(400);
+                assertThat(untouched.getUndeductedShares()).isEqualTo(250);
+                assertThat(untouched.getRevision()).isEqualTo(1);
+            });
+        } finally {
+            transaction.executeWithoutResult(status ->
+                    lentHoldings.findBySnapshotIdOrderByStockCodeAscBrokerIdAsc(snapshotId).forEach(entityManager::remove));
         }
     }
 
@@ -378,8 +414,8 @@ class FubonSnapshotLockPostgresTest {
             snapshotRepository.saveAndFlush(current);
             current.getStocks().stream().filter(row -> "00719B".equals(row.getStockCode()))
                     .map(StockHolding::getId).forEach(heldIds::add);
-            var loan = new FubonLentHolding(snapshotId, "00719B");
-            FubonLentHoldingConfirmation.confirm(loan, 5000, 10000, CLOCK.instant());
+            var loan = new FubonLentHolding(snapshotId, fubon.getId(), "00719B");
+            FubonLentHoldingConfirmation.confirm(loan, 5000, 10000, 0, CLOCK.instant());
             lentHoldings.save(loan);
         });
         try {
@@ -410,13 +446,13 @@ class FubonSnapshotLockPostgresTest {
                         .singleElement().satisfies(row -> assertThat(row.getShares()).isEqualByComparingTo("3"));
                 assertThat(reloaded.getTotalStockValue()).isEqualByComparingTo("710");
                 assertTotalsMatchChildren(reloaded);
-                var loan = lentHoldings.findBySnapshotIdOrderByStockCode(snapshotId).getFirst();
+                var loan = lentHoldings.findBySnapshotIdOrderByStockCodeAscBrokerIdAsc(snapshotId).getFirst();
                 assertThat(loan.isRequiresReconfirmation()).isFalse();
                 assertThat(loan.getRevision()).isEqualTo(1);
             });
         } finally {
             transaction.executeWithoutResult(status ->
-                    lentHoldings.findBySnapshotIdOrderByStockCode(snapshotId).forEach(entityManager::remove));
+                    lentHoldings.findBySnapshotIdOrderByStockCodeAscBrokerIdAsc(snapshotId).forEach(entityManager::remove));
         }
     }
 

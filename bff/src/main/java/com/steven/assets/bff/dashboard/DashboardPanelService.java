@@ -8,6 +8,7 @@ import com.steven.assets.bff.common.LiveAssetsOverlay;
 import com.steven.assets.bff.common.SnapshotEnricher;
 import com.steven.assets.bff.common.SnapshotReads;
 import com.steven.assets.bff.dashboard.dto.DashboardPanelResponse;
+import com.steven.assets.bff.dashboard.dto.LentSharesPreview;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
@@ -84,6 +85,16 @@ public class DashboardPanelService {
         return SnapshotReads.readMap(businessServicesClient.put().uri(SnapshotReads.LENT_PATH, id).bodyValue(confirmation))
                 .timeout(panelBudget, Mono.error(timedOut(null)))
                 .map(LentHoldings::present);
+    }
+
+    /** 純計算，不讀寫任何資料。 */
+    public LentSharesPreview previewLentShares(LentSharesPreview.Request draft) {
+        try {
+            return new LentSharesPreview(LentHoldings.previewCombinedShares(
+                    draft.currentCashShares(), draft.lentShares(), draft.undeductedShares()));
+        } catch (IllegalArgumentException invalid) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalid.getMessage(), invalid);
+        }
     }
 
     public Mono<Map<String, Object>> realtime() {

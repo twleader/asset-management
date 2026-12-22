@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { heldLiveValue, lentPart, unmergedLentTotal } from './lentHoldings.js'
+import { heldLiveValue, unmergedLentTotal } from './lentHoldings.js'
 
 const row = { market: '台股', stockCode: '00001B', shares: 10000, cashShares: 5000, lentShares: 5000 }
 const live = [
@@ -24,12 +24,10 @@ test('僅在有出借部位未併入持股列時回傳快照市值', () => {
   assert.equal(unmergedLentTotal(null), null)
 })
 
-test('出借成本採該券商均價，市值待確認或成本未知時不計入', () => {
-  const position = { lentShares: 5000, brokerCashShares: 5000, estimatedValue: 257000 }
-  const base = { brokerCost: 244300, dividend: 100, cashShares: 10000 }
-  assert.deepEqual(lentPart(position, base), { shares: 5000, value: 257000, cost: 244300, dividend: 50 })
-  assert.equal(lentPart({ ...position, estimatedValue: null }, base), null)
-  assert.equal(lentPart(position, { ...base, brokerCost: 0 }), null)
-  assert.equal(lentPart({ ...position, brokerCashShares: 0 }, base), null)
-  assert.equal(lentPart(undefined, base), null)
+test('出借仍全數含於現股時不視為未併入，混有未併入部位時仍需註記', () => {
+  const included = { stockCode: '00002B', cashIncluded: true }
+  const payload = { mergedStocks: [], lentHoldings: { displayPositions: [included] }, lentAdjustment: { twStockValue: 600 } }
+  assert.equal(unmergedLentTotal(payload), null)
+  payload.lentHoldings.displayPositions.push({ stockCode: '00002B', cashIncluded: false })
+  assert.equal(unmergedLentTotal(payload), 600)
 })

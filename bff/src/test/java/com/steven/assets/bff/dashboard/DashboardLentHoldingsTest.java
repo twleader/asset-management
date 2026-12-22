@@ -101,20 +101,23 @@ class DashboardLentHoldingsTest {
     @Test
     void presentationDeduplicatesAndSortsChoicesWhilePreservingClearedRevision() {
         Map<String, Object> read = Map.of("editable", true, "positions", List.of(
-                Map.of("stockCode", "BBBB", "stockName", "紀錄原始名稱", "currentCashShares", 700,
+                Map.of("brokerId", 1, "stockCode", "BBBB", "stockName", "紀錄原始名稱", "currentCashShares", 700,
                         "lentShares", 0, "revision", 9),
-                Map.of("stockCode", "DDDD", "stockName", "有效出借", "currentCashShares", 100,
+                Map.of("brokerId", 1, "stockCode", "DDDD", "stockName", "有效出借", "currentCashShares", 100,
                         "lentShares", 1, "revision", 2)), "cashPositions", List.of(
-                Map.of("stockCode", "CCCC", "stockName", "現股", "currentCashShares", 1400),
-                Map.of("stockCode", "BBBB", "stockName", "現股名稱", "currentCashShares", 300),
+                Map.of("brokerId", 1, "stockCode", "CCCC", "stockName", "現股", "currentCashShares", 1400),
+                Map.of("brokerId", 1, "stockCode", "BBBB", "stockName", "現股名稱", "currentCashShares", 300),
+                Map.of("brokerId", 2, "stockCode", "BBBB", "brokerName", "乙", "currentCashShares", 40),
                 Map.of("stockCode", "AAAA", "stockName", "現股", "currentCashShares", 1)));
         Map<String, Object> view = LentHoldings.present(read);
         assertThat(displayRows(view, "displayPositions")).extracting(row -> row.get("stockCode"))
                 .containsExactly("DDDD");
         List<Map<String, Object>> choices = displayRows(view, "confirmationChoices");
-        assertThat(choices).extracting(row -> row.get("stockCode")).containsExactly("AAAA", "BBBB", "CCCC", "DDDD");
+        assertThat(choices).extracting(row -> row.get("stockCode")).containsExactly("AAAA", "BBBB", "BBBB", "CCCC", "DDDD");
         assertThat(choices.get(1)).containsEntry("lentShares", 0).containsEntry("revision", 9)
                 .containsEntry("currentCashShares", 700);
+        assertThat(choices.get(2)).containsEntry("brokerId", 2).containsEntry("brokerName", "乙")
+                .containsEntry("currentCashShares", 40).containsEntry("revision", null);
         assertThat(choices.getFirst()).containsEntry("revision", null);
         assertThat(view).doesNotContainKeys("positions", "cashPositions");
     }
@@ -139,6 +142,48 @@ class DashboardLentHoldingsTest {
                 loan(2000, 3000, 150_000), snapshot, Map.of(), CLOCK).getFirst();
         assertAmounts(row, Map.of("shares", "6000", "investmentCost", "140000",
                 "currentValue", "300000", "profit", "160000", "estimatedDividend", "600"));
+    }
+
+    @Test
+    void sameCodeAcrossBrokersAddsEachCountedPartOnceAndPartlyPendingCodeIsNotCombined() {
+        var snapshot = detail(cash(7, FUBON, 2000, 20_000), cash(8, 44, 1000, 90_000), cash(9, 55, 500, 5_000));
+        var first = recorded(FUBON, 2000, 3000, 1000, 100_000);
+        var second = recorded(44, 1000, 100, 0, 5_000);
+        var included = recorded(55, 500, 500, 500, null);
+        var both = loans(second, included, first);
+        var result = LentHoldings.project(both, snapshot, Map.of(), CLOCK);
+        var rows = displayRows(lentHoldings(result), "displayPositions");
+        assertThat(rows).extracting(row -> row.get("brokerId")).containsExactly(FUBON, 44L, 55L);
+        assertThat(rows).extracting(row -> row.get("combinedShares")).containsExactly(4000L, 1100L, 500L);
+        assertThat(rows).extracting(row -> row.get("cashIncluded")).containsExactly(false, false, true);
+        assertThat(rows).allSatisfy(row -> assertThat(row).containsEntry("totalHeldShares", 5600L));
+        assertThat(lentHoldings(result).get("totalHeldSharesByCode")).isEqualTo(Map.of(CODE, 5600L));
+        assertThat(amounts(result, "lentAdjustment")).containsEntry("totalValue", new BigDecimal("105000"));
+        // 20000×2000÷2000 + 90000×100÷1000。
+        var merged = merged(3500, 115_000, 175_000, 350);
+        var row = LentHoldings.combineRows(List.of(merged), both, snapshot, Map.of(), CLOCK).getFirst();
+        assertAmounts(row, Map.of("shares", "5600", "cashShares", "3500", "lentShares", "2100",
+                "investmentCost", "144000", "currentValue", "280000", "estimatedDividend", "560"));
+
+        second.put("requiresReconfirmation", true);
+        second.put("effectiveLentShares", 0);
+        second.put("estimatedValue", null);
+        var partial = LentHoldings.project(both, snapshot, Map.of(), CLOCK);
+        assertThat(lentHoldings(partial).get("totalHeldSharesByCode")).isEqualTo(Map.of());
+        assertThat(displayRows(lentHoldings(partial), "displayPositions").getFirst())
+                .containsEntry("combinedShares", 4000L).containsEntry("totalHeldShares", null);
+        assertThat(amounts(partial, "lentAdjustment")).containsEntry("totalValue", new BigDecimal("100000"));
+        assertUnchanged(merged, both, snapshot, Map.of());
+    }
+
+    @Test
+    void inconsistentUndeductedSharesNeverCount() {
+        for (var invalid : List.of(recorded(FUBON, 2000, 3000, 2001, 1), recorded(FUBON, 5000, 3000, 3001, 1))) {
+            var result = LentHoldings.project(loans(invalid), detail(cash(7, FUBON,
+                    (long) invalid.get("currentCashShares"))), Map.of(), CLOCK);
+            assertThat(position(result)).containsEntry("canCombine", false).containsEntry("cashIncluded", false);
+            assertThat(amounts(result, "lentAdjustment")).containsEntry("totalValue", BigDecimal.ZERO);
+        }
     }
 
     @Test
@@ -198,13 +243,23 @@ class DashboardLentHoldingsTest {
     }
 
     private static Map<String, Object> loan(long cash, long shares, Integer value) {
-        Map<String, Object> position = new LinkedHashMap<>(Map.of(
+        return loans(recorded(FUBON, cash, shares, 0, value));
+    }
+
+    private static Map<String, Object> recorded(long broker, long cash, long shares, long undeducted, Integer value) {
+        Map<String, Object> position = new LinkedHashMap<>(Map.of("brokerId", broker,
                 "stockCode", CODE, "stockName", "測試債券", "assetClass", "BOND", "bondTerm", "SHORT",
                 "referenceCashShares", cash, "currentCashShares", cash, "lentShares", shares,
-                "effectiveLentShares", shares, "requiresReconfirmation", false));
+                "undeductedShares", undeducted, "requiresReconfirmation", false));
+        position.put("effectiveLentShares", shares - undeducted);
         position.put("estimatedValue", value);
-        return Map.of("snapshotId", 15, "snapshotDate", DATE, "brokerId", FUBON,
-                "positions", List.of(position), "editable", true, "cashPositions", List.of(),
+        return position;
+    }
+
+    @SafeVarargs
+    private static Map<String, Object> loans(Map<String, Object>... positions) {
+        return Map.of("snapshotId", 15, "snapshotDate", DATE,
+                "positions", List.of(positions), "editable", true, "cashPositions", List.of(),
                 "classifiedHoldingsBasis", List.of(Map.of("code", CODE, "name", "測試債券",
                         "assetClass", "BOND", "bondTerm", "SHORT", "currentValue", 180_000)),
                 "assetClassBasis", Map.ofEntries(Map.entry("cashValue", 300_000),

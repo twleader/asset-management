@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { parse, compileScript, compileTemplate } from 'vue/compiler-sfc'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch, effectScope } from 'vue'
+import { useLentSharesPreview } from './lentSharesPreview.js'
 import { createLivePriceStream, createTrailingRefresh, mergeLiveQuote, patchLiveRow } from './livePrices.js'
 import { createDashboardPanelLoader } from './dashboardPanelLoader.js'
 import { marketToday, applyEnrichedQuote, isClosePending } from './displayQuote.js'
@@ -580,40 +581,167 @@ test('Dashboard ordinary first-trend errors wait for user retry instead of visib
   f.hide(true)
 })
 
-test('Lending editor retains a cleared record revision and refreshes its frozen confirmation basis on conflict', async () => {
-  const initial = { stockCode: '00719B', currentCashShares: 2400, lentShares: 0, revision: 7 }
-  const changed = { ...initial, currentCashShares: 2600, revision: 9 }
-  const props = { snapshotId: 15, data: { editable: true, displayPositions: [], confirmationChoices: [initial] } }
-  const lentShares = ref(null), visible = ref(false), errorMessage = ref('')
+function lendingEditor(data, update = async () => {}, preview = async () => ({ combinedShares: 0 })) {
+  const props = { snapshotId: 15, data }
   const calls = []
-  const bffApi = { dashboard: {
-    async updateFubonLentHolding(id, request) {
-      calls.push([id, request])
-      if (calls.length === 1) throw { response: { status: 409 } }
-    },
-    async fubonLentHoldings() { return props.data }
-  } }
-  const ctx = page('../components/DashboardFubonLentHoldings.vue', [
-    'positions', 'choices', 'selectedChoice', 'referenceCashShares', 'canSave', 'openForm', 'resetAmount', 'save'
+  const refs = Object.fromEntries(Object.entries({ confirmation: null, editingExisting: false, saving: false, brokerId: null,
+    stockCode: '', lentShares: null, undeductedShares: 0, visible: false, errorMessage: '' }).map(([key, value]) => [key, ref(value)]))
+  const previews = [], scope = effectScope()
+  const ctx = scope.run(() => page('../components/DashboardFubonLentHoldings.vue', [
+    'positions', 'positionKey', 'canUpdate', 'brokers', 'brokerName', 'choices', 'selectedChoice', 'referenceCashShares',
+    'undeductedLimit', 'validShares', 'validAmounts', 'preview', 'usesSnapshotCash', 'canSave',
+    'openForm', 'loadAmounts', 'resetBroker', 'resetAmount', 'save'
   ], {
-    computed, props, active: true, conflictRequest: null, confirmation: ref(null), editingExisting: ref(false),
-    saving: ref(false), stockCode: ref(''), lentShares, visible, errorMessage, bffApi, emit: () => {}
-  })
-  ctx.openForm()
-  ctx.resetAmount(initial.stockCode)
-  assert.equal(lentShares.value, 0)
-  props.data = { ...props.data, confirmationChoices: [changed] }
-  lentShares.value = 500
-  await ctx.save()
-  assert.match(errorMessage.value, /重新核對/)
-  assert.equal(lentShares.value, 0, 'a conflicted quantity is not resubmitted automatically')
-  lentShares.value = 400
-  await ctx.save()
-  assert.equal(visible.value, false)
-  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
-    [15, { stockCode: '00719B', lentShares: 500, expectedCashShares: 2400, expectedRevision: 7 }],
-    [15, { stockCode: '00719B', lentShares: 400, expectedCashShares: 2600, expectedRevision: 9 }]
+    computed, props, active: true, conflictRequest: null, ...refs, emit: () => {}, useLentSharesPreview,
+    bffApi: { dashboard: {
+      previewFubonLentHolding(id, draft, { signal }) {
+        previews.push({ id, draft: JSON.parse(JSON.stringify(draft)), signal })
+        return preview(previews.length)
+      },
+      async updateFubonLentHolding(id, request) { calls.push([id, JSON.parse(JSON.stringify(request))]); await update(calls.length) },
+      async fubonLentHoldings() { return props.data }
+    } }
+  }))
+  const read = name => vm.runInContext(`${name}.value`, ctx)
+  return { ctx, props, calls, previews, scope, read, ...refs,
+    pick(broker, code) { refs.brokerId.value = broker; ctx.resetBroker(); ctx.resetAmount(code) } }
+}
+const lendingBrokers = [{ id: 1, displayName: '富邦證券' }, { id: 2, displayName: '測試乙證券' }]
+
+test('Lending editor retains a cleared record revision and refreshes its frozen confirmation basis on conflict', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const initial = { brokerId: 1, stockCode: '00719B', currentCashShares: 2400, lentShares: 0, undeductedShares: 0, revision: 7 }
+  const changed = { ...initial, currentCashShares: 2600, revision: 9 }
+  const e = lendingEditor({ editable: true, brokers: lendingBrokers, displayPositions: [], confirmationChoices: [initial] },
+    async count => { if (count === 1) throw { response: { status: 409 } } })
+  e.ctx.openForm()
+  e.pick(1, initial.stockCode)
+  assert.equal(e.lentShares.value, 0)
+  e.props.data = { ...e.props.data, confirmationChoices: [changed] }
+  e.lentShares.value = 500
+  e.undeductedShares.value = 300
+  await e.ctx.save()
+  assert.match(e.errorMessage.value, /重新核對/)
+  assert.deepEqual([e.lentShares.value, e.undeductedShares.value], [0, 0], 'a conflicted quantity is not resubmitted automatically')
+  e.lentShares.value = 400
+  e.undeductedShares.value = 100
+  await e.ctx.save()
+  assert.equal(e.visible.value, false)
+  assert.deepEqual(e.calls, [
+    [15, { brokerId: 1, stockCode: '00719B', lentShares: 500, undeductedShares: 300, expectedCashShares: 2400, expectedRevision: 7 }],
+    [15, { brokerId: 1, stockCode: '00719B', lentShares: 400, undeductedShares: 100, expectedCashShares: 2600, expectedRevision: 9 }]
   ])
+})
+
+test('Lending editor takes cash, revision and amounts from the selected broker and resets them when switching', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const e = lendingEditor({ editable: true, brokers: lendingBrokers, confirmationChoices: [
+    { brokerId: 1, stockCode: '00001B', currentCashShares: 2000, lentShares: 300, undeductedShares: 200, revision: 4 },
+    { brokerId: 2, stockCode: '00001B', currentCashShares: 700, revision: null },
+    { brokerId: 2, stockCode: '00002B', currentCashShares: 50, revision: null }
+  ], displayPositions: [{ brokerId: 1, stockCode: '00001B' }, { brokerId: 3, stockCode: '00001B' }] })
+  const [active, disabled] = e.props.data.displayPositions
+  assert.deepEqual([active, disabled].map(e.ctx.canUpdate ?? vm.runInContext('canUpdate', e.ctx)), [true, false])
+  assert.notEqual(vm.runInContext('positionKey', e.ctx)(active), vm.runInContext('positionKey', e.ctx)(disabled))
+
+  e.ctx.openForm(active)
+  assert.equal(e.editingExisting.value, true)
+  assert.deepEqual([e.lentShares.value, e.undeductedShares.value], [300, 200])
+  assert.equal(e.read('usesSnapshotCash'), false)
+
+  e.ctx.openForm()
+  assert.equal(e.read('canSave'), false)
+  e.pick(1, '00001B')
+  e.errorMessage.value = '舊錯誤'
+  e.brokerId.value = 2
+  e.ctx.resetBroker()
+  assert.deepEqual([e.stockCode.value, e.lentShares.value, e.undeductedShares.value, e.errorMessage.value], ['', null, 0, ''])
+  assert.deepEqual(Array.from(e.read('choices'), row => row.stockCode), ['00001B', '00002B'])
+  e.ctx.resetAmount(' 00001b ')
+  assert.equal(e.read('referenceCashShares'), 700)
+  assert.equal(e.read('usesSnapshotCash'), true)
+
+  for (const [lent, undeducted, valid] of [[300, 0, true], [300, 300, true], [900, 700, true], [300, 301, false],
+    [900, 701, false], [300, -1, false], [300, 1.5, false], [300, null, false], [null, 0, false]]) {
+    e.lentShares.value = lent
+    e.undeductedShares.value = undeducted
+    assert.equal(e.read('preview')?.pending ?? false, valid, `${lent}/${undeducted}`)
+    assert.equal(e.read('canSave'), valid)
+  }
+  e.lentShares.value = e.undeductedShares.value = 300
+  e.ctx.resetAmount('00002B')
+  assert.deepEqual([e.lentShares.value, e.undeductedShares.value], [null, 0])
+  e.ctx.resetAmount('00001B')
+  e.lentShares.value = e.undeductedShares.value = 300
+  await e.ctx.save()
+  assert.deepEqual(e.calls, [[15, { brokerId: 2, stockCode: '00001B', lentShares: 300, undeductedShares: 300,
+    expectedCashShares: 700, expectedRevision: 0 }]])
+})
+
+test('Lending editor shows only the latest BFF total, never blocks saving and stops when closed or unmounted', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const pending = []
+  const e = lendingEditor({ editable: true, brokers: lendingBrokers, displayPositions: [], confirmationChoices: [
+    { brokerId: 1, stockCode: '00001B', currentCashShares: 2000, lentShares: 300, undeductedShares: 200, revision: 4 }
+  ] }, undefined, () => new Promise((resolve, reject) => pending.push({ resolve, reject })))
+  t.after(() => e.scope.stop())
+  const tick = async () => { t.mock.timers.tick(150); await flush() }
+  const shown = () => JSON.parse(JSON.stringify(e.read('preview')))
+  const open = () => e.ctx.openForm({ brokerId: 1, stockCode: '00001B' })
+  open()
+  e.lentShares.value = 310
+  e.lentShares.value = 320
+  await tick()
+  assert.deepEqual(e.previews.map(call => [call.id, call.draft]),
+    [[15, { currentCashShares: 2000, lentShares: 320, undeductedShares: 200 }]], '連續輸入只送最後一次')
+  pending[0].resolve({ combinedShares: 7777 })
+  await flush()
+  assert.deepEqual(shown(), { combinedShares: 7777 }, '採用 BFF 結果，前端不自行計算')
+
+  e.lentShares.value = 400
+  assert.deepEqual(shown(), { pending: true })
+  await tick()
+  e.undeductedShares.value = 100
+  assert.equal(e.previews[1].signal.aborted, true)
+  await tick()
+  pending[2].resolve({ combinedShares: 2300 })
+  await flush()
+  pending[1].resolve({ combinedShares: 1 })
+  await flush()
+  assert.deepEqual(shown(), { combinedShares: 2300 }, '舊回應不得蓋過新草稿')
+
+  e.lentShares.value = 500
+  await tick()
+  pending[3].reject(Error('offline'))
+  await flush()
+  assert.deepEqual(shown(), { failed: true })
+  assert.equal(e.read('canSave'), true)
+  await e.ctx.save()
+  assert.equal(e.calls.length, 1)
+  assert.equal(e.visible.value, false)
+  assert.equal(e.read('preview'), null)
+
+  open()
+  e.visible.value = false
+  await tick()
+  assert.equal(e.previews.length, 4, '關閉後不再請求')
+  open()
+  await tick()
+  e.ctx.resetBroker()
+  assert.equal(e.previews[4].signal.aborted, true)
+  assert.equal(e.read('preview'), null)
+  open()
+  await tick()
+  e.scope.stop()
+  assert.equal(e.previews[5].signal.aborted, true, '卸載時取消在途請求')
+})
+
+test('Lending table labels included shares without a missing-price warning and offers the whole-loan shortcut', () => {
+  const { template } = parse(readFileSync(new URL('../components/DashboardFubonLentHoldings.vue', import.meta.url), 'utf8')).descriptor
+  for (const text of ['出借部位', '券商現股', '該券商合計持有', '已含於現股', '股尚未從現股扣除', '未還出借總股數', '其中尚未從現股扣除',
+    '庫存仍包含已借出的股數時填寫，現股扣除後系統會自動改算', '@click="undeductedShares = lentShares">全部尚未扣除',
+    'row.estimatedValue == null && !row.cashIncluded']) assert.ok(template.content.includes(text), text)
+  assert.doesNotMatch(template.content, /富邦/)
 })
 
 test('Dashboard KPI and category use the BFF cash summary even when broker quotes differ, with lending taking priority', () => {

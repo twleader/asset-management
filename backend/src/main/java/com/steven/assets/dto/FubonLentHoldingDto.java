@@ -9,18 +9,25 @@ public final class FubonLentHoldingDto {
     private FubonLentHoldingDto() {}
 
     public record Confirmation(
-            String stockCode, BigDecimal lentShares, BigDecimal expectedCashShares, BigDecimal expectedRevision) {}
+            BigDecimal brokerId, String stockCode, BigDecimal lentShares, BigDecimal undeductedShares,
+            BigDecimal expectedCashShares, BigDecimal expectedRevision) {}
+
+    /** 可新增登錄的啟用券商。 */
+    public record Broker(Long id, String displayName) {}
 
     public record Holdings(
-            Long brokerId, Long snapshotId, LocalDate snapshotDate, boolean editable,
+            Long snapshotId, LocalDate snapshotDate, boolean editable, List<Broker> brokers,
             List<CashPosition> cashPositions, List<Position> positions, AssetClassBasis assetClassBasis,
             List<AssetSnapshotDto.HoldingClassifiedResponse> classifiedHoldingsBasis) {}
 
-    public record CashPosition(String stockCode, String stockName, Long currentCashShares) {}
+    public record CashPosition(
+            Long brokerId, String brokerName, String stockCode, String stockName, Long currentCashShares) {}
 
+    /** 基準與尚未扣除股數均為依目前現股推得的有效值，effectiveLentShares 為計入合計的出借。 */
     public record Position(
-            String stockCode, String stockName, long referenceCashShares, Long currentCashShares,
-            long lentShares, long effectiveLentShares, long revision, Instant confirmedAt, BigDecimal estimatedValue,
+            Long brokerId, String brokerName, String stockCode, String stockName,
+            long referenceCashShares, Long currentCashShares, long lentShares, long undeductedShares,
+            long effectiveLentShares, long revision, Instant confirmedAt, BigDecimal estimatedValue,
             String assetClass, String bondTerm, String stockStyle, boolean requiresReconfirmation) {}
 
     public record AssetClassBasis(

@@ -41,15 +41,20 @@ class AssetHistoryServiceTest {
             Map.entry("stockValue", 400), Map.entry("growthValue", 300), Map.entry("incomeValue", 100)));
     private final Map<String, Object> latest = new LinkedHashMap<>(basis);
     private final Map<String, Object> detail = new LinkedHashMap<>(basis);
-    private final Map<String, Object> bond = new LinkedHashMap<>(Map.of(
-            "stockCode", "00AAB", "assetClass", "BOND", "bondTerm", "LONG",
-            "referenceCashShares", 200, "currentCashShares", 200, "lentShares", 300,
-            "effectiveLentShares", 300, "requiresReconfirmation", false, "estimatedValue", 12000));
-    private final Map<String, Object> equity = Map.of("stockCode", "ZZZ", "assetClass", "STOCK", "stockStyle", "INCOME",
-            "referenceCashShares", 0, "currentCashShares", 0, "lentShares", 1, "effectiveLentShares", 1,
-            "requiresReconfirmation", false, "estimatedValue", new BigDecimal("1700.11"));
+    private final Map<String, Object> bond = new LinkedHashMap<>(Map.ofEntries(
+            Map.entry("brokerId", 41), Map.entry("stockCode", "00AAB"),
+            Map.entry("assetClass", "BOND"), Map.entry("bondTerm", "LONG"),
+            Map.entry("referenceCashShares", 200), Map.entry("currentCashShares", 200), Map.entry("lentShares", 300),
+            Map.entry("undeductedShares", 0), Map.entry("effectiveLentShares", 300),
+            Map.entry("requiresReconfirmation", false), Map.entry("estimatedValue", 12000)));
+    private final Map<String, Object> equity = Map.ofEntries(
+            Map.entry("brokerId", 41), Map.entry("stockCode", "ZZZ"),
+            Map.entry("assetClass", "STOCK"), Map.entry("stockStyle", "INCOME"),
+            Map.entry("referenceCashShares", 0), Map.entry("currentCashShares", 0), Map.entry("lentShares", 1),
+            Map.entry("undeductedShares", 0), Map.entry("effectiveLentShares", 1),
+            Map.entry("requiresReconfirmation", false), Map.entry("estimatedValue", new BigDecimal("1700.11")));
     private final Map<String, Object> loans = new LinkedHashMap<>(Map.of(
-            "snapshotId", 15, "snapshotDate", TODAY, "brokerId", 41, "editable", true,
+            "snapshotId", 15, "snapshotDate", TODAY, "editable", true,
             "positions", List.of(bond, equity), "assetClassBasis", basis));
     private final List<Map<String, Object>> history = new ArrayList<>();
     private final Map<String, Object> live = Map.of("snapshotId", 15, "snapshotDate", TODAY,
@@ -133,6 +138,30 @@ class AssetHistoryServiceTest {
         assertThat(calls).containsExactly(HISTORY);
     }
 
+    @Test
+    void loansStillInsideCashNeitherWarnNorChangeTheLatestRow() {
+        loans.put("positions", List.of());
+        var expected = read();
+        bond.putAll(Map.of("lentShares", 200, "undeductedShares", 200, "effectiveLentShares", 0));
+        bond.remove("estimatedValue");
+        loans.put("positions", List.of(bond));
+        assertThat(read()).isEqualTo(expected);
+        assertLive(false);
+        // 與其他須補計的登錄並存時同樣不產生警示。
+        loans.put("positions", List.of(bond, equity));
+        assertThat(read().getLast()).doesNotContainKey("lentWarning").containsEntry("lentValue", new BigDecimal("1700.11"));
+    }
+
+    @Test
+    void twoBrokersOfTheSameCodeAreEachAddedOnce() {
+        var second = new LinkedHashMap<>(bond);
+        second.putAll(Map.of("brokerId", 42, "currentCashShares", 70, "referenceCashShares", 70,
+                "lentShares", 50, "undeductedShares", 25, "effectiveLentShares", 25, "estimatedValue", 1000));
+        loans.put("positions", List.of(bond, second));
+        assertThat(read().getLast()).doesNotContainKey("lentWarning")
+                .containsEntry("lentValue", new BigDecimal("13000")).containsEntry("bondLongValue", new BigDecimal("23800"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"identity", "date", "old", "detail", "missing", "amount", "class", "precision"})
     void otherSnapshotOrDifferentFrozenBasisCannotContribute(String issue) {
@@ -150,7 +179,7 @@ class AssetHistoryServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"duplicate", "stale", "cash", "price", "negative", "fractional", "effective", "broker"})
+    @ValueSource(strings = {"duplicate", "stale", "cash", "price", "negative", "fractional", "effective", "broker", "undeducted"})
     void invalidPositionWarnsAndDoesNotEraseAnotherVerifiedLoan(String issue) {
         switch (issue) {
             case "duplicate" -> loans.put("positions", List.of(bond, bond, equity));
@@ -160,7 +189,8 @@ class AssetHistoryServiceTest {
             case "negative" -> bond.put("estimatedValue", -1);
             case "fractional" -> bond.put("effectiveLentShares", 300.1);
             case "effective" -> bond.put("effectiveLentShares", 299);
-            case "broker" -> loans.put("brokerId", 45);
+            case "undeducted" -> bond.remove("undeductedShares");
+            case "broker" -> bond.put("brokerId", 45);
         }
         assertThat(read().getLast()).containsEntry("lentWarning", true).containsEntry("lentValue", new BigDecimal("1700.11"))
                 .containsEntry("totalAssets", new BigDecimal("13800.11"));

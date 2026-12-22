@@ -126,7 +126,8 @@ public class SnapshotFormPanelService {
     }
 
     public Mono<LentPreview> lentPreview(Long id, LentPreview.Request draft) {
-        if (draft.twCashValue() == null || draft.twStockCount() == null || draft.twStockCount().signum() < 0
+        if (draft.twCashValue() == null || draft.twCashCost() == null || draft.twCashDividend() == null
+                || draft.twStockCount() == null || draft.twStockCount().signum() < 0
                 || draft.twStockCount().stripTrailingZeros().scale() > 0
                 || draft.twStockCount().compareTo(BigDecimal.valueOf(Integer.MAX_VALUE)) > 0 || draft.groups() == null) {
             return Mono.error(new ResponseStatusException(HttpStatus.BAD_REQUEST, "台股預覽資料不完整"));
@@ -140,15 +141,14 @@ public class SnapshotFormPanelService {
                         return noLending(draft, "快照版本或日期已變更，暫不計入出借部位，請重新載入。");
                     }
                     return LentPreviewCalculator.calculate(draft, childRows(detail, "stocks"),
-                            LentHoldings.formPositions(pair.getT2(), detail));
+                            LentHoldings.forForm(pair.getT2(), detail));
                 })
                 .onErrorResume(error -> preservesStatus(error) ? Mono.error(error)
                         : Mono.just(noLending(draft, "出借資料暫時無法取得，台股現值與總資產未計入出借部位。")));
     }
 
     private static LentPreview noLending(LentPreview.Request draft, String warning) {
-        return new LentPreview(List.of(), List.of(), BigDecimal.ZERO, draft.twCashValue(),
-                draft.twStockCount().intValueExact(), List.of(warning));
+        return LentPreviewCalculator.cashOnly(draft, warning);
     }
 
     /** 預覽與四區塊使用相同的原始快照解碼與版本指紋，預覽不需要補讀匯率或行情。 */

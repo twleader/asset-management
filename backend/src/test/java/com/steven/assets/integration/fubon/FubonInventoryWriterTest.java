@@ -76,9 +76,9 @@ class FubonInventoryWriterTest {
 
     @Test
     void successfulInventoryChangesFlagLentPositionAndReversionDoesNotReactivateIt() {
-        var holding = new FubonLentHolding(7L, "00912B");
-        FubonLentHoldingConfirmation.confirm(holding, 3000, 2000, Instant.parse("2026-08-21T02:00:00Z"));
-        when(lentHoldings.findBySnapshotIdOrderByStockCode(7L)).thenReturn(List.of(holding));
+        var holding = new FubonLentHolding(7L, 1L, "00912B");
+        FubonLentHoldingConfirmation.confirm(holding, 3000, 2000, 0, Instant.parse("2026-08-21T02:00:00Z"));
+        when(lentHoldings.findBySnapshotIdAndBrokerIdOrderByStockCode(7L, 1L)).thenReturn(List.of(holding));
         var partialReturn = new FubonInventoryWriter.PreparedPosition(
                 "00912B", 2500, new BigDecimal("32"), new BigDecimal("34"), "合成債券");
         writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(partialReturn), false, List.of());
@@ -302,11 +302,11 @@ class FubonInventoryWriterTest {
 
     @Test
     void heldLentPositionIsNotObservedWhileOthersStillAre() {
-        var heldLoan = new FubonLentHolding(7L, "00719B");
-        FubonLentHoldingConfirmation.confirm(heldLoan, 5000, 10000, Instant.parse("2026-08-21T02:00:00Z"));
-        var otherLoan = new FubonLentHolding(7L, "2330");
-        FubonLentHoldingConfirmation.confirm(otherLoan, 1000, 2, Instant.parse("2026-08-21T02:00:00Z"));
-        when(lentHoldings.findBySnapshotIdOrderByStockCode(7L)).thenReturn(List.of(heldLoan, otherLoan));
+        var heldLoan = new FubonLentHolding(7L, 1L, "00719B");
+        FubonLentHoldingConfirmation.confirm(heldLoan, 5000, 10000, 5000, Instant.parse("2026-08-21T02:00:00Z"));
+        var otherLoan = new FubonLentHolding(7L, 1L, "2330");
+        FubonLentHoldingConfirmation.confirm(otherLoan, 1000, 2, 0, Instant.parse("2026-08-21T02:00:00Z"));
+        when(lentHoldings.findBySnapshotIdAndBrokerIdOrderByStockCode(7L, 1L)).thenReturn(List.of(heldLoan, otherLoan));
 
         writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(new FubonInventoryWriter.PreparedPosition(
                 "2330", 3, BigDecimal.TEN, new BigDecimal("20"), "台積電")), false, List.of("00719B"));
@@ -314,6 +314,43 @@ class FubonInventoryWriterTest {
         assertThat(heldLoan.isRequiresReconfirmation()).isFalse();
         assertThat(heldLoan.getRevision()).isEqualTo(1);
         assertThat(otherLoan.isRequiresReconfirmation()).isTrue();
+    }
+
+    @Test
+    void fullDeductionRebasesLoanWithoutReconfirmationWhileUnchangedAndPartialDeductionDoNot() {
+        var confirmedAt = Instant.parse("2026-08-21T02:00:00Z");
+        var deducted = new FubonLentHolding(7L, 1L, "00912B");
+        FubonLentHoldingConfirmation.confirm(deducted, 5000, 7000, 2000, confirmedAt);
+        var unchanged = new FubonLentHolding(7L, 1L, "0050");
+        FubonLentHoldingConfirmation.confirm(unchanged, 5000, 10000, 5000, confirmedAt);
+        var partial = new FubonLentHolding(7L, 1L, "2330");
+        FubonLentHoldingConfirmation.confirm(partial, 5000, 10000, 5000, confirmedAt);
+        var fullyRemoved = new FubonLentHolding(7L, 1L, "2454");
+        FubonLentHoldingConfirmation.confirm(fullyRemoved, 300, 300, 300, confirmedAt);
+        when(lentHoldings.findBySnapshotIdAndBrokerIdOrderByStockCode(7L, 1L))
+                .thenReturn(List.of(deducted, unchanged, partial, fullyRemoved));
+
+        writer.replace(9L, 7L, snapshot.getSnapshotDate(), List.of(
+                position("00912B", 5000), position("0050", 10000), position("2330", 8000)), false, List.of());
+
+        assertLoan(deducted, 5000, 0, 2, false);
+        assertThat(deducted.getLentShares()).isEqualTo(5000);
+        assertThat(deducted.getConfirmedAt()).isEqualTo(confirmedAt);
+        assertLoan(unchanged, 10000, 5000, 1, false);
+        assertLoan(partial, 10000, 5000, 2, true);
+        assertLoan(fullyRemoved, 0, 0, 2, false);
+        verify(lentHoldings, never()).findBySnapshotIdOrderByStockCodeAscBrokerIdAsc(7L);
+    }
+
+    private static FubonInventoryWriter.PreparedPosition position(String code, long shares) {
+        return new FubonInventoryWriter.PreparedPosition(code, shares, BigDecimal.TEN, new BigDecimal("20"), "合成標的");
+    }
+
+    private static void assertLoan(FubonLentHolding loan, long reference, long undeducted, long revision, boolean pending) {
+        assertThat(loan.getReferenceCashShares()).isEqualTo(reference);
+        assertThat(loan.getUndeductedShares()).isEqualTo(undeducted);
+        assertThat(loan.getRevision()).isEqualTo(revision);
+        assertThat(loan.isRequiresReconfirmation()).isEqualTo(pending);
     }
 
     @Test

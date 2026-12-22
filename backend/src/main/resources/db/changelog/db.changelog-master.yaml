@@ -568,3 +568,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/changes/v1.179.0-trading-radar-details-error-log.sql
       relativeToChangelogFile: false
+  - include:
+      file: db/changelog/changes/v1.180.0-lent-holding-broker.sql
+      relativeToChangelogFile: false

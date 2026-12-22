@@ -39,7 +39,7 @@ class FubonLentHoldingControllerTest {
     void confirmationConflictUsesGlobalConflictMapping() throws Exception {
         when(service.confirm(eq(24L), any())).thenThrow(new FubonLentHoldingService.Conflict("出借餘額已更新"));
         mvc.perform(put(LOANS).contentType(MediaType.APPLICATION_JSON).content("""
-                {"stockCode":"00912B","lentShares":3000,"expectedCashShares":2000,"expectedRevision":0}
+                {"brokerId":5,"stockCode":"00912B","lentShares":3000,"undeductedShares":0,"expectedCashShares":2000,"expectedRevision":0}
                 """))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("出借餘額已更新"));
