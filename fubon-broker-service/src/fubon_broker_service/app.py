@@ -255,7 +255,7 @@ def _sdk_version() -> str:
             return importlib.metadata.version(distribution)
         except importlib.metadata.PackageNotFoundError:
             continue
-    return "2.2.9"
+    return "2.5.0"
 
 
 def create_app(

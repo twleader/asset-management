@@ -652,7 +652,7 @@ class SdkGateway:
 
     @staticmethod
     def abort_index_connect(client: object) -> None:
-        """Wake only a retired, never-reused fugle-marketdata 2.5.0rc5 connect().
+        """Wake only a retired, never-reused fugle-marketdata 2.8.0 connect().
 
         A pre-open network error skips the SDK auth timer. disconnect() resets
         PENDING, leaving connect spinning forever. The Speed wrapper delegates

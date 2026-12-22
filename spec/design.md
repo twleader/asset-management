@@ -9092,13 +9092,13 @@ host secrets/yuanta/
 
 ### 邊界與部署拓樸
 
-富邦官方 SDK 是 proprietary Python binary，且 2.2.9 官方 Linux 包只有 x86_64。它不得進入任何 Spring module；新增獨立 `fubon-broker-service/`，用 HTTP normalized adapter 隔離 SDK 與憑證：
+富邦官方 SDK 是 proprietary Python binary，本服務固定採用 2.5.0 的 Linux x86_64 包（Task 694）。它不得進入任何 Spring module；新增獨立 `fubon-broker-service/`，用 HTTP normalized adapter 隔離 SDK 與憑證：
 
 ```text
                                               ┌──────────────────────────────┐
 business-services ── X-Internal-Service-Token ─▶ fubon-broker-service        │
        │                                      │ Python 3.13 / linux/amd64    │
-       │                                      │ FubonSDK 2.2.9（唯讀）       │
+       │                                      │ FubonSDK 2.5.0（唯讀）       │
        │                                      └───────────────┬──────────────┘
        │                                                      │ HTTPS / SDK
        ▼                                                      ▼
@@ -9109,7 +9109,7 @@ external-materials-service ──同一 internal adapter（只取台股 quote；
 ```
 
 Compose service 固定 `platform: linux/amd64`，無 host port且只連 `asset-net`；runtime user 非 root、root filesystem read-only、`/tmp` 為 tmpfs、`cap_drop: [ALL]`、`no-new-privileges:true`。build stage 下載
-`https://www.fbs.com.tw/TradeAPI_SDK/fubon_binary/fubon_neo-2.2.9-cp37-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.zip`，依序驗 zip SHA-256 `9592e7afb9eba2412ac4a5852df0a138850f6c9803136e7dae503d3606d3b432` 與 wheel SHA-256 `6cf623a601e4b42d4255e79e72d0cf60ac4d20247784bbeb8a478adfcb1864e3`，固定安裝 wheel 與 `fugle-marketdata==2.5.0rc5` 並跑 `pip check`。官方 zip/wheel 安裝媒介不得 commit 或進 build context，且 multi-stage final image 不保留下載 archive/wheel；hash 驗證後安裝出的 Python runtime package 則可且必須複製進 final image供服務執行。憑證、API key、密碼、personal id與account identity不得進任何 image layer或log。
+`https://www.fbs.com.tw/TradeAPI_SDK/fubon_binary/fubon_neo-2.5.0-cp37-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.zip`，依序驗 zip SHA-256 `22dcc0633ed9c3c77346fa27630a6d75ba74ae30426b5bd90bc59d98d389fc01` 與 wheel SHA-256 `a3779adc30a73659923b33cdde20c3616ae9b4ce408282efac9a387e641800df`，固定安裝 wheel 與 `fugle-marketdata==2.8.0` 並跑 `pip check`。官方 zip/wheel 安裝媒介不得 commit 或進 build context，且 multi-stage final image 不保留下載 archive/wheel；hash 驗證後安裝出的 Python runtime package 則可且必須複製進 final image供服務執行。憑證、API key、密碼、personal id與account identity不得進任何 image layer或log。
 
 秘密分層掛載，避免 Java services 看見交易憑證：
 
@@ -14618,3 +14618,7 @@ SRPP 以各來源時鐘和原有五分鐘限制顯示最早期限，保留原三
 ### Task 691 台股低檔條件與結果
 
 SRPP 的 tw_bear_review 由同輪已核對的 FINAL 個股資料產生一份五項比較結果，供原訊號清單、計數及觀察表共用。表內集中列出五項門檻，逐檔按達標與未達分列名稱及讀值，缺少可驗證資料不判定整檔。原有來源、身份、時效及雷達核對不變。資產端僅同步規則包 manifest、既有兩份 golden 與新增登錄 SQL，維持模型、公式、政策文件、金融案例、API 及歷史封存。
+
+### Task 694 富邦官方 SDK 2.5.0
+
+固定來源仍為富邦官網 zip，不改用 PyPI 的 `fubon-neo`。兩版 `_fubon_neo` 原生模組的匯出名稱只多出 `CoreSDK.realtime_ws_url`，Python 包裝層的 `init_realtime` 等函式另新增選填 `base_url`。未指定 `base_url` 時，2.5.0 的 `init_realtime` 會採用富邦換發行情權杖時建議的推播端點，沒有建議才用內建端點。本服務維持不指定，由富邦決定，也不記錄該端點。`fugle-marketdata` 2.8.0 的 `websocket` 目錄與 2.5.0rc5 逐位元相同，因此 Task 684 的退役連線中止方式沿用，只更新註解版本。系統資訊頁的唯讀方法清單仍是 2.2.9 的盤點結果，2.5.0 新增的三大法人買賣超、董監持股與集保分散查詢不在本次範圍。
