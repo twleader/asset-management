@@ -8,7 +8,7 @@ from fubon_broker_service.order_results_adapter import OrderResultsGatewayAdapte
 from fubon_broker_service.order_results_port import OrderPortfolioCapture
 from fubon_broker_service.sdk_gateway import SdkGateway, SdkCallError, AccountingRead, AccountingPair, OrderPortfolioRead, SelectedAccount
 from fubon_broker_service.app import create_app
-from helpers import ready_config, response, account, TOKEN
+from helpers import ready_config, response, account, inventory_row, unrealized_row, TOKEN
 
 NOW=datetime.fromisoformat('2026-08-21T10:00:00+08:00')
 def row(**updates):
@@ -128,3 +128,16 @@ def test_outer_adapter_strips_native_identity_before_neutral_capture():
     assert '00001234567' not in repr(capture) and TOKEN not in repr(capture)
     assert 'account' not in capture.orders[0] and 'branch_no' not in capture.orders[0]
     assert all(value is None or type(value) in (str,int,float,bool) for value in capture.orders[0].values())
+
+def test_order_portfolio_quantity_mismatch_stays_strict_and_payload_has_no_unreconciled_codes():
+    class MismatchGateway(PairGateway):
+        def __init__(self,qty):super().__init__([]);self.qty=qty
+        def read_order_portfolio(self):
+            read=super().read_order_portfolio();pair=read.portfolio
+            return OrderPortfolioRead(read.orders,AccountingPair(
+                response([inventory_row(),inventory_row(code='2317')]),
+                response([unrealized_row(),unrealized_row(code='2317',qty=self.qty)]),pair.account,TOKEN))
+    with pytest.raises(OrderResultsError,match='QUANTITY_MISMATCH'):
+        OrderResultsService(OrderResultsGatewayAdapter(MismatchGateway(4)),now=lambda:NOW).read()
+    payload=OrderResultsService(OrderResultsGatewayAdapter(MismatchGateway(3)),now=lambda:NOW).read()
+    assert len(payload['portfolio']['positions'])==2 and 'unreconciledCodes' not in str(payload)

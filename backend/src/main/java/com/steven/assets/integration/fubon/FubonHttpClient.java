@@ -79,12 +79,17 @@ public class FubonHttpClient implements FubonBrokerClient {
             FubonDtos.PortfolioResponse response = client.post()
                     .uri("/internal/portfolio/read")
                     .header(TOKEN_HEADER, config.token())
-                    .bodyValue(new FubonDtos.PortfolioReadRequest(true))
+                    .bodyValue(new FubonDtos.PortfolioReadRequest(true, true))
                     .retrieve()
                     .bodyToMono(FubonDtos.PortfolioResponse.class)
                     .timeout(timeout)
                     .block();
-            if (response != null) return FubonDtos.CallResult.success(response);
+            if (response != null) {
+                if (!response.unreconciledCodes().isEmpty()) {
+                    recordSynthetic("FUBON_PORTFOLIO_READ", "QUANTITY_MISMATCH_HELD", "/internal/portfolio/read");
+                }
+                return FubonDtos.CallResult.success(response);
+            }
             recordSynthetic("FUBON_PORTFOLIO_READ", "EMPTY_RESPONSE", "/internal/portfolio/read");
             return FubonDtos.CallResult.failure("EMPTY_RESPONSE");
         } catch (WebClientResponseException exception) {

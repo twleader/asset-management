@@ -23,11 +23,13 @@ import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /** Atomic replacement of the Fubon Taiwan stock scope; adapter I/O is completed before entry. */
 @Service
@@ -71,7 +73,8 @@ public class FubonInventoryWriter {
             Long expectedSnapshotId,
             LocalDate queryDate,
             List<PreparedPosition> positions,
-            boolean emptyConfirmed) {
+            boolean emptyConfirmed,
+            List<String> heldCodes) {
         // First DB operation in this transaction: owner-latest PESSIMISTIC_WRITE row lock.
         AssetSnapshot snapshot = mutationLock.lockLatestForFubonConfiguredOwner(ownerUserId)
                 .orElseThrow(() -> new CommitRejected("NO_TODAY_SNAPSHOT"));
@@ -86,7 +89,7 @@ public class FubonInventoryWriter {
         if (!snapshot.getId().equals(expectedSnapshotId) || !queryDate.equals(snapshot.getSnapshotDate())) {
             throw new CommitRejected("LATEST_SNAPSHOT_CHANGED");
         }
-        if (emptyConfirmed != positions.isEmpty()) {
+        if (emptyConfirmed != positions.isEmpty() || (emptyConfirmed && !heldCodes.isEmpty())) {
             throw new CommitRejected("EMPTY_SEMANTICS_MISMATCH");
         }
         BrokerEntity broker = brokerRepository.findByCode(BROKER_CODE)
@@ -106,6 +109,10 @@ public class FubonInventoryWriter {
                 throw new CommitRejected("INVALID_PREPARED_POSITION");
             }
         }
+        Set<String> held = Set.copyOf(heldCodes);
+        if (!Collections.disjoint(held, incomingShares.keySet())) {
+            throw new CommitRejected("HELD_POSITION_OVERLAP");
+        }
         Map<String, List<StockHolding>> oldScope = new HashMap<>();
         for (StockHolding stock : snapshot.getStocks()) {
             if (isFubonTw(stock)) {
@@ -120,7 +127,9 @@ public class FubonInventoryWriter {
                 .orElse(-1) + 1;
         // Preserve the identity of a uniquely identified row, even when its source price/cost changes.
         // Removed symbols and ambiguous old duplicates still use the original full-replacement semantics.
+        // Held symbols were not reconciled by the broker, so their rows stay exactly as they are.
         snapshot.getStocks().removeIf(stock -> isFubonTw(stock)
+                && !held.contains(stock.getStockCode())
                 && (!incomingShares.containsKey(stock.getStockCode()) || oldScope.get(stock.getStockCode()).size() != 1));
         for (PreparedPosition position : sorted) {
             BigDecimal shares = BigDecimal.valueOf(position.shares());
@@ -175,8 +184,9 @@ public class FubonInventoryWriter {
             if (old.size() != 1) snapshot.getStocks().add(replacement);
         }
 
-        lentHoldings.findBySnapshotIdOrderByStockCode(snapshot.getId()).forEach(holding ->
-                FubonLentHoldingConfirmation.observeCashShares(holding,
+        lentHoldings.findBySnapshotIdOrderByStockCode(snapshot.getId()).stream()
+                .filter(holding -> !held.contains(holding.getStockCode()))
+                .forEach(holding -> FubonLentHoldingConfirmation.observeCashShares(holding,
                         incomingShares.getOrDefault(holding.getStockCode(), 0L)));
         aggregateCalculator.recalculate(snapshot);
         snapshotRepository.saveAndFlush(snapshot);

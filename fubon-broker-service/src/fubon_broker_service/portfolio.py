@@ -46,7 +46,7 @@ class PortfolioService:
         self._now = now or (lambda: datetime.now(TW_ZONE))
         self._fingerprint = fingerprint or self._hmac_fingerprint
 
-    def read(self) -> dict[str, object]:
+    def read(self, accept_unreconciled: bool = False) -> dict[str, object]:
         query_date = self._now().astimezone(TW_ZONE).date()
         try:
             pair = self._gateway.read_accounting_pair()
@@ -55,10 +55,20 @@ class PortfolioService:
         if self._now().astimezone(TW_ZONE).date() != query_date:
             raise PortfolioError("QUERY_DATE_ROLLOVER")
 
-        return self.normalize(pair, query_date)
+        return self.normalize(pair, query_date, accept_unreconciled=accept_unreconciled)
 
-    def normalize(self, pair: AccountingPair, query_date: date) -> dict[str, object]:
-        """Normalize an already captured official pair without any additional SDK call."""
+    def normalize(
+        self,
+        pair: AccountingPair,
+        query_date: date,
+        *,
+        accept_unreconciled: bool = False,
+    ) -> dict[str, object]:
+        """Normalize an already captured official pair without any additional SDK call.
+
+        By default any quantity mismatch rejects the pair. With ``accept_unreconciled`` the
+        mismatched codes are reported in ``unreconciledCodes`` without shares or cost.
+        """
         inventories = self._response_list(pair.inventories, "INVENTORIES_FAILED")
         unrealized = self._response_list(pair.unrealized, "UNREALIZED_FAILED")
         if (not inventories) != (not unrealized):
@@ -81,6 +91,7 @@ class PortfolioService:
             raise PortfolioError("IDENTITY_SET_MISMATCH")
 
         positions: list[dict[str, object]] = []
+        unreconciled: list[str] = []
         all_zero = bool(inventory_map)
         for identity in sorted(inventory_map):
             inventory_row = inventory_map[identity]
@@ -105,7 +116,11 @@ class PortfolioService:
             except NumericError as exc:
                 raise PortfolioError(str(exc)) from None
             if inventory_qty != unrealized_qty:
-                raise PortfolioError("QUANTITY_MISMATCH")
+                if not accept_unreconciled:
+                    raise PortfolioError("QUANTITY_MISMATCH")
+                unreconciled.append(inv_identity[0])
+                all_zero = False
+                continue
             if inventory_qty == 0:
                 continue
             all_zero = False
@@ -121,12 +136,14 @@ class PortfolioService:
                 }
             )
 
+        if unreconciled and not positions:
+            raise PortfolioError("QUANTITY_MISMATCH")
         empty_confirmed = (not inventories and not unrealized) or all_zero
         if not empty_confirmed and not positions:
             raise PortfolioError("EMPTY_NOT_PROVEN")
         batch_seed = f"{query_date.isoformat()}:{fingerprint}:{len(positions)}"
         batch_id = hashlib.sha256(batch_seed.encode("utf-8")).hexdigest()[:24]
-        return {
+        result: dict[str, object] = {
             "batchId": batch_id,
             "queryDate": query_date.isoformat(),
             "accountFingerprint": fingerprint,
@@ -134,6 +151,9 @@ class PortfolioService:
             "positions": positions,
             "reason": "EMPTY_CONFIRMED" if empty_confirmed else None,
         }
+        if accept_unreconciled:
+            result["unreconciledCodes"] = sorted(unreconciled)
+        return result
 
     @staticmethod
     def _response_list(response: object, failure_reason: str) -> list[object]:

@@ -106,7 +106,7 @@ public class FubonInternalTokenFilter extends OncePerRequestFilter {
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         objectMapper.writeValue(response.getOutputStream(), new FubonDtos.SyncResponse(
-                outcome, requestDryRun(request), null, 0, 0, null, reason, outcomeCounters.snapshot()));
+                outcome, requestDryRun(request), null, 0, 0, null, reason, java.util.List.of(), outcomeCounters.snapshot()));
     }
 
     private void writeAuthError(HttpServletResponse response, int status, String reason) throws IOException {

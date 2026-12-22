@@ -11,7 +11,7 @@ import java.util.Map;
 public final class FubonDtos {
     private FubonDtos() {}
 
-    public record PortfolioReadRequest(boolean dryRun) {}
+    public record PortfolioReadRequest(boolean dryRun, boolean acceptUnreconciled) {}
 
     public record PortfolioResponse(
             String batchId,
@@ -20,7 +20,12 @@ public final class FubonDtos {
             boolean emptyConfirmed,
             List<Position> positions,
             String reason,
-            Map<String, Long> counters) {
+            Map<String, Long> counters,
+            List<String> unreconciledCodes) {
+        public PortfolioResponse {
+            if (unreconciledCodes == null) unreconciledCodes = List.of();
+        }
+
         public PortfolioResponse(
                 String batchId,
                 LocalDate queryDate,
@@ -28,7 +33,7 @@ public final class FubonDtos {
                 boolean emptyConfirmed,
                 List<Position> positions,
                 String reason) {
-            this(batchId, queryDate, accountFingerprint, emptyConfirmed, positions, reason, Map.of());
+            this(batchId, queryDate, accountFingerprint, emptyConfirmed, positions, reason, Map.of(), List.of());
         }
     }
 
@@ -83,6 +88,7 @@ public final class FubonDtos {
             int replaceCount,
             Long snapshotId,
             String reason,
+            List<String> heldCodes,
             Map<FubonOutcome, Long> counters) {}
 
     public record EtfHoldingsReadRequest(List<String> codes) {}
