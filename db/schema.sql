@@ -1840,9 +1840,12 @@ CREATE TABLE public.fubon_lent_holding (
     confirmed_at timestamp with time zone NOT NULL,
     revision bigint NOT NULL,
     requires_reconfirmation boolean DEFAULT false NOT NULL,
+    broker_id bigint NOT NULL,
+    undeducted_shares bigint DEFAULT 0 NOT NULL,
     CONSTRAINT fubon_lent_holding_lent_shares_check CHECK (((lent_shares >= 0) AND (lent_shares <= '9999999999'::bigint))),
     CONSTRAINT fubon_lent_holding_reference_cash_shares_check CHECK (((reference_cash_shares >= 0) AND (reference_cash_shares <= '9999999999'::bigint))),
-    CONSTRAINT fubon_lent_holding_revision_check CHECK ((revision > 0))
+    CONSTRAINT fubon_lent_holding_revision_check CHECK ((revision > 0)),
+    CONSTRAINT fubon_lent_holding_undeducted_shares_check CHECK (((undeducted_shares >= 0) AND (undeducted_shares <= lent_shares) AND (undeducted_shares <= reference_cash_shares)))
 );
 
 
@@ -5061,7 +5064,7 @@ ALTER TABLE ONLY public.fubon_historical_daily_candle
 --
 
 ALTER TABLE ONLY public.fubon_lent_holding
-    ADD CONSTRAINT fubon_lent_holding_pkey PRIMARY KEY (snapshot_id, stock_code);
+    ADD CONSTRAINT fubon_lent_holding_pkey PRIMARY KEY (snapshot_id, broker_id, stock_code);
 
 
 --
@@ -7552,6 +7555,14 @@ ALTER TABLE ONLY public.stock_holding
 
 ALTER TABLE ONLY public.fund_holding
     ADD CONSTRAINT fkq9964x3qa2cdcxgdbqpitmobd FOREIGN KEY (bank_id) REFERENCES public.bank(id);
+
+
+--
+-- Name: fubon_lent_holding fubon_lent_holding_broker_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fubon_lent_holding
+    ADD CONSTRAINT fubon_lent_holding_broker_id_fkey FOREIGN KEY (broker_id) REFERENCES public.broker(id);
 
 
 --

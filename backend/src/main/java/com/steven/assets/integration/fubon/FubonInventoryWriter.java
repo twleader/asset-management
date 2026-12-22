@@ -184,7 +184,7 @@ public class FubonInventoryWriter {
             if (old.size() != 1) snapshot.getStocks().add(replacement);
         }
 
-        lentHoldings.findBySnapshotIdOrderByStockCode(snapshot.getId()).stream()
+        lentHoldings.findBySnapshotIdAndBrokerIdOrderByStockCode(snapshot.getId(), broker.getId()).stream()
                 .filter(holding -> !held.contains(holding.getStockCode()))
                 .forEach(holding -> FubonLentHoldingConfirmation.observeCashShares(holding,
                         incomingShares.getOrDefault(holding.getStockCode(), 0L)));

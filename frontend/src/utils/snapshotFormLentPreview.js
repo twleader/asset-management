@@ -10,11 +10,13 @@ function brokerDraft({ brokerId, shares, sharesStr }) {
   return { brokerId: brokerId ?? null, shares: entered && Number(entered) === shares ? shares : null }
 }
 
-export function useSnapshotFormLentPreview({ panel, date, stocks, cashTotal, stockValue, request }) {
+export function useSnapshotFormLentPreview({
+  panel, date, stocks, cashTotal, costTotal, dividendTotal, stockValue, stockDividend, brokerCost, request
+}) {
   const twLending = shallowRef(empty())
   const lendingPending = ref(false)
 
-  // 持股或快照切換時立即丟棄舊結果。只傳出借標的的券商草稿，保留重複列交由 BFF 核對。
+  // 持股、成本、配息或快照變動時立即丟棄舊結果。只傳出借標的的券商草稿，保留重複列交由 BFF 核對。
   watch(() => {
     const envelope = panel()
     if (envelope?.warnings?.includes('LENT_HOLDINGS_UNAVAILABLE')) return { warning: unavailable }
@@ -23,8 +25,10 @@ export function useSnapshotFormLentPreview({ panel, date, stocks, cashTotal, sto
     if (!date()) return { warning: '請確認日期，暫不計入出借部位。' }
     const codes = new Set(data.lentPositions.map(item => item.stockCode))
     const groups = stocks.value.filter(row => codes.has(row.stockCode)).map(row => ({
-      row, stockCode: row.stockCode, brokerRows: row.brokerRows.map(brokerDraft)
+      row, stockCode: row.stockCode, brokerRows: row.brokerRows.map(br => ({ ...brokerDraft(br), cost: brokerCost(br) }))
     }))
+    // 合計會隨股價重算，在此讀取會讓每筆報價都清掉預覽。只追蹤全部持股的成本與配息來源，合計由內層讀取。
+    for (const row of stocks.value) void [row.storedEstimatedDividend, row.dividendRate, row.brokerRows.map(brokerCost)]
     return { id: envelope.snapshotId, snapshotVersion: data.snapshotVersion, snapshotDate: date(),
       twStockCount: stocks.value.length, groups }
   }, (draft, _, onCleanup) => {
@@ -49,9 +53,11 @@ export function useSnapshotFormLentPreview({ panel, date, stocks, cashTotal, sto
       }
     }, { delay: 120, interval: 600 })
 
-    const stop = watch([cashTotal, ...groups.map(({ row }) => () => stockValue(row))], ([twCashValue, ...prices]) => {
-      latest = { ...context, twCashValue, groups: groups.map(({ stockCode, brokerRows }, index) =>
-        ({ stockCode, brokerRows, cashValue: prices[index] })) }
+    const stop = watch([cashTotal, costTotal, dividendTotal,
+      ...groups.map(({ row }) => () => stockValue(row))], ([twCashValue, twCashCost, twCashDividend, ...prices]) => {
+      latest = { ...context, twCashValue, twCashCost, twCashDividend,
+        groups: groups.map(({ row, stockCode, brokerRows }, index) =>
+        ({ stockCode, brokerRows, cashValue: prices[index], dividend: stockDividend(row) })) }
       lendingPending.value = true
       refresh.request()
     }, { immediate: true })

@@ -25,14 +25,13 @@ final class SavedAssetSummary {
         var adjustment = loans.adjustment();
         BigDecimal dividend = adjustment.containsKey("estimatedAnnualDividend")
                 ? adjustment.get("estimatedAnnualDividend") : toBigDecimal(detail.get("estimatedAnnualDividend"));
-        int count = (int) stored.stream().filter(row -> "台股".equals(row.get("market"))).count();
         if (adjustment.containsKey("totalAssets")) {
             Map<String, BigDecimal> cash = new LinkedHashMap<>();
             for (var row : stored) cash.put(row.get("market") + "_" + row.get("stockCode"), amount(row.get("currentValue")));
             BigDecimal tw = adjustment.get("twStockValue");
             return new AssetSummary("LENT_CLOSE", adjustment.get("totalAssets"), loans.deposit(), loans.fund(),
                     tw, adjustment.get("usStockValue"), adjustment.get("ukStockValue"), dividend, cash,
-                    LentPreviewCalculator.saved(loans, cash, tw, count));
+                    LentPreviewCalculator.saved(loans, stored, cash, tw));
         }
 
         var rows = new ArrayList<Map<String, Object>>(stored.size());
@@ -42,6 +41,6 @@ final class SavedAssetSummary {
         return new AssetSummary(summary.basis(), summary.totalAssets(), amount(detail.get("totalDeposit")),
                 amount(detail.get("totalFundValue")), summary.totalTwStockValue(), summary.totalUsStockValue(),
                 summary.totalUkStockValue(), dividend, projection.cashValues(),
-                LentPreviewCalculator.saved(loans, projection.cashValues(), summary.totalTwStockValue(), count));
+                LentPreviewCalculator.saved(loans, stored, projection.cashValues(), summary.totalTwStockValue()));
     }
 }

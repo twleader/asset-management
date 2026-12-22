@@ -2,6 +2,7 @@ package com.steven.assets.service;
 
 import com.steven.assets.dto.AssetSnapshotDto;
 import com.steven.assets.dto.FubonLentHoldingDto.AssetClassBasis;
+import com.steven.assets.dto.FubonLentHoldingDto.Broker;
 import com.steven.assets.dto.FubonLentHoldingDto.CashPosition;
 import com.steven.assets.dto.FubonLentHoldingDto.Confirmation;
 import com.steven.assets.dto.FubonLentHoldingDto.Holdings;
@@ -21,6 +22,7 @@ import com.steven.assets.repository.StockRepository;
 import com.steven.assets.repository.StockStyleRepository;
 import com.steven.assets.security.TenantGuard;
 import com.steven.assets.security.UnauthenticatedException;
+import com.steven.assets.service.FubonLentHoldingConfirmation.State;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -30,12 +32,12 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
-import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
@@ -44,7 +46,6 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class FubonLentHoldingService {
     private static final String MARKET = "台股";
-    private static final String BROKER = "fubon";
     private static final long MAX_SHARES = 9_999_999_999L;
     private static final Pattern STOCK_CODE = Pattern.compile("[A-Z0-9]{1,20}");
 
@@ -64,14 +65,20 @@ public class FubonLentHoldingService {
         Long ownerId = requireOwner();
         AssetSnapshot snapshot = ownedSnapshot(snapshotId);
         boolean latest = isLatest(snapshotId, ownerId);
-        return project(snapshot, brokerId(), latest);
+        return project(snapshot, latest);
     }
 
     @Transactional
     public Holdings confirm(Long snapshotId, Confirmation request) {
         Long ownerId = requireOwner();
         String code = stockCode(request.stockCode());
+        long brokerId = brokerId(request.brokerId());
         long lentShares = exactNonNegative(request.lentShares(), MAX_SHARES);
+        long undeductedShares = request.undeductedShares() == null
+                ? 0 : exactNonNegative(request.undeductedShares(), MAX_SHARES);
+        if (undeductedShares > lentShares) {
+            throw new IllegalArgumentException("尚未從現股扣除的股數不可大於出借股數");
+        }
         long expectedCashShares = exactNonNegative(request.expectedCashShares(), MAX_SHARES);
         long expectedRevision = exactNonNegative(request.expectedRevision(), Long.MAX_VALUE);
 
@@ -84,39 +91,51 @@ public class FubonLentHoldingService {
         if (!isLatest(snapshotId, ownerId)) {
             throw new Conflict("資產快照已更新，請重新載入後核對");
         }
-        Long brokerId = brokerId();
-        if (brokerId == null) {
-            throw new Conflict("找不到富邦證券庫存基準");
-        }
+        BrokerEntity broker = brokers.findById(brokerId)
+                .filter(row -> Boolean.TRUE.equals(row.getActive()))
+                .orElseThrow(() -> new IllegalArgumentException("找不到指定的券商或券商已停用"));
         if (!stocks.existsByCodeAndMarket(code, MARKET)) {
             throw new IllegalArgumentException("找不到指定的台股代號");
         }
-        Long currentCashShares = inventory(latest, brokerId).getOrDefault(code, 0L);
+        Long currentCashShares = inventory(latest).getOrDefault(new Key(brokerId, code), 0L);
         if (currentCashShares == null || expectedCashShares != currentCashShares) {
-            throw new Conflict("富邦現股股數已變動或無法核對，請重新確認出借餘額");
+            throw new Conflict(broker.getDisplayName() + "現股股數已變動或無法核對，請重新確認出借餘額");
+        }
+        if (undeductedShares > currentCashShares) {
+            throw new IllegalArgumentException(
+                    "尚未從現股扣除的股數不可大於" + broker.getDisplayName() + "現股股數");
         }
 
-        FubonLentHolding holding = loans.findBySnapshotIdOrderByStockCode(snapshotId).stream()
-                .filter(row -> code.equals(row.getStockCode()))
-                .findFirst().orElseGet(() -> new FubonLentHolding(snapshotId, code));
-        boolean alreadyConfirmed = holding.getRevision() > 0 && !holding.isRequiresReconfirmation()
-                && holding.getLentShares() == lentShares && holding.getReferenceCashShares() == currentCashShares;
+        FubonLentHolding holding = loans.findBySnapshotIdAndBrokerIdAndStockCode(snapshotId, brokerId, code)
+                .orElseGet(() -> new FubonLentHolding(snapshotId, brokerId, code));
+        // 以有效狀態比較。券商已扣除待扣股數時，讀取後原樣儲存不可改寫登錄。
+        State state = FubonLentHoldingConfirmation.resolve(holding, currentCashShares);
+        boolean alreadyConfirmed = holding.getRevision() > 0 && !state.requiresReconfirmation()
+                && holding.getLentShares() == lentShares && state.undeductedShares() == undeductedShares;
         if (alreadyConfirmed && (holding.getRevision() == expectedRevision
                 || holding.getRevision() - 1 == expectedRevision)) {
-            return project(latest, brokerId, true);
+            return project(latest, true);
         }
         if (holding.getRevision() != expectedRevision) {
             throw new Conflict("出借餘額已更新，請重新載入後核對");
         }
-        FubonLentHoldingConfirmation.confirm(holding, lentShares, currentCashShares, Instant.now());
+        FubonLentHoldingConfirmation.confirm(
+                holding, lentShares, currentCashShares, undeductedShares, Instant.now());
         loans.save(holding);
-        return project(latest, brokerId, true);
+        return project(latest, true);
     }
 
-    private Holdings project(AssetSnapshot snapshot, Long brokerId, boolean latest) {
-        Map<String, Long> cash = inventory(snapshot, brokerId);
-        var recorded = loans.findBySnapshotIdOrderByStockCode(snapshot.getId());
-        Set<String> codes = new HashSet<>(cash.keySet());
+    private Holdings project(AssetSnapshot snapshot, boolean latest) {
+        List<BrokerEntity> allBrokers = brokers.findAllByOrderByDisplayNameAsc();
+        List<Broker> activeBrokers = allBrokers.stream().filter(row -> Boolean.TRUE.equals(row.getActive()))
+                .map(row -> new Broker(row.getId(), row.getDisplayName())).toList();
+        Map<Long, String> brokerNames = new HashMap<>();
+        allBrokers.forEach(row -> brokerNames.put(row.getId(), row.getDisplayName()));
+
+        Map<Key, Long> cash = inventory(snapshot);
+        var recorded = loans.findBySnapshotIdOrderByStockCodeAscBrokerIdAsc(snapshot.getId());
+        Set<String> codes = new HashSet<>();
+        cash.keySet().forEach(key -> codes.add(key.stockCode()));
         recorded.forEach(row -> codes.add(row.getStockCode()));
 
         Map<String, Stock> master = new HashMap<>();
@@ -126,16 +145,21 @@ public class FubonLentHoldingService {
                     .forEach(stock -> master.put(stock.getCode(), stock));
         }
         List<CashPosition> cashPositions = cash.entrySet().stream()
-                .map(row -> new CashPosition(row.getKey(), name(master.get(row.getKey()), row.getKey()), row.getValue()))
+                .map(row -> new CashPosition(row.getKey().brokerId(), brokerNames.get(row.getKey().brokerId()),
+                        row.getKey().stockCode(), name(master.get(row.getKey().stockCode()), row.getKey().stockCode()),
+                        row.getValue()))
                 .toList();
-        List<Position> positions = List.of();
-        if (!recorded.isEmpty()) {
-            var context = classificationContext(snapshot, brokerId);
-            positions = recorded.stream()
-                    .map(row -> projectPosition(row, cash, brokerId, master.get(row.getStockCode()),
-                            context, snapshot.getSnapshotDate()))
-                    .toList();
-        }
+        BigDecimal threshold = recorded.isEmpty() ? null : stockStyles.findByCode(AssetClassifier.INCOME)
+                .map(StockStyle::getDividendThreshold).orElse(null);
+        Map<Long, SettingsClassificationResolver.Context> contexts = new HashMap<>();
+        List<Position> positions = recorded.stream()
+                .map(row -> projectPosition(row, brokerNames.get(row.getBrokerId()),
+                        cash.getOrDefault(new Key(row.getBrokerId(), row.getStockCode()), 0L),
+                        master.get(row.getStockCode()),
+                        contexts.computeIfAbsent(row.getBrokerId(),
+                                brokerId -> classificationContext(snapshot, brokerId, threshold)),
+                        snapshot.getSnapshotDate()))
+                .toList();
 
         AssetClassBasis basis = null;
         List<AssetSnapshotDto.HoldingClassifiedResponse> classifiedBasis = null;
@@ -148,75 +172,72 @@ public class FubonLentHoldingService {
                 classifiedBasis = assets.getHoldingsClassified(snapshot.getId());
             }
         }
-        return new Holdings(brokerId, snapshot.getId(), snapshot.getSnapshotDate(),
-                latest && brokerId != null, cashPositions, positions, basis, classifiedBasis);
+        return new Holdings(snapshot.getId(), snapshot.getSnapshotDate(),
+                latest && !activeBrokers.isEmpty(), activeBrokers, cashPositions, positions, basis, classifiedBasis);
     }
 
-    private Position projectPosition(FubonLentHolding holding, Map<String, Long> cash, Long brokerId, Stock stock,
+    private Position projectPosition(FubonLentHolding holding, String brokerName, Long currentCashShares, Stock stock,
                                      SettingsClassificationResolver.Context context, LocalDate snapshotDate) {
         String code = holding.getStockCode();
         String name = name(stock, code);
-        Long currentCashShares = brokerId == null ? null : cash.getOrDefault(code, 0L);
-        boolean requiresReconfirmation = holding.isRequiresReconfirmation() || currentCashShares == null
-                || holding.getReferenceCashShares() != currentCashShares;
-        long effectiveLentShares = requiresReconfirmation ? 0 : holding.getLentShares();
+        State state = FubonLentHoldingConfirmation.resolve(holding, currentCashShares);
+        long counted = state.countedLentShares();
         var classification = classifier.resolve(stock, code, MARKET, name, context);
-        BigDecimal value = effectiveLentShares == 0 ? null : prices.findClosestPrice(code, MARKET, snapshotDate)
+        BigDecimal value = counted == 0 ? null : prices.findClosestPrice(code, MARKET, snapshotDate)
                 .map(StockPriceHistory::getClosePrice)
                 .filter(price -> price.signum() > 0)
-                .map(price -> price.multiply(BigDecimal.valueOf(effectiveLentShares)).setScale(2, RoundingMode.HALF_UP))
+                .map(price -> price.multiply(BigDecimal.valueOf(counted)).setScale(2, RoundingMode.HALF_UP))
                 .orElse(null);
-        return new Position(code, name, holding.getReferenceCashShares(), currentCashShares, holding.getLentShares(),
-                effectiveLentShares, holding.getRevision(), holding.getConfirmedAt(), value,
+        return new Position(holding.getBrokerId(), brokerName, code, name, state.referenceCashShares(),
+                currentCashShares, holding.getLentShares(), state.undeductedShares(), counted,
+                holding.getRevision(), holding.getConfirmedAt(), value,
                 classification.effectiveAssetClass(), classification.effectiveBondTerm(),
-                classification.effectiveStockStyle(), requiresReconfirmation);
+                classification.effectiveStockStyle(), state.requiresReconfirmation());
     }
 
-    private SettingsClassificationResolver.Context classificationContext(AssetSnapshot snapshot, Long brokerId) {
+    private static SettingsClassificationResolver.Context classificationContext(
+            AssetSnapshot snapshot, Long brokerId, BigDecimal threshold) {
         Map<String, BigDecimal> yields = new HashMap<>();
         for (StockHolding holding : snapshot.getStocks()) {
-            if (brokerId != null && isBrokerHolding(holding, brokerId) && holding.getDividendRate() != null) {
+            if (isBrokerHolding(holding) && brokerId.equals(holding.getBroker().getId())
+                    && holding.getDividendRate() != null) {
                 yields.putIfAbsent(MARKET + "|" + holding.getStockCode(), holding.getDividendRate());
             }
         }
-        BigDecimal threshold = stockStyles.findByCode(AssetClassifier.INCOME)
-                .map(StockStyle::getDividendThreshold).orElse(null);
         return new SettingsClassificationResolver.Context(yields, threshold);
     }
 
-    private Map<String, Long> inventory(AssetSnapshot snapshot, Long brokerId) {
-        if (brokerId == null) return Map.of();
-        Map<String, BigDecimal> totals = new TreeMap<>();
-        Set<String> malformed = new HashSet<>();
+    private record Key(Long brokerId, String stockCode) {}
+
+    /** 各券商台股現股。股數格式不明或超出範圍時為 null，不可當成零股。 */
+    private static Map<Key, Long> inventory(AssetSnapshot snapshot) {
+        Map<Key, BigDecimal> totals = new HashMap<>();
+        Set<Key> malformed = new HashSet<>();
         for (StockHolding holding : snapshot.getStocks()) {
-            if (!isBrokerHolding(holding, brokerId)) continue;
-            String code = holding.getStockCode();
+            if (!isBrokerHolding(holding)) continue;
+            Key key = new Key(holding.getBroker().getId(), holding.getStockCode());
             BigDecimal shares = holding.getShares();
             if (shares == null || shares.signum() < 0 || shares.stripTrailingZeros().scale() > 0) {
-                malformed.add(code);
+                malformed.add(key);
                 continue;
             }
-            totals.merge(code, shares, BigDecimal::add);
+            totals.merge(key, shares, BigDecimal::add);
         }
-        Map<String, Long> result = new TreeMap<>();
-        totals.forEach((code, shares) ->
-                result.put(code, shares.compareTo(BigDecimal.valueOf(MAX_SHARES)) <= 0 ? shares.longValueExact() : null));
-        malformed.forEach(code -> result.put(code, null));
+        Map<Key, Long> result = new TreeMap<>(Comparator.comparing(Key::stockCode).thenComparing(Key::brokerId));
+        totals.forEach((key, shares) ->
+                result.put(key, shares.compareTo(BigDecimal.valueOf(MAX_SHARES)) <= 0 ? shares.longValueExact() : null));
+        malformed.forEach(key -> result.put(key, null));
         return result;
     }
 
-    private static boolean isBrokerHolding(StockHolding holding, Long brokerId) {
+    private static boolean isBrokerHolding(StockHolding holding) {
         return MARKET.equals(holding.getMarket())
-                && holding.getBroker() != null && Objects.equals(brokerId, holding.getBroker().getId());
+                && holding.getBroker() != null && holding.getBroker().getId() != null;
     }
 
     private boolean isLatest(Long snapshotId, Long ownerId) {
         return snapshots.findFirstByOwnerUserIdOrderBySnapshotDateDesc(ownerId)
                 .map(AssetSnapshot::getId).filter(snapshotId::equals).isPresent();
-    }
-
-    private Long brokerId() {
-        return brokers.findByCode(BROKER).map(BrokerEntity::getId).orElse(null);
     }
 
     private AssetSnapshot ownedSnapshot(Long snapshotId) {
@@ -230,6 +251,14 @@ public class FubonLentHoldingService {
         Long ownerId = tenantGuard.requireCurrentUserId();
         if (ownerId == null) throw new UnauthenticatedException();
         return ownerId;
+    }
+
+    private static long brokerId(BigDecimal value) {
+        if (value == null || value.signum() <= 0 || value.stripTrailingZeros().scale() > 0
+                || value.compareTo(BigDecimal.valueOf(Long.MAX_VALUE)) > 0) {
+            throw new IllegalArgumentException("請選擇有效的券商");
+        }
+        return value.longValueExact();
     }
 
     private static String stockCode(String value) {

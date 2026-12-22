@@ -124,6 +124,8 @@ export const bffApi = {
       api.get(`/bff/dashboard/holdings-classified/${snapshotId}`),
     fubonLentHoldings: (snapshotId, { signal } = {}) =>
       api.get(`/bff/dashboard/snapshots/${snapshotId}/fubon-lent-holdings`, { signal, skipErrorToast: true }),
+    previewFubonLentHolding: (snapshotId, draft, { signal } = {}) =>
+      api.post(`/bff/dashboard/snapshots/${snapshotId}/fubon-lent-holdings/preview`, draft, { signal, skipErrorToast: true }),
     updateFubonLentHolding: (snapshotId, confirmation) =>
       api.put(`/bff/dashboard/snapshots/${snapshotId}/fubon-lent-holdings`, confirmation, { skipErrorToast: true })
   },

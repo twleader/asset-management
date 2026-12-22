@@ -41,12 +41,14 @@ public final class LentTrendFixture {
             Map.entry("stockValue", 3300), Map.entry("growthValue", 3300), Map.entry("incomeValue", 0)));
     public final Map<String, Object> latest = new LinkedHashMap<>(basis);
     public final Map<String, Object> detail = new LinkedHashMap<>(basis);
-    public final Map<String, Object> position = new LinkedHashMap<>(Map.of(
-            "stockCode", "0050", "assetClass", "STOCK", "stockStyle", "GROWTH",
-            "referenceCashShares", 0, "currentCashShares", 0, "lentShares", 4, "effectiveLentShares", 4,
-            "requiresReconfirmation", false, "estimatedValue", 400));
+    public final Map<String, Object> position = new LinkedHashMap<>(Map.ofEntries(
+            Map.entry("brokerId", 41), Map.entry("stockCode", "0050"),
+            Map.entry("assetClass", "STOCK"), Map.entry("stockStyle", "GROWTH"),
+            Map.entry("referenceCashShares", 0), Map.entry("currentCashShares", 0), Map.entry("lentShares", 4),
+            Map.entry("undeductedShares", 0), Map.entry("effectiveLentShares", 4),
+            Map.entry("requiresReconfirmation", false), Map.entry("estimatedValue", 400)));
     public final Map<String, Object> loans = new LinkedHashMap<>(Map.of(
-            "snapshotId", 15, "snapshotDate", TODAY, "brokerId", 41, "editable", true,
+            "snapshotId", 15, "snapshotDate", TODAY, "editable", true,
             "positions", List.of(position), "assetClassBasis", basis));
     public final List<Map<String, Object>> history = new ArrayList<>();
     /** 若出借補計被誤套即時覆蓋，台股會變成 99999。 */

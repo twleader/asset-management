@@ -120,7 +120,7 @@ class SnapshotFormPanelServiceTest {
         var duplicate = position("DUP", 0, 100, 10);
         var stale = position("OLD", 0, 100, 10);
         stale.put("requiresReconfirmation", true);
-        var loans = Map.of("snapshotId", ID, "snapshotDate", DATE, "brokerId", 41, "editable", false,
+        var loans = Map.of("snapshotId", ID, "snapshotDate", DATE, "editable", false,
                 "positions", List.of(position("00AAB", 200, 300, 12000), full, stale, duplicate, duplicate,
                         position("CLEAR", 0, 0, null), position("MISS", 0, 10, null)));
         Harness h = new Harness(request -> switch (request.url().getPath()) {
@@ -135,8 +135,7 @@ class SnapshotFormPanelServiceTest {
         var positions = rows(result, "lentPositions");
         assertThat(positions).extracting(p -> p.get("stockCode")).containsExactly("00AAB", "DUP", "MISS", "OLD", "XYZ");
         assertThat(positions.getFirst()).containsOnlyKeys("stockCode", "stockName", "lentShares",
-                        "totalHeldShares", "estimatedValue", "canCombine", "brokerId", "brokerCashShares")
-                .containsEntry("brokerId", 41).containsEntry("brokerCashShares", 200L)
+                        "totalHeldShares", "estimatedValue", "canCombine")
                 .containsEntry("lentShares", 300L).containsEntry("totalHeldShares", 570L)
                 .containsEntry("estimatedValue", new BigDecimal("12000")).containsEntry("canCombine", true);
         assertThat(positions.getLast()).containsEntry("totalHeldShares", 100L)
@@ -161,8 +160,8 @@ class SnapshotFormPanelServiceTest {
     }
 
     private static Map<String, Object> position(String code, long cash, long lent, Object value) {
-        var row = new LinkedHashMap<String, Object>(Map.of("stockCode", code, "stockName", "合成標的",
-                "currentCashShares", cash, "referenceCashShares", cash, "lentShares", lent,
+        var row = new LinkedHashMap<String, Object>(Map.of("brokerId", 41, "stockCode", code, "stockName", "合成標的",
+                "currentCashShares", cash, "referenceCashShares", cash, "lentShares", lent, "undeductedShares", 0,
                 "effectiveLentShares", lent, "requiresReconfirmation", false));
         row.put("estimatedValue", value);
         return row;
@@ -192,19 +191,19 @@ class SnapshotFormPanelServiceTest {
     }
 
     private static Map<String, Object> previewLoans() {
-        return Map.of("snapshotId", ID, "snapshotDate", DATE, "brokerId", 41, "positions", List.of(
+        return Map.of("snapshotId", ID, "snapshotDate", DATE, "positions", List.of(
                 position("00AAB", 200, 300, 12000), position("MISS", 0, 9, null),
                 position("XYZ", 0, 10, new BigDecimal("101.12"))));
     }
 
     private static LentPreview.Request previewDraft() {
-        var first = new LentPreview.BrokerRow(new BigDecimal("41"), new BigDecimal("100.0"));
-        var second = new LentPreview.BrokerRow(new BigDecimal("42"), new BigDecimal("70"));
+        var first = new LentPreview.BrokerRow(new BigDecimal("41"), new BigDecimal("100.0"), new BigDecimal("3000"));
+        var second = new LentPreview.BrokerRow(new BigDecimal("42"), new BigDecimal("70"), new BigDecimal("2100"));
         return new LentPreview.Request(SnapshotFormPanelService.fingerprint(previewDetail()), LocalDate.parse(DATE),
-                new BigDecimal("11000.01"), BigDecimal.valueOf(2), List.of(
-                new LentPreview.Group("00AAB", new BigDecimal("10800.01"), List.of(second, first, first)),
-                new LentPreview.Group("MISS", new BigDecimal("200"), List.of(
-                        new LentPreview.BrokerRow(new BigDecimal("42"), new BigDecimal("2"))))));
+                new BigDecimal("11000.01"), new BigDecimal("8150"), new BigDecimal("50"), BigDecimal.valueOf(2), List.of(
+                new LentPreview.Group("00AAB", new BigDecimal("10800.01"), new BigDecimal("42"), List.of(second, first, first)),
+                new LentPreview.Group("MISS", new BigDecimal("200"), new BigDecimal("8"), List.of(
+                        new LentPreview.BrokerRow(new BigDecimal("42"), new BigDecimal("2"), new BigDecimal("50"))))));
     }
 
     private static Harness previewHarness() {
@@ -230,7 +229,13 @@ class SnapshotFormPanelServiceTest {
             LentPreview preview = result.get();
             assertThat(preview.positions()).hasSize(2);
             assertThat(preview.positions().getFirst()).containsEntry("totalHeldShares", 570L)
-                    .containsEntry("heldValue", new BigDecimal("22800.01"));
+                    .containsEntry("heldValue", new BigDecimal("22800.01"))
+                    // 6000×300÷200，配息 42×300÷270。
+                    .containsEntry("heldCost", new BigDecimal("17100.00")).containsEntry("heldDividend", new BigDecimal("88.67"))
+                    .containsEntry("heldAvgCost", new BigDecimal("30.00"));
+            assertThat(preview.twCost()).isEqualByComparingTo("17150");
+            assertThat(preview.twProfit()).isEqualByComparingTo("5850.01");
+            assertThat(preview.twDividend()).isEqualByComparingTo("96.67");
             assertThat(preview.positions().getLast()).containsEntry("estimatedValue", null)
                     .containsEntry("heldValue", new BigDecimal("200"));
             assertThat(preview.standalone()).singleElement().satisfies(row -> assertThat(row)
@@ -250,27 +255,30 @@ class SnapshotFormPanelServiceTest {
         var rows = new ArrayList<>(group.brokerRows());
         BigDecimal broker = BigDecimal.valueOf(41);
         switch (change) {
-            case "fraction" -> rows.set(1, new LentPreview.BrokerRow(broker, new BigDecimal("100.01")));
-            case "broker" -> rows.set(1, new LentPreview.BrokerRow(new BigDecimal("41.1"), BigDecimal.valueOf(100)));
-            case "missing" -> rows.set(1, new LentPreview.BrokerRow(null, BigDecimal.valueOf(100)));
-            case "blank" -> rows.set(1, new LentPreview.BrokerRow(broker, null));
+            case "fraction" -> rows.set(1, new LentPreview.BrokerRow(broker, new BigDecimal("100.01"), BigDecimal.TEN));
+            case "broker" -> rows.set(1, new LentPreview.BrokerRow(new BigDecimal("41.1"), BigDecimal.valueOf(100), BigDecimal.TEN));
+            case "missing" -> rows.set(1, new LentPreview.BrokerRow(null, BigDecimal.valueOf(100), BigDecimal.TEN));
+            case "blank" -> rows.set(1, new LentPreview.BrokerRow(broker, null, BigDecimal.TEN));
             case "redistributed" -> {
-                rows.set(1, new LentPreview.BrokerRow(broker, BigDecimal.valueOf(90)));
-                rows.set(2, new LentPreview.BrokerRow(broker, BigDecimal.valueOf(110)));
+                rows.set(1, new LentPreview.BrokerRow(broker, BigDecimal.valueOf(90), BigDecimal.TEN));
+                rows.set(2, new LentPreview.BrokerRow(broker, BigDecimal.valueOf(110), BigDecimal.TEN));
             }
         }
         var groups = new ArrayList<>(draft.groups());
-        groups.set(0, new LentPreview.Group(group.stockCode(), group.cashValue(), rows));
+        groups.set(0, new LentPreview.Group(group.stockCode(), group.cashValue(), group.dividend(), rows));
         if (change.equals("duplicate")) groups.add(group);
         if (change.equals("removed")) groups.removeFirst();
         var request = Map.of("snapshotVersion", draft.snapshotVersion(), "snapshotDate", DATE,
-                "twCashValue", draft.twCashValue(), "twStockCount", draft.twStockCount(), "groups", groups);
+                "twCashValue", draft.twCashValue(), "twCashCost", draft.twCashCost(),
+                "twCashDividend", draft.twCashDividend(), "twStockCount", draft.twStockCount(), "groups", groups);
         Harness h = previewHarness();
         WebTestClient.bindToController(h.controller()).build().post().uri("/api/bff/snapshot-form/lent-preview/15")
                 .bodyValue(request).exchange().expectStatus().isOk().expectBody()
                 .jsonPath("$.positions.length()").isEqualTo(1).jsonPath("$.positions[0].stockCode").isEqualTo("MISS")
                 .jsonPath("$.standalone[0].stockCode").isEqualTo("XYZ").jsonPath("$.stockCount").isEqualTo(3)
                 .jsonPath("$.totalValue").isEqualTo(101.12).jsonPath("$.twValue").isEqualTo(11101.13)
+                .jsonPath("$.twCost").isEqualTo(8150).jsonPath("$.twProfit").isEqualTo(2850.01)
+                .jsonPath("$.twDividend").isEqualTo(50)
                 .jsonPath("$.warnings.length()").isEqualTo(2);
         assertPureReads(h.requests);
     }
@@ -291,10 +299,13 @@ class SnapshotFormPanelServiceTest {
         }, Duration.ofSeconds(2), Duration.ofMillis(150));
         var request = new LentPreview.Request(issue.equals("version") ? "stale" : draft.snapshotVersion(),
                 issue.equals("date") ? draft.snapshotDate().plusDays(1) : draft.snapshotDate(),
-                draft.twCashValue(), draft.twStockCount(), draft.groups());
+                draft.twCashValue(), draft.twCashCost(), draft.twCashDividend(), draft.twStockCount(), draft.groups());
         var preview = h.service.lentPreview(ID, request).block(Duration.ofSeconds(2));
         assertThat(preview.totalValue()).isZero();
         assertThat(preview.twValue()).isEqualTo(draft.twCashValue());
+        assertThat(preview.twCost()).isEqualTo(draft.twCashCost());
+        assertThat(preview.twProfit()).isEqualByComparingTo("2850.01");
+        assertThat(preview.twDividend()).isEqualTo(draft.twCashDividend());
         assertThat(preview.stockCount()).isEqualTo(2);
         assertThat(preview.positions()).isEmpty();
         assertThat(preview.standalone()).isEmpty();

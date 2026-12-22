@@ -8,24 +8,10 @@ export function heldLiveValue(row, liveStocks) {
   return cashShares > 0 ? cash * Number(row.shares) / cashShares : cash
 }
 
-/** 仍有出借部位未併入持股列時，回傳含出借的快照市值供註記，否則為 null。 */
+/** 仍有須補計的出借部位未併入持股列時，回傳含出借的快照市值供註記，否則為 null。 */
 export function unmergedLentTotal(payload) {
   const merged = new Set((payload?.mergedStocks ?? []).filter(row => row.lentShares > 0).map(row => row.stockCode))
-  const pending = (payload?.lentHoldings?.displayPositions ?? []).some(row => !merged.has(row.stockCode))
+  const pending = (payload?.lentHoldings?.displayPositions ?? [])
+    .some(row => !row.cashIncluded && !merged.has(row.stockCode))
   return pending ? payload.lentAdjustment?.twStockValue ?? null : null
-}
-
-/**
- * 出借部位依該券商現股均價推得的成本與配息。brokerCost 為該券商現股成本，
- * dividend、cashShares 為整檔現股合計。市值待確認或成本未知時回傳 null，不計入損益。
- */
-export function lentPart(position, { brokerCost, dividend, cashShares }) {
-  if (position?.estimatedValue == null || !(position.brokerCashShares > 0) || !(brokerCost > 0) || !(cashShares > 0)) return null
-  const shares = Number(position.lentShares)
-  return {
-    shares,
-    value: Number(position.estimatedValue),
-    cost: Number((brokerCost * shares / position.brokerCashShares).toFixed(2)),
-    dividend: dividend * shares / cashShares
-  }
 }

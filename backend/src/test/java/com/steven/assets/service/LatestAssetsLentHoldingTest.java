@@ -72,9 +72,9 @@ class LatestAssetsLentHoldingTest {
     }
 
     private FubonLentHolding confirm() {
-        var loan = new FubonLentHolding(42L, "00865B");
-        loan.replaceConfirmation(300, 200, AT, 1, false);
-        when(loans.findBySnapshotIdAndStockCode(42L, "00865B")).thenReturn(Optional.of(loan));
+        var loan = new FubonLentHolding(42L, 10L, "00865B");
+        loan.replaceConfirmation(300, 200, 0, AT, 1, false);
+        when(loans.findBySnapshotIdAndBrokerIdAndStockCode(42L, 10L, "00865B")).thenReturn(Optional.of(loan));
         when(brokers.findByCode("fubon")).thenReturn(Optional.of(BrokerEntity.builder()
                 .id(10L).code("fubon").displayName("富邦證券").build()));
         return loan;
@@ -139,7 +139,7 @@ class LatestAssetsLentHoldingTest {
             assertThat(fence.matches(7L, JSON.valueToTree(snapshot))).isFalse();
             assertThat(SrppSnapshotRevision.of(projection.getSnapshotDetail(entity)))
                     .isEqualTo(SrppSnapshotRevision.of(response.snapshot())).isNotEqualTo(SrppSnapshotRevision.of(snapshot));
-            loan.replaceConfirmation(100, 200, AT, 2, false);
+            loan.replaceConfirmation(100, 200, 0, AT, 2, false);
             assertThat(fence.matches(7L, frozen)).isFalse();
             verifyNoInteractions(prices);
             verify(loans, never()).save(any());
@@ -158,16 +158,62 @@ class LatestAssetsLentHoldingTest {
     }
 
     @Test
-    void missingOrClearedLoanLeavesOriginalObjectsAndDoesNotResolveBroker() {
+    void missingOrClearedLoanLeavesOriginalObjects() {
         when(raw.getSnapshotDetail(42L)).thenReturn(snapshot);
-        var cleared = new FubonLentHolding(42L, "00865B");
-        cleared.replaceConfirmation(0, 111, AT, 1, true);
-        when(loans.findBySnapshotIdAndStockCode(42L, "00865B")).thenReturn(Optional.empty(), Optional.of(cleared));
+        when(brokers.findByCode("fubon")).thenReturn(Optional.of(BrokerEntity.builder()
+                .id(10L).code("fubon").displayName("富邦證券").build()));
+        var cleared = new FubonLentHolding(42L, 10L, "00865B");
+        cleared.replaceConfirmation(0, 111, 0, AT, 1, true);
+        when(loans.findBySnapshotIdAndBrokerIdAndStockCode(42L, 10L, "00865B")).thenReturn(Optional.empty(), Optional.of(cleared));
         var live = live(current, other);
         assertThat(projection.getSnapshotDetail(42L)).isSameAs(snapshot);
         assertThat(projection.getSnapshotDetail(42L)).isSameAs(snapshot);
         assertThat(LatestAssetsSnapshotService.projectLive(snapshot, live)).isSameAs(live);
-        verifyNoInteractions(brokers);
+    }
+
+    @Test
+    void sharesStillInsideCashAreAddedOnlyForTheDeductedPart() {
+        var loan = confirm();
+        when(raw.getSnapshotDetail(42L)).thenReturn(snapshot);
+        var live = live(current, other);
+
+        // 出借全數仍含於現股時維持原列。
+        loan.replaceConfirmation(200, 200, 200, AT, 2, false);
+        assertThat(projection.getSnapshotDetail(42L)).isSameAs(snapshot);
+        assertThat(LatestAssetsSnapshotService.projectLive(snapshot, live)).isSameAs(live);
+        var split = snapshot(stock(101, 10, "150", "7350"), stock(103, 10, "50", "2450"), emergency);
+        when(raw.getSnapshotDetail(42L)).thenReturn(split);
+        assertThat(projection.getSnapshotDetail(42L)).isSameAs(split);
+        when(raw.getSnapshotDetail(42L)).thenReturn(snapshot);
+
+        // 部分已扣除，只加已扣除的 100 股。
+        loan.replaceConfirmation(300, 200, 200, AT, 3, false);
+        assertHeld(200, 100, "300");
+        // 現股扣除待扣的 150 股後，出借全數計入。
+        loan.replaceConfirmation(300, 350, 150, AT, 4, false);
+        assertHeld(200, 300, "500");
+        // 只扣除一部分無法確定歸屬。
+        loan.replaceConfirmation(300, 400, 300, AT, 5, false);
+        rejected();
+    }
+
+    private void assertHeld(long cashShares, long lentShares, String total) {
+        var held = projection.getSnapshotDetail(42L).stocks().getFirst();
+        assertThat(held.cashShares()).isEqualTo(cashShares);
+        assertThat(held.lentShares()).isEqualTo(lentShares);
+        assertThat(held.shares()).isEqualByComparingTo(total);
+    }
+
+    @Test
+    void otherBrokerLoansNeverEnterTheProjection() {
+        when(raw.getSnapshotDetail(42L)).thenReturn(snapshot);
+        when(brokers.findByCode("fubon")).thenReturn(Optional.of(BrokerEntity.builder()
+                .id(10L).code("fubon").displayName("富邦證券").build()));
+        var cathay = new FubonLentHolding(42L, 11L, "00865B");
+        cathay.replaceConfirmation(300, 100, 0, AT, 1, false);
+        when(loans.findBySnapshotIdAndBrokerIdAndStockCode(42L, 11L, "00865B")).thenReturn(Optional.of(cathay));
+        assertThat(projection.getSnapshotDetail(42L)).isSameAs(snapshot);
+        verify(loans, never()).findBySnapshotIdAndBrokerIdAndStockCode(42L, 11L, "00865B");
     }
 
     @Test
@@ -191,26 +237,27 @@ class LatestAssetsLentHoldingTest {
     void invalidConfirmationFailsClosedEvenWhenCashHasReturnedToItsOriginalQuantity() {
         var loan = confirm();
         when(raw.getSnapshotDetail(42L)).thenReturn(snapshot);
-        loan.replaceConfirmation(300, 200, AT, 2, true);
+        loan.replaceConfirmation(300, 200, 0, AT, 2, true);
         rejected();
-        loan.replaceConfirmation(300, 199, AT, 3, false);
+        loan.replaceConfirmation(300, 199, 0, AT, 3, false);
         rejected();
-        loan.replaceConfirmation(300, 200, null, 4, false);
+        loan.replaceConfirmation(300, 200, 0, null, 4, false);
         rejected();
-        loan.replaceConfirmation(300, 200, Instant.MAX, 5, false);
+        loan.replaceConfirmation(300, 200, 0, Instant.MAX, 5, false);
         rejected();
-        loan.replaceConfirmation(300, 200, AT, 0, false);
+        loan.replaceConfirmation(300, 200, 0, AT, 0, false);
         rejected();
-        for (var wrong : List.of(new FubonLentHolding(99L, "00865B"), new FubonLentHolding(42L, "OTHER"))) {
-            wrong.replaceConfirmation(300, 200, AT, 1, false);
-            when(loans.findBySnapshotIdAndStockCode(42L, "00865B")).thenReturn(Optional.of(wrong));
+        for (var wrong : List.of(new FubonLentHolding(99L, 10L, "00865B"),
+                new FubonLentHolding(42L, 10L, "OTHER"), new FubonLentHolding(42L, 11L, "00865B"))) {
+            wrong.replaceConfirmation(300, 200, 0, AT, 1, false);
+            when(loans.findBySnapshotIdAndBrokerIdAndStockCode(42L, 10L, "00865B")).thenReturn(Optional.of(wrong));
             rejected();
         }
     }
 
     @Test
     void missingAmbiguousOrUnvaluedCashNeverProducesACompleteTotal() {
-        confirm();
+        var loan = confirm();
         for (var invalid : List.of(snapshot(emergency), snapshot(cash, cash), snapshot(stock(101, 10, "0", "98")),
                 snapshot(stock(101, 10, "200.1", "98")), snapshot(stock(101, 10, "200", "0")))) {
             when(raw.getSnapshotDetail(42L)).thenReturn(invalid);
@@ -218,6 +265,7 @@ class LatestAssetsLentHoldingTest {
         }
         when(raw.getSnapshotDetail(42L)).thenReturn(snapshot);
         when(brokers.findByCode("fubon")).thenReturn(Optional.empty());
+        when(loans.findBySnapshotIdOrderByStockCodeAscBrokerIdAsc(42L)).thenReturn(List.of(loan));
         rejected();
     }
 

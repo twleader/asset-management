@@ -3,6 +3,7 @@ package com.steven.assets.bff.dashboard;
 import com.steven.assets.bff.common.SnapshotEnricher;
 import com.steven.assets.bff.dashboard.dto.DashboardSummaryDto;
 import com.steven.assets.bff.dashboard.dto.DashboardPanelResponse;
+import com.steven.assets.bff.dashboard.dto.LentSharesPreview;
 import com.steven.assets.bff.dashboard.dto.TwStockLookthroughDto;
 import com.steven.assets.bff.dashboard.dto.UsStockLookthroughDto;
 import lombok.RequiredArgsConstructor;
@@ -60,6 +61,12 @@ public class DashboardBffController {
     public Mono<ResponseEntity<Map<String, Object>>> putFubonLentHoldings(
             @PathVariable Long id, @RequestBody Map<String, Object> confirmation) {
         return panelService.confirmLentHoldings(id, confirmation).map(ResponseEntity::ok);
+    }
+
+    @PostMapping("/snapshots/{id}/fubon-lent-holdings/preview")
+    public LentSharesPreview previewFubonLentHoldings(
+            @PathVariable Long id, @RequestBody LentSharesPreview.Request draft) {
+        return panelService.previewLentShares(draft);
     }
 
     @GetMapping("/panels/kpis/{id}")

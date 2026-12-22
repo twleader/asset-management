@@ -72,6 +72,10 @@ class PublicMarketAnalysisAndAdviceSecurityTest {
         // 相鄰的既有 ADMIN 端點（Requirement 31／32）：未登入一律 401，不因本次放行而鬆動
         client.post().uri("/api/bff/today-market-analysis/generate").exchange().expectStatus().isUnauthorized();
         client.put().uri("/api/bff/today-market-analysis/settings").exchange().expectStatus().isUnauthorized();
+        client.post().uri("/api/bff/dashboard/snapshots/15/fubon-lent-holdings/preview")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .bodyValue("{\"currentCashShares\":1,\"lentShares\":1,\"undeductedShares\":0}")
+                .exchange().expectStatus().isUnauthorized();
         client.post().uri("/api/bff/portfolio-advice/generate").exchange().expectStatus().isUnauthorized();
         client.put().uri("/api/bff/portfolio-advice/settings").exchange().expectStatus().isUnauthorized();
     }

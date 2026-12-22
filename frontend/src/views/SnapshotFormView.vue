@@ -545,7 +545,7 @@
 
             <div class="tw-toolbar">
               <span v-if="hasLending" class="lent-note">
-                <template v-if="!savedSummary">現股依表單股價估值，出借採快照市值。</template>成本、損益與配息以總持有計算，出借成本採富邦現股均價。
+                <template v-if="!savedSummary">現股依表單股價估值，出借採快照市值。</template>成本、損益與配息以總持有計算，出借成本採各券商現股均價。
               </span>
               <span v-if="lendingPending" class="lent-note">出借估值更新中…</span>
               <el-button size="small" :icon="Plus" @click="addStock('台股')">新增台股</el-button>
@@ -721,7 +721,7 @@
                   <small :class="heldProfit(row)>=0?'profit':'loss'" style="font-weight:400;margin-left:4px">
                     ({{ pct(heldProfitRate(row)) }})
                   </small>
-                  <div v-if="lendingFor(row) && !lentPartFor(row)" class="lent-detail lent-warning">出借未計入損益</div>
+                  <div v-if="lendingFor(row) && !heldFor(row)" class="lent-detail lent-warning">出借未計入損益</div>
                 </template>
               </el-table-column>
 
@@ -1516,7 +1516,6 @@ import Sortable from 'sortablejs'
 import { todayLocal, toLocalDateString } from '@/utils/localDate'
 import { applyEnrichedQuote, isClosePending } from '@/utils/displayQuote'
 import { createSnapshotFormPanelLoader, panelContext as calculatePanelContext } from '@/utils/snapshotFormPanelLoader'
-import { lentPart } from '@/utils/lentHoldings'
 import { useSnapshotFormLentPreview } from '@/utils/snapshotFormLentPreview'
 import { createSnapshotFormReadScope } from '@/utils/snapshotFormReadScope'
 import SnapshotFormPanelState from '@/components/SnapshotFormPanelState.vue'
@@ -2089,37 +2088,31 @@ const twCashSummary = computed(() => calcGroupedSummary(twStocks.value))
 const hasLending = computed(() => twLending.value.positions.length > 0 || twLending.value.standalone.length > 0)
 const twStockCount = computed(() => twLending.value.stockCount ?? twStocks.value.length)
 const lendingFor = row => twLending.value.positions.find(position => position.stockCode === row.stockCode)
-// 出借成本取自當下草稿的該券商均價，修改成本立即反映。送預覽與存檔仍只用現股。
-const lentPartFor = row => {
+// 含出借的成本、損益與配息由 BFF 計算。成本或市值未知時 heldCost 為 null，該列維持現股數字。
+const heldFor = row => {
   const position = lendingFor(row)
-  if (!position) return null
-  const brokerCost = row.brokerRows.filter(r => String(r.brokerId) === String(position.brokerId))
-    .reduce((sum, r) => sum + brCost(r), 0)
-  return lentPart(position, { brokerCost, dividend: stockDividend(row), cashShares: stockShares(row) })
+  return position?.heldCost != null ? position : null
 }
-const heldCost = row => stockCost(row) + (lentPartFor(row)?.cost ?? 0)
-const heldProfit = row => {
-  const part = lentPartFor(row)
-  return stockProfit(row) + (part ? part.value - part.cost : 0)
-}
-const heldProfitRate = row => { const cost = heldCost(row); return cost > 0 ? heldProfit(row) / cost : 0 }
-const heldDividend = row => stockDividend(row) + (lentPartFor(row)?.dividend ?? 0)
+const heldCost = row => Number(heldFor(row)?.heldCost ?? stockCost(row))
+const heldProfit = row => Number(heldFor(row)?.heldProfit ?? stockProfit(row))
+const heldProfitRate = row => Number(heldFor(row)?.heldProfitRate ?? stockProfitRate(row))
+const heldDividend = row => Number(heldFor(row)?.heldDividend ?? stockDividend(row))
 const heldAvgCost = row => {
-  const shares = stockShares(row) + (lentPartFor(row)?.shares ?? 0)
-  return shares > 0 ? Number((heldCost(row) / shares).toFixed(2)) : null
+  const held = heldFor(row)
+  if (held) return held.heldAvgCost
+  const shares = stockShares(row)
+  return shares > 0 ? Number((stockCost(row) / shares).toFixed(2)) : null
 }
 const twSummary = computed(() => {
   const cash = twCashSummary.value
-  let { cost, profit, dividend } = cash
-  for (const row of twStocks.value) {
-    const part = lentPartFor(row)
-    if (!part) continue
-    cost += part.cost
-    profit += part.value - part.cost
-    dividend += part.dividend
+  const lending = twLending.value
+  return {
+    cost: Number(lending.twCost ?? cash.cost),
+    profit: Number(lending.twProfit ?? cash.profit),
+    profitRate: Number(lending.twProfitRate ?? cash.profitRate),
+    dividend: Number(lending.twDividend ?? cash.dividend),
+    value: Number(savedSummary.value?.twStockValue ?? lending.twValue ?? cash.value)
   }
-  return { cost, profit, dividend, profitRate: cost > 0 ? profit / cost : 0,
-    value: Number(savedSummary.value?.twStockValue ?? twLending.value.twValue ?? cash.value) }
 })
 const usSummary  = computed(() => calcGroupedSummary(usStocks.value, savedSummary.value?.usStockValue))
 const ukSummary  = computed(() => calcGroupedSummary(ukStocks.value, savedSummary.value?.ukStockValue))
@@ -2644,7 +2637,8 @@ const valuationLabel = computed(() => valuationLabels[savedSummary.value?.basis]
 const { twLending: draftLending, lendingPending } = useSnapshotFormLentPreview({
   panel: () => !savedSummary.value && panelsReady.value && loadedFormKey.value === routeKey() ? stocksEnvelope.value : null,
   date: () => form.snapshotDate, stocks: twStocks, cashTotal: () => twCashSummary.value.value,
-  stockValue, request: bffApi.snapshotForm.lentPreview
+  costTotal: () => twCashSummary.value.cost, dividendTotal: () => twCashSummary.value.dividend,
+  stockValue, stockDividend, brokerCost: brCost, request: bffApi.snapshotForm.lentPreview
 })
 const twLending = computed(() => savedSummary.value?.lending ?? draftLending.value)
 

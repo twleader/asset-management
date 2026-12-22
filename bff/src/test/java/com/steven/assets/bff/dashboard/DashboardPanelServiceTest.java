@@ -6,6 +6,7 @@ import com.steven.assets.bff.dashboard.dto.DashboardPanelResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -41,7 +42,7 @@ class DashboardPanelServiceTest {
     private static final String DATE = "2020-01-02";
     private static final String LENT_PATH = "/api/snapshots/15/fubon-lent-holdings";
     private static final String EMPTY_LENDING = """
-            {"editable":true,"snapshotId":15,"snapshotDate":"2020-01-02","brokerId":33,
+            {"editable":true,"snapshotId":15,"snapshotDate":"2020-01-02",
              "positions":[],"cashPositions":[]}
             """;
 
@@ -396,6 +397,42 @@ class DashboardPanelServiceTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"2000,3000,1000,4000", "300,300,300,300", "0,3000,0,3000", "0,0,0,0", "10.0,5,0,15",
+            "9999999999,9999999999,0,19999999998"})
+    void lentSharesPreviewCountsIncludedSharesOnceWithoutAnyUpstreamRead(
+            BigDecimal cash, BigDecimal lent, BigDecimal undeducted, long combined) {
+        Harness h = new Harness(request -> { throw new AssertionError("preview must not read"); });
+        previewLent(h, "{\"currentCashShares\":%s,\"lentShares\":%s,\"undeductedShares\":%s}".formatted(cash, lent, undeducted))
+                .expectStatus().isOk().expectBody().json("{\"combinedShares\":" + combined + "}",
+                        org.springframework.test.json.JsonCompareMode.STRICT);
+        assertThat(h.requests).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "", "{\"currentCashShares\":5,\"lentShares\":5}",
+            "{\"currentCashShares\":5,\"undeductedShares\":0}", "{\"lentShares\":5,\"undeductedShares\":0}",
+            "{\"currentCashShares\":5.5,\"lentShares\":5,\"undeductedShares\":0}",
+            "{\"currentCashShares\":5,\"lentShares\":5,\"undeductedShares\":0.5}",
+            "{\"currentCashShares\":-1,\"lentShares\":5,\"undeductedShares\":0}",
+            "{\"currentCashShares\":5,\"lentShares\":-1,\"undeductedShares\":0}",
+            "{\"currentCashShares\":5,\"lentShares\":5,\"undeductedShares\":-1}",
+            "{\"currentCashShares\":10000000000,\"lentShares\":5,\"undeductedShares\":0}",
+            "{\"currentCashShares\":5,\"lentShares\":10000000000,\"undeductedShares\":0}",
+            "{\"currentCashShares\":9,\"lentShares\":5,\"undeductedShares\":6}",
+            "{\"currentCashShares\":5,\"lentShares\":9,\"undeductedShares\":6}"})
+    void lentSharesPreviewRejectsIncompleteOrOutOfRangeInput(String body) {
+        Harness h = new Harness(request -> null);
+        previewLent(h, body).expectStatus().isBadRequest();
+        assertThat(h.requests).isEmpty();
+    }
+
+    private static WebTestClient.ResponseSpec previewLent(Harness h, String body) {
+        return WebTestClient.bindToController(h.controller()).controllerAdvice(new BusinessErrorAdvice()).build()
+                .post().uri("/api/bff/dashboard/snapshots/15/fubon-lent-holdings/preview")
+                .contentType(MediaType.APPLICATION_JSON).bodyValue(body).exchange();
+    }
+
     @Test
     void lentHoldingRoutesRelayReadAndConflictWithoutChangingBusinessStatus() {
         Harness h = new Harness(request -> request.url().getPath().equals(LENT_PATH)
@@ -420,12 +457,12 @@ class DashboardPanelServiceTest {
     @Test
     void loanGetPutAndPanelDecodeExactDecimalsFromTheWebClientWire() {
         String preciseWire = """
-                {"editable":true,"snapshotId":15,"snapshotDate":"2020-01-02","brokerId":33,
+                {"editable":true,"snapshotId":15,"snapshotDate":"2020-01-02",
                  "positions":[
-                  {"stockCode":"00X1B","stockName":"合成債券甲","assetClass":"BOND","bondTerm":"SHORT",
+                  {"brokerId":33,"undeductedShares":0,"stockCode":"00X1B","stockName":"合成債券甲","assetClass":"BOND","bondTerm":"SHORT",
                    "lentShares":3000,"effectiveLentShares":3000,"currentCashShares":0,"referenceCashShares":0,
                    "estimatedValue":9007199254740992.11,"requiresReconfirmation":false},
-                  {"stockCode":"00X2B","stockName":"合成債券乙","assetClass":"BOND","bondTerm":"SHORT",
+                  {"brokerId":33,"undeductedShares":0,"stockCode":"00X2B","stockName":"合成債券乙","assetClass":"BOND","bondTerm":"SHORT",
                    "lentShares":1,"effectiveLentShares":1,"currentCashShares":0,"referenceCashShares":0,
                    "estimatedValue":0.01,"requiresReconfirmation":false}],
                  "cashPositions":[],

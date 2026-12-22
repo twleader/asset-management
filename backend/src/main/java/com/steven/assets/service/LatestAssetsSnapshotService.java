@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -45,27 +46,36 @@ public class LatestAssetsSnapshotService {
 
     private SnapshotDetailResponse project(Long snapshotId, SnapshotDetailResponse detail) {
         if (snapshotId == null || detail == null || !snapshotId.equals(detail.id())) throw mismatch();
-        var loan = loans.findBySnapshotIdAndStockCode(snapshotId, SYMBOL).orElse(null);
+        var broker = brokers.findByCode(BROKER).orElse(null);
+        if (broker == null) {
+            // 富邦券商身分不明時，只有完全沒有此標的登錄才可視為無出借。
+            if (loans.findBySnapshotIdOrderByStockCodeAscBrokerIdAsc(snapshotId).stream()
+                    .anyMatch(loan -> SYMBOL.equals(loan.getStockCode()))) throw mismatch();
+            return detail;
+        }
+        if (broker.getId() == null || !BROKER.equals(broker.getCode())) throw mismatch();
+        var loan = loans.findBySnapshotIdAndBrokerIdAndStockCode(snapshotId, broker.getId(), SYMBOL).orElse(null);
         if (loan == null || loan.getLentShares() == 0) return detail;
-        long cash = loan.getReferenceCashShares();
-        long lent = loan.getLentShares();
-        if (!snapshotId.equals(loan.getSnapshotId()) || !SYMBOL.equals(loan.getStockCode())
-                || loan.isRequiresReconfirmation() || loan.getRevision() <= 0
+        if (!snapshotId.equals(loan.getSnapshotId()) || !broker.getId().equals(loan.getBrokerId())
+                || !SYMBOL.equals(loan.getStockCode()) || loan.getRevision() <= 0
                 || loan.getConfirmedAt() == null || loan.getConfirmedAt().isAfter(Instant.now())
-                || cash <= 0 || cash > MAX_SHARES || lent < 0 || lent > MAX_SHARES
-                || detail.stocks() == null || detail.totalStockValue() == null || detail.totalAssets() == null) {
+                || detail.stocks() == null) {
             throw mismatch();
         }
-        var broker = brokers.findByCode(BROKER).orElseThrow(LatestAssetsSnapshotService::mismatch);
-        if (broker.getId() == null || !BROKER.equals(broker.getCode())) throw mismatch();
         var matches = detail.stocks().stream().filter(row -> SYMBOL.equals(row.stockCode())
                 && MARKET.equals(row.market()) && broker.getId().equals(row.brokerId())).toList();
+        var state = FubonLentHoldingConfirmation.resolve(loan, cashShares(matches));
+        if (state.requiresReconfirmation()) throw mismatch();
+        long cash = state.referenceCashShares();
+        long lent = state.countedLentShares();
+        if (lent == 0) return detail; // 出借仍全數含於現股，不可再加一次。
         if (matches.size() != 1) throw mismatch();
         var row = matches.getFirst();
-        if (!"富邦證券".equals(row.brokerDisplayName()) || !row.brokerDisplayName().equals(broker.getDisplayName())
+        if (cash <= 0 || cash > MAX_SHARES || lent < 0 || lent > MAX_SHARES
+                || detail.totalStockValue() == null || detail.totalAssets() == null
+                || !"富邦證券".equals(row.brokerDisplayName()) || !row.brokerDisplayName().equals(broker.getDisplayName())
                 || row.id() == null || detail.stocks().stream().filter(s -> row.id().equals(s.id())).count() != 1
-                || row.cashShares() != null || row.lentShares() != null || row.shares() == null
-                || row.shares().compareTo(BigDecimal.valueOf(cash)) != 0
+                || row.cashShares() != null || row.lentShares() != null
                 || row.currentValue() == null || row.currentValue().signum() <= 0) throw mismatch();
 
         BigDecimal shares = row.shares().add(BigDecimal.valueOf(lent));
@@ -120,6 +130,17 @@ public class LatestAssetsSnapshotService {
                 live.totalFundValue(), live.liveStockValue().add(delta), live.liveTotalAssets().add(delta),
                 live.stocks().stream().map(s -> s == row ? combined : s).toList(), live.twMarketOpen(),
                 live.usMarketOpen(), live.ukMarketOpen(), live.priceUpdatedAt());
+    }
+
+    /** 該券商現股合計，任一列不是合法整股時回 null，表示無法核對。 */
+    private static Long cashShares(List<StockResponse> rows) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (var row : rows) {
+            BigDecimal shares = row.shares();
+            if (shares == null || shares.signum() < 0 || shares.stripTrailingZeros().scale() > 0) return null;
+            total = total.add(shares);
+        }
+        return total.compareTo(BigDecimal.valueOf(MAX_SHARES)) > 0 ? null : total.longValueExact();
     }
 
     private static IllegalStateException mismatch() {
