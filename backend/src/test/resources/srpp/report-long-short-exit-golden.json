@@ -12479,6 +12479,6 @@
     "test_long_short_term_exit.py": "47661e96d8a3b47fe1071a073f1b37d4d362c743f40807bb740fef6400e40658",
     "test_short_term_sleeve.py": "762e3de0e5e70ee1bc8ec4e73e81a575d3ef8db1ba859da22ccffebb2a6ff958"
   },
-  "policyBundleSha256": "e9c3f8435f516c2d43172fb87d272198f1f496e128405bb98d9b60f9b5da4a07",
+  "policyBundleSha256": "ce3b40ddcf449a772733020c87ec01d963e005fba63b4925e4664a6380841a83",
   "schema": "SRPP_LONG_SHORT_EXIT_GOLDEN_V1"
 }
