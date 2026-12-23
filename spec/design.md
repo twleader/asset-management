@@ -14622,3 +14622,9 @@ SRPP 的 tw_bear_review 由同輪已核對的 FINAL 個股資料產生一份五�
 ### Task 694 富邦官方 SDK 2.5.0
 
 固定來源仍為富邦官網 zip，不改用 PyPI 的 `fubon-neo`。兩版 `_fubon_neo` 原生模組的匯出名稱只多出 `CoreSDK.realtime_ws_url`，Python 包裝層的 `init_realtime` 等函式另新增選填 `base_url`。未指定 `base_url` 時，2.5.0 的 `init_realtime` 會採用富邦換發行情權杖時建議的推播端點，沒有建議才用內建端點。本服務維持不指定，由富邦決定，也不記錄該端點。`fugle-marketdata` 2.8.0 的 `websocket` 目錄與 2.5.0rc5 逐位元相同，因此 Task 684 的退役連線中止方式沿用，只更新註解版本。系統資訊頁的唯讀方法清單仍是 2.2.9 的盤點結果，2.5.0 新增的三大法人買賣超、董監持股與集保分散查詢不在本次範圍。
+
+### Task 695 台股低檔訊號的來源核對提示
+
+SRPP 的 tw_bear_review 沿用同輪 FINAL 綁定、逐檔來源驗證及原有雷達檢核。在逐檔觀察失敗時，從 LOW_RULES 取五個名稱並附上固定中文提示。只有經核實且可比對的同檔資料才能指明報價與雷達引用行情的時間或價位差異，兩者皆異時一併列出。無法確認細節則說明來源未通過核對，避免引用未驗證內容或例外訊息。同一結果供 HTML 與純文字使用。保留完整比較和個別缺項處理，來源不符仍不得採用。
+
+資產端同步規則包 manifest、兩份 golden 與新增登錄 SQL。先前已合併的 729eb2a1 更新 LatestAssetsSnapshotService.java，V3 仍指向變更前的檔案。沿用原生成器只更新 assets 中這一筆來源指紋，讓 fixture、SrppFormulaCatalog、BFF 鏡像與登錄的公式識別碼相符。同步重建 business-services 與 bff。保留既有出借判斷、API、模型、公式計算、正式政策文件及金融案例結果。
