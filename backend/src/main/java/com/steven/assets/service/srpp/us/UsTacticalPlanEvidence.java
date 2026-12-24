@@ -14,6 +14,8 @@ import static com.steven.assets.service.srpp.us.UsTacticalCalculator.digest;
 /** White-list projection after the account port verifies the owner and source bytes. */
 final class UsTacticalPlanEvidence {
     private static final JsonNodeFactory J = JsonNodeFactory.instance;
+    // Yahoo does not identify the exchange of a trade, so it cannot corroborate a Cboe trade.
+    private static final Set<String> PRIMARY_FEEDS = Set.of("NASDAQ", "CNBC");
     private UsTacticalPlanEvidence() {}
 
     private static boolean hash(JsonNode value) {
@@ -78,7 +80,7 @@ final class UsTacticalPlanEvidence {
     static ObjectNode compare(String symbol, LocalDate day, Instant cutoff, JsonNode session,
                               JsonNode quote, JsonNode input) {
         if (!symbol.equals(input.path("symbol").asText()) || !day.toString().equals(input.path("sessionDate").asText())
-                || !"NASDAQ".equals(quote.path("source").asText())
+                || !PRIMARY_FEEDS.contains(quote.path("source").asText())
                 || !UsTacticalMarketFacts.fresh(symbol, day, quote, session, cutoff)) return null;
         JsonNode cboe = input.path("cboe"), payload = cboe.path("payload");
         String venue = payload.path("venue").asText(), id = venue.toLowerCase(Locale.ROOT);
@@ -109,7 +111,7 @@ final class UsTacticalPlanEvidence {
                     .put("snapshotAt", snapshot.toString()).put("serverAt", server.toString()).put("acquiredAt", acquired.toString())
                     .put("browserResponseUrl", payload.path("browserResponseUrl").asText())
                     .put("primaryAt", primary.toString()).put("primaryPrice", n(quote.get("price")));
-            out.putArray("primaryFeedIds").add("NASDAQ");
+            out.putArray("primaryFeedIds").add(quote.path("source").asText());
             out.putArray("secondaryFeedIds").add("CBOE_" + venue);
             return out;
         } catch (RuntimeException invalid) { return null; }

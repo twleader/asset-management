@@ -147,7 +147,7 @@ class ClosePersisterDumpGuardTest {
 
     /**
      * 12 分鐘的下界理由：三個 dump 皆排在收盤後 2 分鐘（13:32 TW／16:02 ET／16:32 LON），
-     * 而盤中 cron 每 2 分鐘一輪，故合法值的 updatedAt 必落在收盤前最後幾輪。
+     * 而盤中 cron 美股每分鐘、英股每 2 分鐘一輪，故合法值的 updatedAt 必落在收盤前最後幾輪。
      * 把它改小會擋掉正常路徑，改大會放進盤中 tick。
      */
     @Test

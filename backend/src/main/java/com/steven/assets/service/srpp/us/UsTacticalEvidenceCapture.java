@@ -140,7 +140,7 @@ public class UsTacticalEvidenceCapture {
             seal(formal, POSITIONS, "OWNER_ATTRIBUTION_AND_FROZEN_INVENTORY", positions, at);
             seal(formal, FUNDING, "CATHAY_ACCOUNT_AND_VERIFIED_SETTLEMENT", funding, at);
             seal(formal, "US_TACTICAL_EXIT_PLAN", "OWNER_THESIS_AND_EXIT_REVIEW", exit, at);
-            seal(formal, "US_QUOTE_CROSSCHECK", "NASDAQ_AND_CBOE_PRICE_AND_VOLUME_REVIEW", cross, at);
+            seal(formal, "US_QUOTE_CROSSCHECK", row.at("/quote/source").asText() + "_AND_CBOE_PRICE_AND_VOLUME_REVIEW", cross, at);
         }
 
         private JsonNode owned(JsonNode body) {

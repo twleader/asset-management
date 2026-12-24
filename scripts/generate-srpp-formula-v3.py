@@ -62,8 +62,9 @@ ZERO_TARGET_JAVA_SOURCES = (
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/model/marketdata/UsPriceBasisData.java",
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/port/UsPriceBasisEvidencePort.java",
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/port/UsPriceBasisSourcePort.java",
-    # Task 681: bind both Nasdaq clients and their shared transport.
+    # Tasks 681 and 698: bind the live US quote sources, the completed-price client and their shared transport.
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/client/PriceFetchClient.java",
+    "external-materials-service/src/main/java/com/steven/assets/externalmaterials/client/UsLiveQuoteFetcher.java",
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/client/UsNasdaqTransport.java",
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/client/UsPriceBasisSources.java",
     "external-materials-service/src/main/java/com/steven/assets/externalmaterials/service/HistoricalBackfillService.java",

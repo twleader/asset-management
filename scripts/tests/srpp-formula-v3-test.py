@@ -67,6 +67,7 @@ class FormulaV3Test(unittest.TestCase):
                     "backend/src/main/java/com/steven/assets/service/port/UsCompletedPriceBasisReadPort.java",
                     "backend/src/main/java/com/steven/assets/service/UsCompletedPriceBasis.java",
                     external + "client/PriceFetchClient.java",
+                    external + "client/UsLiveQuoteFetcher.java",
                     external + "client/UsNasdaqTransport.java",
                     external + "client/UsPriceBasisSources.java",
                     external + "service/UsPriceBasisProducer.java",

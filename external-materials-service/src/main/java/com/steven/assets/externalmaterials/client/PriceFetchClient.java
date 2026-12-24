@@ -1,19 +1,13 @@
 package com.steven.assets.externalmaterials.client;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.ObjectReader;
 import com.steven.assets.externalmaterials.model.marketdata.PriceData.PriceResult;
 import com.steven.assets.externalmaterials.model.marketdata.PriceData.TwQuoteBatchSummary;
 import com.steven.assets.externalmaterials.model.marketdata.PriceData.TwQuoteClassification;
 import com.steven.assets.externalmaterials.model.marketdata.PriceData.TwSessionReference;
-import com.steven.assets.externalmaterials.service.MarketCalendar;
 import com.steven.assets.externalmaterials.service.MarketClock;
-import com.steven.assets.externalmaterials.service.TradingDateResolver;
 import com.steven.assets.externalmaterials.service.port.LivePriceFetchPort;
-import com.steven.assets.service.srpp.us.UsSessionTimes;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.CookieManager;
@@ -36,7 +30,6 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -58,7 +51,7 @@ import org.springframework.stereotype.Component;
 /**
  * 對外行情資料抓取：
  * - 台股 live：TWSE mis API
- * - 美股 live：NASDAQ info API
+ * - 美股 live：委派 {@link UsLiveQuoteFetcher}（Nasdaq／CNBC／Yahoo 並行）
  * - 台股盤後收盤：FinMind TaiwanStockPrice
  *
  * 從 backend MarketDataService 抽出價格相關方法（dividend / ETF / holiday 等留在 business-services）。
@@ -75,9 +68,7 @@ public class PriceFetchClient implements LivePriceFetchPort {
     private final ObjectMapper mapper = new ObjectMapper();
     private final String finmindToken;
     private final Clock clock;
-    private final TradingDateResolver tradingDateResolver;
-    private final MarketCalendar calendar;
-    private final UsNasdaqTransport nasdaq;
+    private final UsLiveQuoteFetcher usLiveQuotes;
     private final Sleeper sleeper;
     private final LongSupplier nanoTime;
     private final Supplier<ExecutorService> batchExecutorFactory;
@@ -94,14 +85,6 @@ public class PriceFetchClient implements LivePriceFetchPort {
             DateTimeFormatter.ofPattern("HH:mm:ss").withResolverStyle(ResolverStyle.STRICT);
     private static final ZoneId LONDON = ZoneId.of("Europe/London");
     private static final Pattern TW_STOCK_CODE = Pattern.compile("^[0-9A-Z]{2,10}$");
-    private static final ObjectReader NASDAQ_INFO = new ObjectMapper().reader()
-            .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-            .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
-    private static final DateTimeFormatter NASDAQ_TIME =
-            DateTimeFormatter.ofPattern("MMM d, uuuu h:mm a 'ET'", Locale.US).withResolverStyle(ResolverStyle.STRICT);
-    private static final String NASDAQ_DECIMAL = "(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\\.[0-9]+)?";
-    private static final Pattern NASDAQ_PRICE = Pattern.compile("\\$?" + NASDAQ_DECIMAL);
-    private static final Pattern NASDAQ_CHANGE = Pattern.compile("[+-]?" + NASDAQ_DECIMAL);
 
     @FunctionalInterface
     interface Sleeper {
@@ -110,10 +93,10 @@ public class PriceFetchClient implements LivePriceFetchPort {
 
     @org.springframework.beans.factory.annotation.Autowired
     public PriceFetchClient(@Value("${finmind.token:${FINMIND_TOKEN:}}") String finmindToken,
-                            TradingDateResolver tradingDateResolver, MarketCalendar calendar, UsNasdaqTransport nasdaq) {
-        this(finmindToken, defaultHttpClient(), Clock.systemUTC(), tradingDateResolver,
+                            UsLiveQuoteFetcher usLiveQuotes) {
+        this(finmindToken, defaultHttpClient(), Clock.systemUTC(), usLiveQuotes,
                 duration -> Thread.sleep(duration.toMillis()), System::nanoTime,
-                PriceFetchClient::newTwBatchExecutor, calendar, nasdaq);
+                PriceFetchClient::newTwBatchExecutor);
     }
 
     /** 套件內建構子僅供 MIS fixture 注入可控 HTTP client。 */
@@ -126,25 +109,14 @@ public class PriceFetchClient implements LivePriceFetchPort {
     PriceFetchClient(String finmindToken,
                      HttpClient httpClient,
                      Clock clock,
-                     TradingDateResolver tradingDateResolver,
+                     UsLiveQuoteFetcher usLiveQuotes,
                      Sleeper sleeper,
                      LongSupplier nanoTime,
                      Supplier<ExecutorService> batchExecutorFactory) {
-        // Package fixtures supply their own HTTP client. US holiday calculation has no external dependency.
-        this(finmindToken, httpClient, clock, tradingDateResolver, sleeper, nanoTime, batchExecutorFactory,
-                new MarketCalendar(null), new UsNasdaqTransport(httpClient));
-    }
-
-    private PriceFetchClient(String finmindToken, HttpClient httpClient, Clock clock,
-                             TradingDateResolver tradingDateResolver, Sleeper sleeper, LongSupplier nanoTime,
-                             Supplier<ExecutorService> batchExecutorFactory, MarketCalendar calendar,
-                             UsNasdaqTransport nasdaq) {
         this.finmindToken = finmindToken == null ? "" : finmindToken.trim();
         this.httpClient = java.util.Objects.requireNonNull(httpClient);
         this.clock = java.util.Objects.requireNonNull(clock);
-        this.tradingDateResolver = tradingDateResolver;
-        this.calendar = calendar;
-        this.nasdaq = nasdaq;
+        this.usLiveQuotes = usLiveQuotes;
         this.sleeper = java.util.Objects.requireNonNull(sleeper);
         this.nanoTime = java.util.Objects.requireNonNull(nanoTime);
         this.batchExecutorFactory = java.util.Objects.requireNonNull(batchExecutorFactory);
@@ -152,7 +124,7 @@ public class PriceFetchClient implements LivePriceFetchPort {
 
     private static HttpClient defaultHttpClient() {
         CookieManager cm = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
-        // Nasdaq uses its own credential-free client. Keep the existing client for the other providers.
+        // US live quotes use their own credential-free client. Keep this one for the other providers.
         return HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
                 .followRedirects(HttpClient.Redirect.NORMAL)
@@ -188,7 +160,7 @@ public class PriceFetchClient implements LivePriceFetchPort {
         if ("英股".equals(market)) {
             return getYahooLsePrice(stockCode);
         }
-        return getNasdaqPrice(stockCode);
+        return usLiveQuotes.fetch(stockCode);
     }
 
     /**
@@ -226,7 +198,7 @@ public class PriceFetchClient implements LivePriceFetchPort {
      * <p><b>開盤價取自 {@code indicators.quote[0].open[0]}，不可用 {@code meta.regularMarketOpen}</b>
      * （實測不存在於 Yahoo chart meta，Task 194 修正前誤用該欄，英股 {@code openPrice} 因而恆為 null）；
      * 昨收同理只有 {@code chartPreviousClose} 有值（{@code meta.previousClose} 亦不存在）。
-     * high / low / volume 則實測確實存在於 meta，維持沿用。與 {@link #fetchUsTodayOpenFromYahoo}
+     * high / low / volume 則實測確實存在於 meta，維持沿用。與 {@link UsLiveQuoteFetcher}
      * ／{@link #fetchKrIntradayQuote} 同一套欄位落點。
      */
     private Optional<PriceResult> getYahooLsePrice(String stockCode) {
@@ -408,130 +380,6 @@ public class PriceFetchClient implements LivePriceFetchPort {
             b.header("Authorization", "Bearer " + finmindToken);
         }
         return b.GET().build();
-    }
-
-    private Optional<PriceResult> getNasdaqPrice(String stockCode) {
-        if (!UsNasdaqTransport.validSymbol(stockCode)) return Optional.empty();
-        for (boolean etf : new boolean[]{false, true}) {
-            if (Thread.currentThread().isInterrupted()) return Optional.empty();
-            try {
-                var response = nasdaq.info(stockCode, etf);
-                if (response.status() != 200 || response.body() == null) continue;
-                Instant receivedAt = clock.instant();
-                JsonNode root = NASDAQ_INFO.readTree(response.body());
-                JsonNode status = root.path("status").path("rCode");
-                JsonNode data = root.path("data");
-                JsonNode pd = data.path("primaryData");
-                if (!status.isIntegralNumber() || !status.canConvertToInt() || status.intValue() != 200
-                        || !stockCode.equals(data.path("symbol").textValue())
-                        || !"U.S. Trading Session".equals(data.path("marketStatus").textValue())
-                        || !pd.path("isRealTime").booleanValue()) continue;
-                String lastSale = pd.path("lastSalePrice").asText("").trim();
-                if (lastSale.length() > 64 || !NASDAQ_PRICE.matcher(lastSale).matches()) continue;
-                BigDecimal price = parseDollar(lastSale);
-                if (price == null || price.signum() <= 0) continue;
-
-                // The provider supplies a minute, not the receipt second. Preserve its start through Redis.
-                var trade = LocalDateTime.parse(pd.path("lastTradeTimestamp").asText(""), NASDAQ_TIME)
-                        .atZone(MarketClock.US_ZONE);
-                LocalDate tradingDate = trade.toLocalDate();
-                Instant freshnessInstant = trade.toInstant();
-                Instant close = UsSessionTimes.scheduledClose(tradingDate);
-                if (trade.toLocalTime().isBefore(LocalTime.of(9, 30))
-                        || !freshNasdaqTrade(freshnessInstant, close, receivedAt)
-                        || !calendar.isUsTradingDay(tradingDate)
-                        || !tradingDate.equals(resolveTradingDate(stockCode, "美股", freshnessInstant))) continue;
-
-                BigDecimal change = parseNasdaqChange(pd.path("netChange"), false);
-                BigDecimal changePct = parseNasdaqChange(pd.path("percentageChange"), true);
-                if (change != null && change.signum() < 0 && changePct != null && changePct.signum() > 0) {
-                    changePct = changePct.negate();
-                }
-
-                String companyName = data.path("companyName").asText("");
-                if (companyName.isBlank()) companyName = null;
-
-                // NASDAQ API 現況（2026/04 起）：keyStats 對 ETF 為 null，對 stocks 只剩 dayrange + 52 週區間，
-                // 不再提供 OpenPrice / PreviousClose / Volume。改從 primaryData 取，OpenPrice 改由 Yahoo daily bar 補。
-                JsonNode keyStats = data.path("keyStats");
-                BigDecimal[] hl = parseRange(keyStats.path("dayrange").path("value").asText(""));
-                if (hl[0] == null && hl[1] == null) {
-                    hl = parseRange(keyStats.path("Dayrange").path("value").asText(""));
-                }
-                // previousClose = price − netChange（API 拿不到實際昨收，用即時計算）
-                BigDecimal previousClose = change == null ? null : price.subtract(change);
-
-                BigDecimal buyPrice = parseDollar(pd.path("bidPrice").asText(""));
-                BigDecimal sellPrice = parseDollar(pd.path("askPrice").asText(""));
-                Long volume = parseLong(pd.path("volume").asText(""));
-
-                if (Thread.currentThread().isInterrupted()) return Optional.empty();
-                BigDecimal openPrice = fetchUsTodayOpenFromYahoo(stockCode).orElse(null);
-                if (Thread.currentThread().isInterrupted() || !freshNasdaqTrade(freshnessInstant, close, clock.instant())) {
-                    return Optional.empty();
-                }
-                return Optional.of(new PriceResult(stockCode, "美股", price, change, changePct, "NASDAQ",
-                        companyName, buyPrice, sellPrice, openPrice, previousClose, hl[0], hl[1], volume,
-                        tradingDate, freshnessInstant));
-            } catch (InterruptedException stop) {
-                Thread.currentThread().interrupt();
-                return Optional.empty();
-            } catch (Exception e) {
-                log.warn("NASDAQ price 查詢失敗 {} ({}): {}", stockCode, etf ? "etf" : "stocks", e.getClass().getSimpleName());
-            }
-        }
-        return Optional.empty();
-    }
-
-    private static boolean freshNasdaqTrade(Instant trade, Instant close, Instant now) {
-        return !trade.isAfter(now) && !trade.isBefore(now.minusSeconds(300)) && now.isBefore(close);
-    }
-
-    private static BigDecimal parseNasdaqChange(JsonNode field, boolean percent) {
-        if (field.isMissingNode() || field.isNull()) return null;
-        String value = field.asText().trim();
-        if (percent && value.endsWith("%")) value = value.substring(0, value.length() - 1).trim();
-        if (value.length() > 64 || !NASDAQ_CHANGE.matcher(value).matches()) {
-            throw new NumberFormatException("NASDAQ_CHANGE_INVALID");
-        }
-        BigDecimal parsed = new BigDecimal(value.replace(",", ""));
-        return percent ? parsed.setScale(6, RoundingMode.HALF_UP) : parsed;
-    }
-
-    private LocalDate resolveTradingDate(String stockCode, String market, Instant instant) {
-        if (tradingDateResolver != null) {
-            return tradingDateResolver.resolve(stockCode, market, instant);
-        }
-        // Package-level fixture constructor has no database-backed resolver. Production always injects one.
-        return instant.atZone(MarketClock.zoneOf(market)).toLocalDate();
-    }
-
-    /**
-     * 美股今日開盤價：NASDAQ `/info` 自 2026/04 不再回 OpenPrice，`/historical`「fromdate==todate」回 400
-     * （Provided date is less than from date）、給日期區間盤中又不含今日列，皆無法取得今日 open。
-     * 改由 Yahoo chart `interval=1d&range=1d` 的當日 daily bar `indicators.quote[0].open[0]` 取得
-     * （盤中＝今日部分 bar 的 open、盤後＝當日完整 bar 的 open；只取 open 欄，不碰 close，不違反 Task 84
-     * 「禁寫今日列收盤」）。走 curl 子程序避開 Yahoo 對 Java HTTP/2 fingerprint 偵測。為盤中輪詢的補強
-     * 欄位，遇 429 fail-fast 不重試（maxRetries=0）避免拖慢 cron 週期；取不到回 empty，下游
-     * `WatchStockService` fallback 至 stock_price_history。
-     */
-    Optional<BigDecimal> fetchUsTodayOpenFromYahoo(String stockCode) throws InterruptedException {
-        try {
-            String url = "https://query2.finance.yahoo.com/v8/finance/chart/" + stockCode
-                    + "?interval=1d&range=1d";
-            String body = curlGetWithRetry(url, 0);
-            JsonNode open = mapper.readTree(body)
-                    .path("chart").path("result").path(0)
-                    .path("indicators").path("quote").path(0)
-                    .path("open");
-            if (!open.isArray() || open.isEmpty()) return Optional.empty();
-            return Optional.ofNullable(jsonDecimal(open.path(0)));
-        } catch (InterruptedException stop) {
-            throw stop;
-        } catch (Exception e) {
-            log.debug("Yahoo 今日 open 查詢失敗 {}: {}", stockCode, e.getMessage());
-            return Optional.empty();
-        }
     }
 
     private Optional<PriceResult> getTwseRealTimePrice(String stockCode) {
@@ -1078,7 +926,7 @@ public class PriceFetchClient implements LivePriceFetchPort {
         return parseDecimal(s.split("_")[0].trim());
     }
 
-    private static BigDecimal parseDecimal(String s) {
+    static BigDecimal parseDecimal(String s) {
         if (s == null) return null;
         String t = s.trim();
         if (t.isEmpty() || "-".equals(t) || "--".equals(t) || "N/A".equalsIgnoreCase(t)) return null;
@@ -1091,7 +939,7 @@ public class PriceFetchClient implements LivePriceFetchPort {
         return parsed != null && parsed.signum() > 0 ? parsed : null;
     }
 
-    private static Long parseLong(String s) {
+    static Long parseLong(String s) {
         if (s == null) return null;
         String t = s.trim();
         if (t.isEmpty() || "-".equals(t) || "--".equals(t) || "N/A".equalsIgnoreCase(t)) return null;
@@ -1101,23 +949,6 @@ public class PriceFetchClient implements LivePriceFetchPort {
         if (dot >= 0) cleaned = cleaned.substring(0, dot);
         try { return Long.parseLong(cleaned); }
         catch (NumberFormatException e) { return null; }
-    }
-
-    private static BigDecimal parseDollar(String s) {
-        if (s == null) return null;
-        return parseDecimal(s.replace("$", "").replace(",", "").trim());
-    }
-
-    private static BigDecimal[] parseRange(String s) {
-        if (s == null || s.isBlank()) return new BigDecimal[]{null, null};
-        String[] parts = s.replace("$", "").split("-");
-        if (parts.length < 2) return new BigDecimal[]{null, null};
-        BigDecimal a = parseDecimal(parts[0]);
-        BigDecimal b = parseDecimal(parts[1]);
-        if (a == null || b == null) return new BigDecimal[]{a, b};
-        return a.compareTo(b) >= 0
-                ? new BigDecimal[]{a, b}
-                : new BigDecimal[]{b, a};
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -1370,7 +1201,7 @@ public class PriceFetchClient implements LivePriceFetchPort {
      * <p>參數為<b>完整 Yahoo symbol</b>（個股 {@code 005930.KS}、大盤 {@code ^KS11}）——大盤無 {@code .KS}
      * 後綴，故不沿用 {@link #fetchKrHistoricalRange} 的後綴字串串接；{@code ^} 於此統一 URL-encode。
      * 走 {@link #curlGetWithRetry}（短 UA {@code Mozilla/5.0}），<b>不可改用長 Chrome UA</b>
-     * （長 Chrome UA 會被 Yahoo WAF 回 429）。亦不走 {@link #getStockPrice}——其 else 分支落到 NASDAQ。
+     * （長 Chrome UA 會被 Yahoo WAF 回 429）。亦不走 {@link #getStockPrice}——其 else 分支只查美股來源。
      *
      * <p><b>開盤價取自 {@code indicators.quote[0].open[0]}，而非 {@code meta.regularMarketOpen}</b>：
      * 後者實測不存在於 Yahoo chart meta，誤用會使開盤價恆為 null、功能靜默半殘

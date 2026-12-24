@@ -137,6 +137,32 @@ class PriceCacheWriterFubonRedisIntegrationTest {
     }
 
     @Test
+    void newerCnbcTradeIsNeverReplacedByAnOlderNasdaqOrYahooTrade() {
+        when(highLowTracker.observe(any(), any(), any(), any())).thenReturn(IntradayHighLowTracker.HighLow.EMPTY);
+        Instant at = Instant.parse("2026-12-18T15:19:12Z");
+        assertThat(writer.write(usQuote("CNBC", "1003.50", at), false))
+                .isEqualTo(PriceProjectionData.CacheWriteOutcome.WRITTEN);
+        String key = "price:美股:AAPL", stored = redis.opsForValue().get(key);
+        assertThat(stored).contains("\"source\":\"CNBC\"", "\"price\":1003.50");
+
+        for (PriceResult older : List.of(usQuote("NASDAQ", "1001.12", Instant.parse("2026-12-18T15:19:00Z")),
+                usQuote("YAHOO", "1004.50", at.minusSeconds(1)))) {
+            assertThat(writer.write(older, false)).isEqualTo(PriceProjectionData.CacheWriteOutcome.REJECTED_STALE);
+            assertThat(redis.opsForValue().get(key)).isEqualTo(stored);
+        }
+        assertThat(redis.opsForList().size("price:ticks:美股:AAPL:2026-12-18")).isEqualTo(1L);
+
+        assertThat(writer.write(usQuote("NASDAQ", "1005", Instant.parse("2026-12-18T15:20:00Z")), false))
+                .isEqualTo(PriceProjectionData.CacheWriteOutcome.WRITTEN);
+        assertThat(redis.opsForValue().get(key)).contains("\"source\":\"NASDAQ\"");
+    }
+
+    private static PriceResult usQuote(String source, String price, Instant trade) {
+        return new PriceResult("AAPL", "美股", new BigDecimal(price), null, null, source, "Apple",
+                null, null, null, new BigDecimal("1002"), null, null, null, LocalDate.of(2026, 12, 18), trade);
+    }
+
+    @Test
     void marketClosedIsFirstGateForMissingCurrentAndHasZeroSideEffects() throws Exception {
         ProviderWriteResult result = writer.writeProviderTimed(observation("2026-08-21T05:00:00Z"), false, true);
 
