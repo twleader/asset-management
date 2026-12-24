@@ -27,7 +27,7 @@ import org.springframework.stereotype.Service;
 /**
  * 盤中股價輪詢：
  * - 台股：週一～五 09:00–13:30 Asia/Taipei，每 10 秒
- * - 美股：週一～五 09:30–16:00 America/New_York，每 2 分鐘
+ * - 美股：週一～五 09:30–16:00 America/New_York，每分鐘
  *
  * <p>台股四個入口都經同一 known-open dispatcher。Disabled mode 使用 Task 350 的 MIS
  * 批次 provider；enabled mode 使用 Fubon provider。其他市場維持逐檔 virtual thread。</p>
@@ -111,7 +111,7 @@ public class PricePoller {
         updatePrices(tw, "台股", false);
     }
 
-    @Scheduled(cron = "0 0/2 9-16 * * MON-FRI", zone = "America/New_York")
+    @Scheduled(cron = "0 * 9-16 * * MON-FRI", zone = "America/New_York")
     public void scheduledUsIntradayUpdate() {
         if (!clock.isUsMarketOpen()) return;
         Instant tick = clock.instant();

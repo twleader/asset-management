@@ -41,6 +41,17 @@ class SchedulePublicBffControllerTest {
         });
     }
 
+    @Test void usLiveQuotesRunEveryMinuteWhileUkStaysAtTwoMinutes() {
+        assertThat(jobs()).filteredOn(j -> "美股即時價（盤中）".equals(j.name())).singleElement().satisfies(job -> {
+            assertThat(job.cron()).isEqualTo("0 * 9-16 * * MON-FRI");
+            assertThat(job.zone()).isEqualTo("America/New_York");
+            assertThat(job.schedule()).isEqualTo("交易日 09:30–16:00 每分鐘");
+            assertThat(job.description()).contains("Nasdaq", "CNBC", "Yahoo");
+        });
+        assertThat(jobs()).filteredOn(j -> "英股即時價（盤中）".equals(j.name())).singleElement()
+                .satisfies(job -> assertThat(job.cron()).isEqualTo("0 0/2 8-16 * * MON-FRI"));
+    }
+
     @Test void dailyInventoryDescribesMarketClosePlusSixHoursAndBoundedHistory() {
         assertThat(jobs()).filteredOn(j -> "每日台美股庫存歷史保存".equals(j.name())).singleElement().satisfies(job -> {
             assertThat(job.cron()).isEqualTo("0 * * * * *");

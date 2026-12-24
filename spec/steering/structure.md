@@ -346,7 +346,7 @@ Task406 的私人來源報表頁已延後；現有 BFF 不建立該 route、clie
      有兩份同 FQCN `com.steven.assets.service.srpp.us.UsSessionTimes`、逐位元相同的檔案**——
      (a) `backend/src/main/java/com/steven/assets/service/srpp/us/UsSessionTimes.java`（canonical 來源）；
      (b) `external-materials-service/src/main/java/com/steven/assets/service/srpp/us/UsSessionTimes.java`
-     （鏡像，供 ext 的 `client.PriceFetchClient#getNasdaqPrice` 以 `scheduledClose` 判定 Nasdaq 即時成交是否仍在當日收盤前）。
+     （鏡像，供 ext 的 `client.UsLiveQuoteFetcher` 以 `scheduledClose` 判定美股即時成交是否仍在當日收盤前）。
      類別為 `public final`、只依賴 JDK（`java.time`／`java.util`），不是 Spring bean。
      **免罪理由：** **建置結構**——`backend` 與 `external-materials-service` 是兩個獨立 Maven artifact，
      全 repo 三個 `pom.xml` 無 aggregator、無共用程式模組，且 external-materials 不得反向依賴 backend，
@@ -377,7 +377,7 @@ Task406 的私人來源報表頁已延後；現有 BFF 不建立該 route、clie
 external-materials-service/src/main/java/com/steven/assets/externalmaterials/
 ├── config/             # WebClient、Redis 連線
 ├── model/              # DividendDates 純算術；marketdata/ 放中立 quote/book/dividend/index/canonical DTO
-├── client/             # PriceFetchClient、TwseInfoFetchClient、DividendFetchClient、ExchangeRateFetchClient、MacroDataFetchClient、NewsFetchClient、BotFxFetchClient、YahooFxFetchClient、FundNavFetchClient、FundDividendFetchClient
+├── client/             # PriceFetchClient、UsLiveQuoteFetcher、TwseInfoFetchClient、DividendFetchClient、ExchangeRateFetchClient、MacroDataFetchClient、NewsFetchClient、BotFxFetchClient、YahooFxFetchClient、FundNavFetchClient、FundDividendFetchClient
 ├── service/
 │   ├── port/                  # 既有行情、radar、canonical store/cache、calendar/evidence 的窄介面
 │   ├── PricePoller            # 原市場排程／台股十秒 dispatcher；只透過窄 ports

@@ -160,6 +160,24 @@ class UsTacticalEvidenceCaptureTest {
         assertThat(this.candidate.path("formalSources")).isEmpty();
     }
 
+    @Test void nasdaqAndCnbcCanBeCrossCheckedWithCboeButYahooCannot() throws Exception {
+        for (String feed : List.of("NASDAQ","CNBC")) {
+            symbol.withObject("quote").put("source",feed);
+            var check = item(capture()).at("/formalSources/US_QUOTE_CROSSCHECK");
+            assertThat(check.path("source").asText()).isEqualTo(feed+"_AND_CBOE_PRICE_AND_VOLUME_REVIEW");
+            assertThat(check.at("/body/primaryFeedIds")).hasSize(1);
+            assertThat(check.at("/body/primaryFeedIds/0").asText()).isEqualTo(feed);
+            assertThat(check.at("/body/secondaryFeedIds/0").asText()).isEqualTo("CBOE_BZX");
+        }
+        for (String feed : List.of("YAHOO","OTHER")) {
+            symbol.withObject("quote").put("source",feed);
+            var frozen = capture();
+            assertThat(item(frozen).path("formalSources").has("US_QUOTE_CROSSCHECK")).isFalse();
+            assertThat(item(frozen).at("/formalSources/D186_CANDIDATE/body/quoteComparison").isNull()).isTrue();
+            assertThat(result(frozen).path("units").isNull()).isTrue();
+        }
+    }
+
     @Test void blockedAndPartialEvidenceCannotOfferAQuantityOrReplaceTheRadar() throws Exception {
         input.withObject("/symbols/SYNTH/crossCheck").put("consistent",false);
         var mismatch = result(capture());

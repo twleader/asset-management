@@ -38,7 +38,7 @@ import org.springframework.stereotype.Service;
  * - 16:00 僅以 FinMind 補官方來源仍缺漏的標的
  * - 舊 13:32 Redis dump 已停用，最後成交不得再冒充官方收盤
  *
- * 美股：16:02 ET {@link #dumpUsCloseFromRedis()} dump Redis（盤中最後一輪 cron 16:00 寫的 NASDAQ 收盤），
+ * 美股：16:02 ET {@link #dumpUsCloseFromRedis()} dump Redis（盤中最後一筆通過時效檢查的成交），
  *   18:00 ET {@link #verifyUsCloseWithFinMind()} 以 FinMind USStockPrice 校正並同步覆寫 Redis。
  */
 @Slf4j
@@ -103,7 +103,7 @@ public class ClosePersister {
 
     /**
      * 海外市場收盤 dump 可接受的 payload 陳舊上限（Task 258）。兩個 dump 皆排在收盤後 2 分鐘
-     * （16:02 ET／16:32 LON），而盤中 cron 每 2 分鐘一輪，故合法值的 {@code updatedAt}
+     * （16:02 ET／16:32 LON），而盤中 cron 美股每分鐘、英股每 2 分鐘一輪，故合法值的 {@code updatedAt}
      * 必落在收盤前最後幾輪。改小會擋掉正常路徑，改大會放進盤中 tick。
      */
     static final Duration MAX_PAYLOAD_STALENESS = Duration.ofMinutes(12);

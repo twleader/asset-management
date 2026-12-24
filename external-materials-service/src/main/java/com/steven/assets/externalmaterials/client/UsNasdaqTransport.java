@@ -46,7 +46,8 @@ final class UsNasdaqTransport {
         return get(request.url(), 15);
     }
 
-    private Source get(String url, int seconds) throws IOException, InterruptedException {
+    /** Also used for the CNBC quote, which needs the same isolated headers, body limit and cancellation. */
+    Source get(String url, int seconds) throws IOException, InterruptedException {
         if (Thread.interrupted()) throw new InterruptedException();
         var request = HttpRequest.newBuilder(URI.create(url)).version(HttpClient.Version.HTTP_1_1)
                 .timeout(Duration.ofSeconds(seconds))

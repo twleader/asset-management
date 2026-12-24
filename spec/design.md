@@ -14639,3 +14639,13 @@ SRPP 延用原始日曆、必讀與同帳戶驗證，新增分段 CLI。以同�
 SRPP 的 us_report_window.py 在最後比價前依時鐘決定是否換新。最早到期來源剩餘不足 180 秒，或首包僅因過期、暫時性傳輸失敗或中斷而不可用時，以同一帳戶與請求身分重新取一次直接資產和計算包。新包完整通過原獨立驗證且美股持股不變才採用，否則還原首包。兩份原件都保留。首包已驗證阻擋的交易腿在本輪維持阻擋。300 秒時效、查詢截止、凍結後禁止外查及交易條件不變。中斷的取數段列為缺口，不阻止後續凍結。
 
 資產端僅同步規則包 manifest、兩份 golden 及 insert-only SQL。背景排程預設每分鐘檢查來源、來源指紋相同時沿用既有包的行為不變，因此換新不保證取得較新的包。重新取得同一包仍按原始擷取時間驗證，過期不恢復有效。API、資料庫結構、模型與公式不變。部署限 business-services。
+
+### Task 698 美股即時價多來源並行抓取
+
+external-materials-service 新增 UsLiveQuoteFetcher，由 PriceFetchClient.getStockPrice 的美股分支呼叫。每檔以 virtual thread 同時查詢 Nasdaq、CNBC 與 Yahoo，每個來源最多 8 個並行請求，每檔整體上限 12 秒，逾時的來源取消並略過。Nasdaq 沿用 UsNasdaqTransport。CNBC 為不帶憑證的唯讀公開 GET。Yahoo 沿用 curl 子程序，同一回應兼供今日開盤價，不再另查一次。
+
+各來源先各自通過代號、美元、正常交易時段、交易日與 300 秒時效檢查，且驗證當下尚未收盤（含提早收盤日），再依成交時間選出一筆。Nasdaq 只公布到分鐘，取該分鐘起點。跨輪次由既有 `redis/price-cache-monotonic-write.lua` 在同一次原子操作內比較交易日與時間，拒絕較舊的寫入。不新增 Redis key、資料表、9090 路由或回應欄位。
+
+美股盤中輪詢改為每分鐘一次。收盤後由 Redis 寫入的列仍標為 `NASDAQ_REDIS_CLOSE`。這個既有標籤代表經時效檢查的盤末 Redis 快照，不表示該筆成交來自 Nasdaq，下游估值只認此標籤，因此不改名。
+
+UsTacticalPlanEvidence 的主要行情由只接受 `NASDAQ` 改為接受 `NASDAQ` 與 `CNBC`，primaryFeedIds 記錄實際來源。SRPP 的對應檢查同步調整。部署範圍為 external-materials-service、business-services、bff 與 frontend。

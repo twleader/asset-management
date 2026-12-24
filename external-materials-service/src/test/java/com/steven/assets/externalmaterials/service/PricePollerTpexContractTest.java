@@ -59,13 +59,15 @@ class PricePollerTpexContractTest {
     }
 
     @Test
-    void scheduledAnnotationsUseTenSecondTwAndKeepTwoMinuteUs() throws Exception {
+    void scheduledAnnotationsUseTenSecondTwOneMinuteUsAndTwoMinuteUk() throws Exception {
         Scheduled tw = scheduled("scheduledTwIntradayUpdate");
         Scheduled us = scheduled("scheduledUsIntradayUpdate");
+        Scheduled uk = scheduled("scheduledUkIntradayUpdate");
         org.assertj.core.api.Assertions.assertThat(tw.cron()).isEqualTo("*/10 * 9-13 * * MON-FRI");
         org.assertj.core.api.Assertions.assertThat(tw.zone()).isEqualTo("Asia/Taipei");
-        org.assertj.core.api.Assertions.assertThat(us.cron()).isEqualTo("0 0/2 9-16 * * MON-FRI");
+        org.assertj.core.api.Assertions.assertThat(us.cron()).isEqualTo("0 * 9-16 * * MON-FRI");
         org.assertj.core.api.Assertions.assertThat(us.zone()).isEqualTo("America/New_York");
+        org.assertj.core.api.Assertions.assertThat(uk.cron()).isEqualTo("0 0/2 8-16 * * MON-FRI");
     }
 
     @Test
