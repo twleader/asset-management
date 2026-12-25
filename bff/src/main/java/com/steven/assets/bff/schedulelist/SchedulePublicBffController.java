@@ -10,7 +10,7 @@ import java.util.List;
  * ScheduleListView 專屬 BFF（「公開資訊」分組，Requirement 36）。
  *
  * <p>回傳系統所有自動排程的**人工維護靜態清單**。排程分屬三個服務：
- * {@code business-services}（37 個）、{@code external-materials-service}（45 個）與
+ * {@code business-services}（38 個）、{@code external-materials-service}（45 個）與
  * {@code bff}（1 個；Requirement 143／Task 421 新增的 {@code NginxGatewayFailureLogTailer}，
  * 是 bff 服務有史以來第一個 {@code @Scheduled} 元件）。
  * 此頁為唯讀資訊展示，故不做跨服務反射探索、不入 DB、不設管理端點。
@@ -41,7 +41,8 @@ import java.util.List;
  *       FubonSettlementSyncScheduler（Requirement 129／Task 394）、
  *       FubonRealizedGainSyncScheduler（Requirement 130／Task 395）、
  *       ApiErrorLogRetentionScheduler（Task 417）、
- *       SrppDailyContextProducerScheduler、SrppContextRetentionScheduler（Requirement 163／Task 452）</li>
+ *       SrppDailyContextProducerScheduler、SrppContextRetentionScheduler（Requirement 163／Task 452）、
+ *       SrppReportRetentionService（Task 707）</li>
 
  *   <li>external-materials-service：TwseIndexPoller、PricePoller、TaiexIndexPoller、TwClosurePoller、
  *       FundDividendPoller、NewsPoller、StockFundamentalPoller、KrStockPoller、FundNavPoller、DividendPersister、
@@ -66,7 +67,7 @@ public class SchedulePublicBffController {
     private static final String NYC = "America/New_York";
     private static final String LON = "Europe/London";
 
-    /** 全系統排程清單（83 筆）。順序刻意先業務服務、再外部行情服務、再 BFF 閘道觀測服務，前端再依 category 分組。 */
+    /** 全系統排程清單（84 筆）。順序刻意先業務服務、再外部行情服務、再 BFF 閘道觀測服務，前端再依 category 分組。 */
     private static final List<ScheduledJobDto> JOBS = List.of(
             new ScheduledJobDto(BUSINESS, "資產快照", "每日台美股庫存歷史保存",
                     "每分鐘檢查權威交易日曆；各市場一般交易收盤六小時後保存每位使用者的系統庫存一次，台股19:30、美股紐約22:00（提前收盤日19:00），依市場交易日期歸檔，最多保留3.5年（42個曆月），過期每分鐘清理；清理不限交易日，無日曆或跨當地午夜不補造歷史",
@@ -180,6 +181,9 @@ public class SchedulePublicBffController {
             new ScheduledJobDto(BUSINESS, "SRPP 共用計算結果", "SRPP package 保留期清理",
                     "刪除交易日早於保留天數（預設 7 天）的 SRPP package 與其凍結來源；不刪規則包 registry 與 owner key",
                     "每日 03:25", "0 25 3 * * *", TPE),
+            new ScheduledJobDto(BUSINESS, "SRPP 共用計算結果", "SRPP 報告計算保留期清理",
+                    "台股與美股報告計算包各保留最近 10 個交易日；仍被引用、含有效建議預留或無法驗證的報告不刪除",
+                    "啟動及每日 03:35", "0 35 3 * * *", TPE),
             new ScheduledJobDto(BUSINESS, "SRPP 日報", "SRPP 日報寄送收據保留期清理",
                     "只刪除已 SENT 且超過保留期的 SMTP 寄送收據；不寄信、不重送、不碰任何券商或交易資料",
                     "每日 03:17", "0 17 3 * * *", TPE),
@@ -341,7 +345,7 @@ public class SchedulePublicBffController {
                     "每 15 秒", "fixedDelay=15000ms", "")
     );
 
-    /** GET /api/bff/schedule-list —— 回傳全系統排程清單（83 筆靜態資料）。 */
+    /** GET /api/bff/schedule-list —— 回傳全系統排程清單（84 筆靜態資料）。 */
     @GetMapping
     public List<ScheduledJobDto> list() {
         return JOBS;

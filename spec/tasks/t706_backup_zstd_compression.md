@@ -25,7 +25,7 @@
 - [x] 706.2 `ProcessBackupDatabaseProcessTest` 的完整參數斷言改為字面字串 `--compress=zstd:level=9,long`，不引用 production 常數。
 - [x] 706.3 `BackupDatabaseSrppExclusionPostgresTest` 與 `BackupDatabaseUsSrppExclusionPostgresTest` 的 `dump()` 改用 `ProcessBackupDatabaseProcess.DUMP_COMPRESSION`，讓既有還原測試實際走新格式。前者另斷言 `pg_restore --list` 的輸出含 `Compression: zstd`。
 - [x] 706.4 `BackupDatabaseSrppExclusionPostgresTest` 新增一案：以 `--compress=9` 產生的舊格式備份仍可用 `pg_restore --clean --if-exists` 還原，`app_user` 資料保留。
-- [ ] 706.5 部署 business-services，確認容器內 `pg_dump` 支援新參數。
+- [x] 706.5 部署 business-services，確認容器內 `pg_dump` 支援新參數。
 
 不改：`--format=custom`、`--no-owner`、`--no-acl`、七個 `--exclude-table-data`、`pg_restore` 參數、時限、檔名、排程、保留代數、rclone、API、前端、資料庫 schema、`scripts/db-export.sh`。不重新壓縮或刪除既有備份。
 
@@ -46,3 +46,5 @@ $M -o -f pom.xml -pl common,backend -am test
 - 正式資料驗證：以 business-services 容器的 `pg_dump` 加新參數唯讀匯出，103,105,246 bytes、14 秒。還原到一次性的 PostgreSQL 16 容器成功，17 秒。未排除的 128 張表筆數與正式資料庫全數相同，`srpp_context_package` 歷史內容的雜湊也相同。
 - 完整測試 backend 4527，失敗 0、略過 10。
 - 規格與架構審查皆第 1 輪通過，由 Codex gpt-6.1-sol／high 執行。
+
+**部署（2026-12-25）**：merge `e8129217`，從 main 重建 business-services，容器與 bff 皆 healthy。運行中的 jar 含新參數，容器內 `pg_dump` 16.16 以新參數匯出成功。實際排程備份的大小待下一次備份產生後由 `backup_record.size_bytes` 確認。
