@@ -3,10 +3,9 @@ package com.steven.assets.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.steven.assets.model.UsIndexDailyHistory;
 import com.steven.assets.repository.UsIndexDailyHistoryRepository;
+import com.steven.assets.service.port.OvernightEvidenceStorePort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -35,17 +34,14 @@ class MarketAnalysisOvernightEvidenceTest {
     private static final String TX_KEY = "market-analysis:overnight:v1:tx:" + DATE;
     private static final String US_KEY = "market-analysis:overnight:v1:us:" + DATE;
 
-    private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
+    private final OvernightEvidenceStorePort store = mock(OvernightEvidenceStorePort.class);
     private final MarketDataService calendar = mock(MarketDataService.class);
-    @SuppressWarnings("unchecked")
-    private final ValueOperations<String, String> values = mock(ValueOperations.class);
     private final UsIndexDailyHistoryRepository usRepo = mock(UsIndexDailyHistoryRepository.class);
     private final MarketAnalysisOvernightEvidence evidence = new MarketAnalysisOvernightEvidence(
-            redis, new ObjectMapper(), usRepo, calendar);
+            store, new ObjectMapper(), usRepo, calendar);
 
     @BeforeEach
     void configure() {
-        when(redis.opsForValue()).thenReturn(values);
         when(calendar.mostRecentCompletedUsTradingDay(any())).thenReturn(DATE.minusDays(1));
         when(calendar.mostRecentCompletedUsTradingDay(Instant.parse("2026-11-23T05:00:00Z")))
                 .thenReturn(DATE.minusDays(4));
@@ -53,8 +49,8 @@ class MarketAnalysisOvernightEvidenceTest {
 
     @Test
     void november24NightAndUsCloseIndicateBullishOpening() {
-        when(values.get(TX_KEY)).thenReturn(tx(BEFORE_OPEN));
-        when(values.get(US_KEY)).thenReturn(us(11403, 10651));
+        when(store.find(TX_KEY)).thenReturn(Optional.of(tx(BEFORE_OPEN)));
+        when(store.find(US_KEY)).thenReturn(Optional.of(us(11403, 10651)));
         String summary = evidence.describe(DATE, OPEN);
         assertTrue(summary.startsWith("開盤偏多"), summary);
         assertTrue(summary.contains("TX 202612 夜盤 +8.65%"), summary);
@@ -73,8 +69,8 @@ class MarketAnalysisOvernightEvidenceTest {
 
     @Test
     void rejectsUnobservedOrLateData() {
-        when(values.get(TX_KEY)).thenReturn(tx(OPEN));
-        when(values.get(US_KEY)).thenReturn(us(11403, 10651));
+        when(store.find(TX_KEY)).thenReturn(Optional.of(tx(OPEN)));
+        when(store.find(US_KEY)).thenReturn(Optional.of(us(11403, 10651)));
         String summary = evidence.describe(DATE, OPEN.plusSeconds(60));
         assertTrue(summary.startsWith("開盤方向未確認"), summary);
         assertTrue(summary.contains("期交所台指期近月夜盤盤前資料未取得"), summary);
@@ -83,8 +79,8 @@ class MarketAnalysisOvernightEvidenceTest {
 
     @Test
     void rejectsAUsSnapshotStartingOnTheWrongTradingSession() {
-        when(values.get(TX_KEY)).thenReturn(tx(BEFORE_OPEN));
-        when(values.get(US_KEY)).thenReturn(us(11403, 10651).replace("2026-11-20", "2026-11-22"));
+        when(store.find(TX_KEY)).thenReturn(Optional.of(tx(BEFORE_OPEN)));
+        when(store.find(US_KEY)).thenReturn(Optional.of(us(11403, 10651).replace("2026-11-20", "2026-11-22")));
         String summary = evidence.describe(DATE, OPEN);
         assertTrue(summary.startsWith("開盤方向未確認"), summary);
         assertTrue(summary.contains("完整盤前收盤資料未取得"), summary);
@@ -100,7 +96,7 @@ class MarketAnalysisOvernightEvidenceTest {
         when(usRepo.findByIndexCodeAndTradingDateBetweenOrderByTradingDateAsc("IXIC", previous, latest))
                 .thenReturn(List.of(close(previous, 10000), close(latest, 10651)));
         evidence.captureUsCloses(Clock.fixed(BEFORE_OPEN, ZoneOffset.UTC));
-        verify(values).setIfAbsent(eq(US_KEY), anyString(), eq(Duration.ofDays(14)));
+        verify(store).putIfAbsent(eq(US_KEY), anyString(), eq(Duration.ofDays(14)));
     }
 
     @Test
@@ -109,7 +105,19 @@ class MarketAnalysisOvernightEvidenceTest {
         evidence.captureUsCloses(Clock.fixed(BEFORE_OPEN, ZoneOffset.UTC));
         evidence.captureUsCloses(Clock.fixed(OPEN, ZoneOffset.UTC));
         verify(usRepo, never()).findByIndexCodeAndTradingDateBetweenOrderByTradingDateAsc(anyString(), any(), any());
-        verify(values, never()).setIfAbsent(anyString(), anyString(), any(Duration.class));
+        verify(store, never()).putIfAbsent(anyString(), anyString(), any(Duration.class));
+    }
+
+    @Test
+    void anArchivedSessionIsNotRecapturedAndStoreFailuresDegradeWithoutThrowing() {
+        when(calendar.isTradingDayKnown("台股", DATE)).thenReturn(Optional.of(true));
+        when(store.exists(US_KEY)).thenReturn(true).thenThrow(new IllegalStateException("store down"));
+        evidence.captureUsCloses(Clock.fixed(BEFORE_OPEN, ZoneOffset.UTC));
+        evidence.captureUsCloses(Clock.fixed(BEFORE_OPEN, ZoneOffset.UTC));
+        verify(store, never()).putIfAbsent(anyString(), anyString(), any(Duration.class));
+
+        when(store.find(anyString())).thenThrow(new IllegalStateException("store down"));
+        assertTrue(evidence.describe(DATE, OPEN).startsWith("開盤方向未確認"));
     }
 
     private static UsIndexDailyHistory close(LocalDate date, int price) {

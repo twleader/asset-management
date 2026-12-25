@@ -18,6 +18,7 @@ import com.steven.assets.repository.TwseIndexDailyHistoryRepository;
 import com.steven.assets.repository.TwseInstitutionalDailyRepository;
 import com.steven.assets.repository.UsIndexDailyHistoryRepository;
 import com.steven.assets.util.MarketZones;
+import com.steven.assets.service.port.ArticlePageFetchPort;
 import com.steven.assets.service.port.MarketAnalysisAiPort;
 import com.steven.assets.dto.SrppSettingsDto.*;
 import org.junit.jupiter.api.BeforeEach;
@@ -70,6 +71,7 @@ class MarketAnalysisServiceLocalEngineTest {
     private MarketAnalysisSendTimeService sendTimeService;
     private TwseInstitutionalDailyRepository institutionalRepo;
     private MarketAnalysisAiPort marketAi;
+    private ArticlePageFetchPort articlePages;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @BeforeEach
@@ -84,6 +86,7 @@ class MarketAnalysisServiceLocalEngineTest {
         sendTimeService = mock(MarketAnalysisSendTimeService.class);
         institutionalRepo = mock(TwseInstitutionalDailyRepository.class);
         marketAi = mock(MarketAnalysisAiPort.class);
+        articlePages = mock(ArticlePageFetchPort.class);
 
         when(analysisRepo.findById(any())).thenReturn(Optional.empty());
         when(analysisRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -104,7 +107,7 @@ class MarketAnalysisServiceLocalEngineTest {
         MarketAnalysisService svc = new MarketAnalysisService(
                 analysisRepo, settingRepo, twseRepo, usRepo, newsRepo, objectMapper,
                 emailDispatcher, marketDataService, sendTimeService,
-                technical, institutionalRepo, engine, overnight, marketAi);
+                technical, institutionalRepo, engine, overnight, marketAi, articlePages);
         ReflectionTestUtils.setField(svc, "apiKey", apiKey);
         ReflectionTestUtils.setField(svc, "defaultModel", "claude-opus-5");
         ReflectionTestUtils.setField(svc, "newsMaxAgeDays", 5);
@@ -345,6 +348,29 @@ class MarketAnalysisServiceLocalEngineTest {
         // 未被 sanitizeNews 以 analysisDate 覆寫
         assertEquals("2026-07-01", last.publishedAt());
         assertNotEquals(DATE.toString(), last.publishedAt());
+        verifyNoInteractions(articlePages);
+    }
+
+    @Test
+    void sanitizeNews_usesTheFetchedPageDateWithinTheScanLimitAndOtherwiseKeepsTheModelDate() {
+        String meta = "<meta property=\"article:published_time\" content=\"2026-08-13T08:00:00+08:00\">";
+        when(articlePages.fetch("https://example.com/corrected")).thenReturn(Optional.of(meta));
+        when(articlePages.fetch("https://example.com/beyond")).thenReturn(Optional.of(" ".repeat(300_000) + meta));
+        when(articlePages.fetch("https://example.com/failed")).thenReturn(Optional.empty());
+        MarketAnalysisService svc = newService(mock(TechnicalIndicatorService.class),
+                new LocalMarketAnalysisEngine(), "");
+        List<MarketAnalysisResult.NewsHighlight> input = new ArrayList<>();
+        for (String page : List.of("corrected", "beyond", "failed")) {
+            input.add(new MarketAnalysisResult.NewsHighlight(page, "example", "https://example.com/" + page, "2026-08-12"));
+        }
+        input.add(new MarketAnalysisResult.NewsHighlight("trusted", "udn", "https://udn.com/a", "2026-08-12"));
+
+        List<MarketAnalysisResult.NewsHighlight> out =
+                ReflectionTestUtils.invokeMethod(svc, "sanitizeNews", input, DATE);
+
+        assertEquals(List.of("2026-08-13", "2026-08-12", "2026-08-12", "2026-08-12"),
+                out.stream().map(MarketAnalysisResult.NewsHighlight::publishedAt).toList());
+        verify(articlePages, never()).fetch("https://udn.com/a");
     }
 
     // ===== (h) 寄信條件與 LLM 路徑一致 =====

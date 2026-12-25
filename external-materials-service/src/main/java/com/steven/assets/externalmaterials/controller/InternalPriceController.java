@@ -306,7 +306,7 @@ public class InternalPriceController {
 
     /** TWSE 加權指數月線 OHLC（月報整月）。 */
     @GetMapping("/macro/twse-monthly")
-    public java.util.List<com.steven.assets.externalmaterials.client.MacroDataFetchClient.DailyOhlc>
+    public java.util.List<com.steven.assets.externalmaterials.model.marketdata.IndexDayData.DailyOhlc>
         twseMonthly(@RequestParam int year, @RequestParam int month) {
         return macro.fetchTwseMonthlyDaily(year, month);
     }
@@ -316,7 +316,7 @@ public class InternalPriceController {
      * TPEX 為 TPEx 官方逐月 OHLC／成交量例外，其餘代碼走 Yahoo v8 chart（range=10y）。
      */
     @GetMapping("/macro/us-index")
-    public java.util.List<com.steven.assets.externalmaterials.client.MacroDataFetchClient.DailyOhlc>
+    public java.util.List<com.steven.assets.externalmaterials.model.marketdata.IndexDayData.DailyOhlc>
         usIndex(@RequestParam String code) {
         return macro.fetchUsIndexDaily(code);
     }

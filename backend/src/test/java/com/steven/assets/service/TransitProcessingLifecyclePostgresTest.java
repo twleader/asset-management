@@ -23,7 +23,6 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -305,8 +304,7 @@ class TransitProcessingLifecyclePostgresTest {
             workbook.write(out);
             bytes = out.toByteArray();
         }
-        var result = excel.importExcel(new MockMultipartFile("file", "legacy.xlsx",
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes));
+        var result = excel.importExcel(new java.io.ByteArrayInputStream(bytes));
         assertThat(result.errors()).isEmpty();
         assertThat(result.snapshotsImported()).isEqualTo(1);
         var after = assets.getSnapshotDetail(id);

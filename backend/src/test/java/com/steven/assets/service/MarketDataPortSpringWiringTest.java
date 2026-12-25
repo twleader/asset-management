@@ -4,8 +4,11 @@ import com.steven.assets.integration.marketdata.*;
 import com.steven.assets.client.ExternalTechnicalHistoryBackfillClient;
 import com.steven.assets.integration.fubon.FubonConfigState;
 import com.steven.assets.integration.crawler.CrawlerRunHttpAdapter;
+import com.steven.assets.integration.news.ArticlePageHttpAdapter;
 import com.steven.assets.repository.*;
 import com.steven.assets.security.CurrentUserContext;
+import com.steven.assets.service.port.MarketAnalysisAiPort;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -13,7 +16,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
-/** Exercises production constructor injection after all seven HTTP and three Redis seams move outward. */
+/** Exercises production constructor injection after all HTTP and Redis seams move outward. */
 class MarketDataPortSpringWiringTest {
     @Test void springAssemblesEveryServiceWithTheProductionAdaptersWithoutNetworkIo() {
         try (var context = new AnnotationConfigApplicationContext()) {
@@ -26,17 +29,24 @@ class MarketDataPortSpringWiringTest {
                     UsIndexDailyHistoryRepository.class, StockDividendHistoryRepository.class,
                     DividendCurrentStateProjectionService.class, DividendCashEnrichmentService.class,
                     CanonicalDividendDisplayReadPort.class,
-                    GdriveOutputSupport.class, CurrentUserContext.class }) {
+                    GdriveOutputSupport.class, CurrentUserContext.class,
+                    DailyMarketAnalysisRepository.class, MarketAnalysisSettingRepository.class, NewsHeadlineRepository.class,
+                    TwseInstitutionalDailyRepository.class, MarketAnalysisEmailDispatcher.class,
+                    MarketAnalysisSendTimeService.class, TechnicalIndicatorService.class,
+                    LocalMarketAnalysisEngine.class, MarketAnalysisAiPort.class }) {
                 registerMock(context, dependency);
             }
             Class<?>[] services = { MarketDataService.class, PriceQueryService.class, HistoricalDataService.class,
                     PublicMarketDataReadOnlyService.class, DividendHistoryService.class, MacroHistoryService.class,
-                    CrawlerExportPathService.class, TradingRadarRefreshService.class, TradingRadarTechnicalBackfillService.class };
+                    CrawlerExportPathService.class, TradingRadarRefreshService.class, TradingRadarTechnicalBackfillService.class,
+                    MarketAnalysisOvernightEvidence.class, MarketAnalysisService.class };
+            context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
             context.register(services);
             context.register(FubonConfigState.class, ExternalTechnicalHistoryBackfillClient.class, MarketDataReadHttpAdapter.class, HistoricalDataHttpAdapter.class,
                     MacroDataHttpAdapter.class, ReadOnlyIntradayHttpAdapter.class, DividendSyncHttpAdapter.class,
                     PriceRefreshHttpAdapter.class, RedisPriceCacheReadAdapter.class,
-                    RedisCooldownStoreAdapter.class, CrawlerRunHttpAdapter.class);
+                    RedisCooldownStoreAdapter.class, CrawlerRunHttpAdapter.class,
+                    RedisOvernightEvidenceStoreAdapter.class, ArticlePageHttpAdapter.class);
             context.refresh();
             for (Class<?> service : services) assertThat(context.getBean(service)).isNotNull();
         }

@@ -1,7 +1,7 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.MacroDataFetchClient;
-import com.steven.assets.externalmaterials.client.MacroDataFetchClient.DailyOhlc;
+import com.steven.assets.externalmaterials.model.marketdata.IndexDayData.DailyOhlc;
+import com.steven.assets.externalmaterials.service.port.TwseIndexSourcePort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -24,7 +24,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class TwseIndexPoller {
 
-    private final MacroDataFetchClient macroFetch;
+    private final TwseIndexSourcePort macroFetch;
     private final StockSourceQuery store;
 
     /** 收盤後（13:30 + 30 分鐘） */

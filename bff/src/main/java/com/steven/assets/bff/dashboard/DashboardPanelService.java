@@ -8,6 +8,7 @@ import com.steven.assets.bff.common.LiveAssetsOverlay;
 import com.steven.assets.bff.common.SnapshotEnricher;
 import com.steven.assets.bff.common.SnapshotReads;
 import com.steven.assets.bff.dashboard.dto.DashboardPanelResponse;
+import com.steven.assets.bff.dashboard.dto.FundSummary;
 import com.steven.assets.bff.dashboard.dto.LentSharesPreview;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -162,7 +163,13 @@ public class DashboardPanelService {
     }
 
     public Mono<DashboardPanelResponse> funds(Long id) {
-        return snapshotChildren("funds", id);
+        return complete(detail(id).map(detail -> {
+            Map<String, Object> snapshot = projectSnapshot(detail, "funds");
+            @SuppressWarnings("unchecked") // projectSnapshot 已確認每列皆為 JSON 物件
+            var funds = (List<Map<String, Object>>) snapshot.get("funds");
+            return response("funds", id,
+                    Map.of("snapshot", snapshot, "fundSummary", FundSummary.of(funds)), List.of());
+        }));
     }
 
     public Mono<DashboardPanelResponse> stockValues(Long id) {

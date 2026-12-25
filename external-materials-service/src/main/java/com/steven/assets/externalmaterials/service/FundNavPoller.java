@@ -1,8 +1,8 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.FundNavFetchClient;
-import com.steven.assets.externalmaterials.client.FundNavFetchClient.NavResult;
+import com.steven.assets.externalmaterials.model.marketdata.FundMarketData.NavResult;
 import com.steven.assets.externalmaterials.service.FundNavSourceQuery.FundMasterRow;
+import com.steven.assets.externalmaterials.service.port.FundNavSourcePort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -25,7 +25,7 @@ import java.util.Optional;
 public class FundNavPoller {
 
     private final FundNavSourceQuery source;
-    private final FundNavFetchClient client;
+    private final FundNavSourcePort client;
 
     /** 每日 09:00 (Asia/Taipei) 全抓。 */
     @Scheduled(cron = "0 0 9 * * *", zone = "Asia/Taipei")

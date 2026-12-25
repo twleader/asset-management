@@ -1,5 +1,6 @@
 package com.steven.assets.externalmaterials.service;
 
+import com.steven.assets.externalmaterials.service.port.TyphoonNoticeSourcePort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -7,12 +8,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
@@ -42,20 +37,13 @@ public class TwTyphoonClosureService {
     private boolean historicalBackfillOnly;
 
     static final ZoneId TW_ZONE = ZoneId.of("Asia/Taipei");
-    private static final String DGPA_URL = "https://www.dgpa.gov.tw/typh/daily/nds.html";
-    // DGPA 為 .gov.tw 站，短 UA 即可（比照全站對外抓取慣例，避免長 Chrome UA 被部分 WAF 阻擋）。
-    private static final String UA = "Mozilla/5.0";
     // 台股收盤 13:30；僅在此之後才起的停班不影響交易時段。
     private static final int TW_CLOSE_MINUTES = 13 * 60 + 30;
 
     private final TwMarketClosureQuery store;
     private final StockSourceQuery stockSource;
     private final IntradayTickStore tickStore;
-
-    private final HttpClient http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .build();
+    private final TyphoonNoticeSourcePort noticeSource;
 
     /** DB 台股臨時休市日快取（{@code yyyy-MM-dd → reason}）；啟動與每次 upsert 後 reload。 */
     private volatile Map<String, String> closures = Map.of();
@@ -137,7 +125,7 @@ public class TwTyphoonClosureService {
     public boolean detectAndPersistToday() {
         LocalDate today = LocalDate.now(TW_ZONE);
         try {
-            Optional<String> clause = fetchTaipeiTodayClause();
+            Optional<String> clause = parseTaipeiTodayClause(noticeSource.fetchNotice());
             if (clause.isEmpty()) {
                 log.info("DGPA 停班公告查無臺北市今日狀態（{}）→ 維持交易日", today);
                 return false;
@@ -158,15 +146,6 @@ public class TwTyphoonClosureService {
             log.warn("偵測台股颱風假失敗（{}）：{}（保守維持交易日）", today, e.getMessage());
             return false;
         }
-    }
-
-    private Optional<String> fetchTaipeiTodayClause() throws Exception {
-        HttpRequest req = HttpRequest.newBuilder()
-                .uri(URI.create(DGPA_URL)).timeout(Duration.ofSeconds(15))
-                .header("User-Agent", UA).header("Accept", "text/html").GET().build();
-        HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        if (resp.statusCode() != 200) throw new IllegalStateException("DGPA HTTP " + resp.statusCode());
-        return parseTaipeiTodayClause(resp.body());
     }
 
     /**

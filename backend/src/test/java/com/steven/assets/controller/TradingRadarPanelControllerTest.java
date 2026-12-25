@@ -1,11 +1,13 @@
 package com.steven.assets.controller;
 
 import com.steven.assets.dto.TradingRadarPanelDto;
+import com.steven.assets.security.CurrentUserContext;
 import com.steven.assets.security.UnauthenticatedException;
 import com.steven.assets.service.TradingRadarRefreshJobService;
 import com.steven.assets.service.TradingRadarRefreshUnavailableException;
 import com.steven.assets.service.TradingRadarService;
 import com.steven.assets.service.TradingRadarTechnicalBackfillService;
+import com.steven.assets.service.port.TechnicalHistoryBackfillPort;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -65,5 +67,21 @@ class TradingRadarPanelControllerTest {
         when(service.getStockEvaluation(null, "台股")).thenThrow(new IllegalArgumentException("股票代號格式不合法"));
         http.perform(get("/api/trading-radar/stock-evaluation").param("market", "台股"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test void nonAdminTechnicalBackfillReturns403WithTheExactDetailAndNeverReachesThePort() throws Exception {
+        var user = mock(CurrentUserContext.class);
+        when(user.hasUser()).thenReturn(true);
+        var port = mock(TechnicalHistoryBackfillPort.class);
+        MockMvc real = MockMvcBuilders.standaloneSetup(new TradingRadarPanelController(service, jobs,
+                new TradingRadarTechnicalBackfillService(user, port)))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+        for (var request : java.util.List.of(post("/api/trading-radar/technical-backfill-jobs"),
+                get("/api/trading-radar/technical-backfill-jobs/fixture-job"))) {
+            real.perform(request).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.status").value(403))
+                    .andExpect(jsonPath("$.detail").value("管理者權限不足"));
+        }
+        verifyNoInteractions(port);
     }
 }

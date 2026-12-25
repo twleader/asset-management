@@ -279,6 +279,7 @@ const rangeOptions = [
 ]
 
 const series = ref({})       // { WTI: [{date, close}], BRENT: [...], GOLD: [...] }
+const summary = ref({})      // BFF 統計摘要：{ latest: {code}, ranges: {rangeKey: {code}} }
 const selectedRange = ref('1y')
 const loading = ref(false)
 const refreshing = ref(false)
@@ -336,6 +337,7 @@ async function fetchData() {
   try {
     const res = await bffApi.commodityPrice.getHistory()
     series.value = normalize(res.series)
+    summary.value = res.summary ?? {}
   } catch {
   } finally {
     loading.value = false
@@ -461,40 +463,21 @@ const dateSpan = computed(() => {
   return all.length ? `${all[0]} ~ ${all[all.length - 1]}` : ''
 })
 
-/** 各標的最新價與對前一交易日漲跌（衍生值，前端即時算，不入庫）。 */
-const latest = computed(() => {
-  const out = {}
-  for (const c of COMMODITIES) {
-    const rows = series.value[c.code] ?? []
-    if (!rows.length) continue
-    const last = rows[rows.length - 1]
-    const prev = rows.length > 1 ? rows[rows.length - 2] : null
-    const change = prev ? last.close - prev.close : 0
-    out[c.code] = {
-      close: last.close,
-      date: last.date,
-      change,
-      changePct: prev && prev.close ? (change / prev.close) * 100 : 0
-    }
-  }
-  return out
-})
+/** 最新價漲跌與區間統計由 BFF 依歷史收盤算好（Task 699），這裡只選取與格式化。 */
+const latest = computed(() => summary.value.latest ?? {})
 
 const statsRows = computed(() => COMMODITIES.map(c => {
-  const rows = filtered.value[c.code] ?? []
-  if (!rows.length) {
+  const stats = summary.value.ranges?.[selectedRange.value]?.[c.code]
+  if (!stats) {
     return { label: c.label, latest: '-', max: '-', min: '-', avg: '-', changePct: '-', rawChangePct: 0 }
   }
-  const values = rows.map(d => d.close)
-  const first = values[0]
-  const last = values[values.length - 1]
-  const pct = first ? ((last - first) / first) * 100 : 0
+  const pct = Number(stats.changePct)
   return {
     label: c.label,
-    latest: last.toFixed(2),
-    max: Math.max(...values).toFixed(2),
-    min: Math.min(...values).toFixed(2),
-    avg: (values.reduce((a, b) => a + b, 0) / values.length).toFixed(2),
+    latest: Number(stats.latest).toFixed(2),
+    max: Number(stats.max).toFixed(2),
+    min: Number(stats.min).toFixed(2),
+    avg: Number(stats.avg).toFixed(2),
     changePct: `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`,
     rawChangePct: pct
   }

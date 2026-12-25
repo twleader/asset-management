@@ -1,8 +1,8 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.FundNavFetchClient;
-import com.steven.assets.externalmaterials.client.FundNavFetchClient.NavResult;
+import com.steven.assets.externalmaterials.model.marketdata.FundMarketData.NavResult;
 import com.steven.assets.externalmaterials.service.FundNavSourceQuery.FundMasterRow;
+import com.steven.assets.externalmaterials.service.port.FundNavSourcePort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -21,7 +21,7 @@ import java.util.Optional;
 public class FundNavBackfillService {
 
     private final FundNavSourceQuery source;
-    private final FundNavFetchClient client;
+    private final FundNavSourcePort client;
 
     public BackfillSummary backfillAll(int years) {
         var funds = source.findActiveFunds();

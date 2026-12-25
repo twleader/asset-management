@@ -5,9 +5,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.steven.assets.model.UsIndexDailyHistory;
 import com.steven.assets.repository.UsIndexDailyHistoryRepository;
+import com.steven.assets.service.port.OvernightEvidenceStorePort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -41,7 +41,7 @@ class MarketAnalysisOvernightEvidence {
     private static final BigDecimal SOX_THRESHOLD = BigDecimal.valueOf(3);
     private static final BigDecimal IXIC_THRESHOLD = BigDecimal.valueOf(2);
 
-    private final StringRedisTemplate redis;
+    private final OvernightEvidenceStorePort store;
     private final ObjectMapper mapper;
     private final UsIndexDailyHistoryRepository usRepo;
     private final MarketDataService calendar;
@@ -57,7 +57,7 @@ class MarketAnalysisOvernightEvidence {
         String key = US_KEY + date;
         if (start.toLocalTime().isBefore(FIRST_CAPTURE) || !start.toLocalTime().isBefore(CASH_OPEN)) return;
         try {
-            if (!calendar.isTradingDayKnown("台股", date).orElse(false) || Boolean.TRUE.equals(redis.hasKey(key))) return;
+            if (!calendar.isTradingDayKnown("台股", date).orElse(false) || store.exists(key)) return;
             // Use the expected sessions as of the report cutoff. During winter the current US session
             // may only just have closed when the producer first starts looking for its daily bars.
             LocalDate latest = calendar.mostRecentCompletedUsTradingDay(cutoff(date));
@@ -68,7 +68,7 @@ class MarketAnalysisOvernightEvidence {
             Optional<ClosingPair> ixic = closes("IXIC", previous, latest);
             Instant observed = clock.instant();
             if (sox.isEmpty() || ixic.isEmpty() || !observed.isBefore(cutoff(date))) return;
-            redis.opsForValue().setIfAbsent(key, mapper.writeValueAsString(Map.of(
+            store.putIfAbsent(key, mapper.writeValueAsString(Map.of(
                     "sessionDate", date.toString(),
                     "usPreviousDate", previous.toString(),
                     "usLatestDate", latest.toString(),
@@ -145,9 +145,9 @@ class MarketAnalysisOvernightEvidence {
 
     private Optional<Snapshot> read(String prefix, LocalDate date, Instant analysisTime) {
         try {
-            String payload = redis.opsForValue().get(prefix + date);
-            if (payload == null) return Optional.empty();
-            JsonNode data = mapper.readTree(payload);
+            Optional<String> payload = store.find(prefix + date);
+            if (payload.isEmpty()) return Optional.empty();
+            JsonNode data = mapper.readTree(payload.get());
             if (data == null || !date.toString().equals(data.path("sessionDate").asText())) return Optional.empty();
             Instant observed = Instant.parse(data.path("observedAt").asText());
             Instant firstCapture = date.atTime(FIRST_CAPTURE).atZone(TAIPEI).toInstant();

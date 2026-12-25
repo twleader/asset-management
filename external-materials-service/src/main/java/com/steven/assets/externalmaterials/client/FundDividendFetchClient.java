@@ -2,6 +2,8 @@ package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.model.marketdata.FundMarketData.DividendRow;
+import com.steven.assets.externalmaterials.service.port.FundDividendSourcePort;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -31,7 +33,7 @@ import java.util.Optional;
  */
 @Slf4j
 @Component
-public class FundDividendFetchClient {
+public class FundDividendFetchClient implements FundDividendSourcePort {
 
     private static final String UA =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -49,9 +51,8 @@ public class FundDividendFetchClient {
 
     private final ObjectMapper mapper = new ObjectMapper();
 
-    public record DividendRow(LocalDate baseDate, BigDecimal amount, String currency, String frequency) {}
-
     /** 抓近 N 個月的配息紀錄（依 base_date 由新到舊排序）。失敗回 empty list。 */
+    @Override
     public List<DividendRow> fetchRecent(String site, String fcOrg, String fcFund,
                                          String fcClass, int monthsBack) {
         return fetchRange(site, fcOrg, fcFund, fcClass, monthsBack, 0);
@@ -61,6 +62,7 @@ public class FundDividendFetchClient {
      * 抓 [today - monthsBackFrom, today - monthsBackTo] 區間。
      * 一次 API 呼叫上限約 60 筆，請以「每段 12 個月」分段呼叫避免被截斷。
      */
+    @Override
     public List<DividendRow> fetchRange(String site, String fcOrg, String fcFund,
                                         String fcClass, int monthsBackFrom, int monthsBackTo) {
         try {
@@ -134,7 +136,7 @@ public class FundDividendFetchClient {
                     log.debug("跳過無法解析的 dividend row: {} / {}", dateStr, amtStr);
                 }
             }
-            out.sort((a, b) -> b.baseDate.compareTo(a.baseDate));
+            out.sort((a, b) -> b.baseDate().compareTo(a.baseDate()));
             return out;
         } catch (Exception e) {
             log.warn("FundClear dividend 抓取失敗 site={} org={} fund={} class={}: {}",
