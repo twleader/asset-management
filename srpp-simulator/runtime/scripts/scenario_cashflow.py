@@ -14,6 +14,7 @@ from monthly_engine import spending_tier_for_age,market_spending_adjustment
 from scenario_life import resolve_life,birthday as _birthday,age_on as _age
 from scenario_money import money as _money,money_difference as _money_difference,quantiles as _quantiles
 from scenario_reserves import ReserveStrategy,apply_cashflow
+from monthly_engine import FourSleeves
 from return_model import (CalendarMarketPath,InflationPath,security_returns,
                           covariance_factor,draw_period_returns,arithmetic_for_geometric_target)
 from settings_catalog import SettingsError,BOND_CODES,CASH_CODES,canonical,digest
@@ -88,8 +89,8 @@ def return_assumptions(model,values):
 
 def simulate_one(context,values,input_data,simulations,seed):
     model=context.model;asof,nominal_total,payload=validate_input(input_data)
-    if model['execution_policy'].get('reserve_allocation_d222',{}).get('enabled'):
-        raise SettingsError('D222_SCENARIO_UNSUPPORTED','D-222固定實質四袖套及同輪市場分攤尚未納入舊情境引擎；請使用動態配置事實，不得沿用固定17%推估存續率。')
+    policy = model['execution_policy'].get('reserve_allocation_d222', {})
+    indexed = policy.get('enabled', False)
     birth=_date(values['birthDate'],'生日');retire=_date(values['retirementDate'],'退休')
     end=_birthday(birth,values['planningAge'])
     if birth>asof or asof>=end or retire>=end:raise SettingsError('CONFIG_INVALID','生日及規劃終點必須符合本輪日期與退休日期。')
@@ -98,10 +99,28 @@ def simulate_one(context,values,input_data,simulations,seed):
     reserve=float(Decimal(str(values['emergencyDepositReserve']))+Decimal(str(values['emergencyEtfReserve'])))
     if reserve>total:raise SettingsError('RESERVE_EXCEEDS_ASSETS','緊急備用金合計超過本輪可驗證期初資產。')
     weights=values['targetWeights'];bonds=math.fsum(w for c,w in weights.items() if c in BOND_CODES);cash=math.fsum(w for c,w in weights.items() if c in CASH_CODES);equity=1-bonds-cash
-    target=np.array([equity,bonds,cash]);notional=np.maximum(total*target-np.array([0,0,reserve]),0)
+    sleeves = None
+    if indexed:
+        # Only the aggregate is identified. No inferred executable symbol
+        # weights, ranking, broker identity or implied 17% cash target.
+        living = float(values['livingReserveCeiling'])
+        if total < reserve + living + total*bonds:
+            raise SettingsError('RESERVE_EXCEEDS_ASSETS','準備金與策略債券超過可用期初資產。')
+        ratio = policy['living_demand_deposit_twd_2026_real'] / (
+            policy['living_term_deposit_twd_2026_real']+policy['living_demand_deposit_twd_2026_real'])
+        sleeves = FourSleeves(simulations, dict(policy,
+            living_demand_deposit_twd_2026_real=living*ratio,
+            living_term_deposit_twd_2026_real=living*(1-ratio),
+            emergency_term_deposit_twd_2026_real=values['emergencyDepositReserve'],
+            emergency_etf_twd_2026_real=values['emergencyEtfReserve']), values['emergencyEtfReserve'])
+        cash = (reserve + living)/total
+    target=np.array([1-bonds-cash,bonds,cash]);notional=np.maximum(total*target-np.array([0,0,reserve]),0)
     active_weights=notional/notional.sum() if notional.sum()>0 else np.array([0.,0.,1.])
     assets=np.broadcast_to(active_weights*max(total-reserve,0),(simulations,3)).copy()
     strategy=ReserveStrategy(model,values,simulations,reserve);assets=strategy.open(assets)
+    if sleeves:
+        sleeves.classify(assets[:,2])
+        strategy.sleeves = sleeves
     opening_available=assets.sum(axis=1).copy()
     price_level=np.full(simulations,opening_level);failed=np.zeros(simulations,dtype=bool);failure_ages=np.full(simulations,np.nan)
     life=resolve_life(context,values,asof,retire,end,reference,simulations)
@@ -130,7 +149,14 @@ def simulate_one(context,values,input_data,simulations,seed):
         fraction=(finish-start).days/365.25;opening=price_level.copy();infl=inflation.period(start,fraction)
         draws=market.period(start,mean,fraction)
         security,cash_return=security_returns(draws,np.array([0,1]),np.array([exposure,1.]),infl,fraction,reference)
+        if sleeves:
+            sleeves.classify(assets[:,2])
+            demand = sleeves.demand.copy()
         assets*=1+np.column_stack((security,cash_return));price_level*=1+infl
+        if sleeves:
+            assets[:,2] += demand * (1/(1+infl)-1-cash_return)
+            sleeves.accrue(1+cash_return, security[:,1], assets[:,2], ~failed)
+            strategy.active_reserve = sleeves.protected()
         equity_index*=1+security[:,0]
         pension.observe(start,finish,opening,price_level)
         spending_fraction=(finish-start).days/(366 if calendar.isleap(start.year) else 365)
@@ -155,7 +181,14 @@ def simulate_one(context,values,input_data,simulations,seed):
             month_start=finish.replace(day=1);eligible=max(0,(finish-max(month_start,claim)).days+1)
             flow+=pension.payment(finish)*(eligible/finish.day)/price_level
         flow-=events.get(finish,0.)
+        if sleeves and start >= _birthday(birth, values['planningAge']-1):
+            gap = -flow - assets.sum(axis=1)
+            flow += sleeves.last_year(gap, ~failed & (gap>0), 0.)
+            strategy.active_reserve = sleeves.protected()
         assets,exhausted=apply_cashflow(assets,flow)
+        if sleeves:
+            if start >= _birthday(birth, values['planningAge']-1):
+                exhausted &= strategy.active_reserve <= 0
         newly=exhausted&~failed;failed|=exhausted;failure_ages[newly]=(finish-birth).days/365.25
         assets[failed]=0.
         # Dates only split cash flows; market observations and allocation occur once per complete month.
@@ -169,6 +202,13 @@ def simulate_one(context,values,input_data,simulations,seed):
     if retirement_values is None or retire<=asof:retirement_values=opening_available
     modeled=[f['id'] for f in context.fields if f['simulationSupported']];not_modeled=[f['id'] for f in context.fields if not f['simulationSupported']]
     assumptions=dict(baseCurrency='TWD_2026_08_REAL',purchasingPowerBaseDate='2026-08-31',asOfDate=str(asof),assetSnapshotDate=payload['snapshot']['snapshotDate'],targetPriceComplete=payload.get('targetPriceComplete'),retirementDate=str(retire),planningAge=values['planningAge'],simulations=simulations,seed=seed,reserveExcluded=True,protectedReserveRealTwd=_money(reserve),referenceInflation=reference,scenarioInflationBounds=dict(low=low,high=high),equityRealCompoundPlanningTarget=g,equityArithmeticPlanningMean=float(mean[0]),bondReferenceRealArithmeticMean=float(mean[1]),cashReferenceRealArithmeticMean=float(mean[2]),equityVolatility=values['equityVolatility'],bondVolatility=values['bondVolatility'],fxVolatility=float(vol[3]),fxVolatilitySource=model['asset_assumptions']['usd_twd'].get('volatility_source','既有政策來源，非本日刷新'),bondNominalPlanningYield=float(model['bond_forward_assumptions']['weighted_nominal_yield_net_expense_before_fx']),returnMeanSource='Same-bundle global_equity_wrapper_assumptions/bond_forward_assumptions/asset_assumptions.cash',equityMeanConversion='exp(log1p(g)+0.5*volatility^2)-1; approximation, not Student-t compound calibration',approximationNotes=WARNINGS,birthDate=str(birth),cashflowSchedule=life['schedule'],reserveStrategy=strategy.assumptions())
+    if sleeves:
+        assumptions.update(reservePolicy='D222_REAL_FOUR_SLEEVES', marketSelection='UNVERIFIED',
+            conditionalTargetScope='AGGREGATE_ONLY_NO_SECURITY_TARGETS',
+            initialEquityWeight=float(target[0]), initialStrategicBondWeight=bonds,
+            initialLivingTermRealTwd=_money(sleeves.term_target),
+            initialLivingDemandRealTwd=_money(sleeves.demand_target),
+            approximationNotes=[note for note in WARNINGS if not note.startswith('緊急預備金')]+['末年普通資金耗盡才可使用緊急備用。事故及回補未另作預測。','按實質準備金估算股票總額，股票匯率曝險沿用情境內比例。緊急 ETF 以債券因子估計，沒有逐檔調節或成交推定。'])
     return dict(scope='MONTHLY_SCENARIO_NOT_FORMAL_MODEL',successProbability=prob,successProbabilityCi95=dict(low=max(0,center-half),high=min(1,center+half)),percentilePaths=paths,retirementAssets=_quantiles(retirement_values),terminalAssets=_quantiles(assets.sum(axis=1)),depletionAge=_quantiles(failure_ages[np.isfinite(failure_ages)],monetary=False) if failed.any() else None,modeledFields=modeled,notModeledFields=not_modeled,assumptions=assumptions,reserveStrategyAudit=strategy.audit())
 
 def simulate(context,request):
@@ -182,4 +222,4 @@ def simulate(context,request):
     baseline=simulate_one(context,context.defaults,input_data,simulations,seed)
     scenario=baseline if canonical(checked['normalizedValues'])==canonical(context.defaults) else simulate_one(context,checked['normalizedValues'],input_data,simulations,seed)
     diffs=dict(successProbability=scenario['successProbability']-baseline['successProbability'],retirementAssetsP50=_money_difference(scenario['retirementAssets']['p50'],baseline['retirementAssets']['p50']),terminalAssetsP50=_money_difference(scenario['terminalAssets']['p50'],baseline['terminalAssets']['p50']))
-    return dict(schemaVersion=1,baseBundleSha256=context.base,configSha256=checked['configSha256'],inputSha256=digest(input_data),engineVersion=ENGINE_VERSION,result=dict(baseline=baseline,scenario=scenario,differences=diffs,changes=checked['changes'],warnings=WARNINGS))
+    return dict(schemaVersion=1,baseBundleSha256=context.base,configSha256=checked['configSha256'],inputSha256=digest(input_data),engineVersion=ENGINE_VERSION,result=dict(baseline=baseline,scenario=scenario,differences=diffs,changes=checked['changes'],warnings=scenario['assumptions']['approximationNotes']))

@@ -1103,7 +1103,7 @@
   "originalCalculatorHashes": {
     "bear_ladder.py": "c299f52e4cb8162548b4cc1e768b891e7140ebc3f21c7dfb18656c2b1efa3f84",
     "execution_policy.py": "711c187fd1d667ae6da89470a3c11878d13a5d43d45614ea400f0d3099de70cd",
-    "transition_ledger.py": "cfbf5baf9e2348d576154bb4f3cfb8de11703eee449169950462b423e11ce068"
+    "transition_ledger.py": "89c24ca7aeca45928036e18d36762ff9478883a32347870a5558ae9348b25ad8"
   },
   "schema": "SRPP_STATE_TOPUP_GOLDEN_V1"
 }

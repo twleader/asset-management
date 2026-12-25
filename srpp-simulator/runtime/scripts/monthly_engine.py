@@ -19,6 +19,83 @@ from execution_policy import funded_rebalance, transaction_tax_rates, bull_proce
 from budget_accounting import AnnualTaxBudget, PensionIndexation, labor_pension_projection, labor_insurance_claim_terms, reference_price_level
 
 
+class FourSleeves:
+    """Real TWD. Living balances are sub-ledgers of active cash, never extra NAV."""
+
+    def __init__(self, paths, policy, opening_etf):
+        self.demand_target = float(policy['living_demand_deposit_twd_2026_real'])
+        self.term_target = float(policy['living_term_deposit_twd_2026_real'])
+        self.living = self.demand_target + self.term_target
+        self.deposit_target = float(policy['emergency_term_deposit_twd_2026_real'])
+        self.etf_target = float(policy['emergency_etf_twd_2026_real'])
+        if not np.isfinite(opening_etf) or opening_etf < 0:
+            raise ValueError('D222_INVALID_ETF_BALANCE')
+        self.etf = np.full(paths, float(opening_etf))
+        self.wait = np.maximum(self.etf_target - self.etf, 0)
+        self.term = np.full(paths, self.deposit_target)
+        self.used = np.zeros(paths)
+        self.demand = np.zeros(paths)
+        self.living_term = np.zeros(paths)
+        self.extended = np.zeros(paths, bool)
+        self.units_bought = np.zeros(paths)
+        self.refill = np.zeros(paths)
+        self.annual_review = []
+
+    def protected(self):
+        return self.term + self.etf + self.wait
+
+    def classify(self, available):
+        # Cover the next year of bills first. The remaining living balance
+        # renews as term deposits. Excess investable cash is outside both.
+        self.demand = np.clip(available, 0, self.demand_target)
+        self.living_term = np.clip(available - self.demand, 0, self.term_target)
+
+    def accrue(self, real_term_factor, etf_return, active_cash, alive):
+        opening = self.term + self.wait
+        self.term *= np.where(alive, real_term_factor, 1.)
+        self.wait *= np.where(alive, real_term_factor, 1.)
+        self.etf *= np.where(alive, np.maximum(1 + etf_return, .05), 1.)
+        # Never create cash or require a new deposit after terminal use.
+        free = np.where(alive & (self.used == 0), np.maximum(active_cash, 0), 0.)
+        topup = np.minimum(free, np.maximum(self.deposit_target - self.term, 0))
+        self.term += topup
+        active_cash -= topup
+        return opening
+
+    def buy(self, lot, eligible, fee):
+        # A whole lot uses the dedicated Cathay quota alongside a strategic
+        # purchase. Cash earmarked for the shortfall remains unavailable.
+        payment = lot * (1 + fee)
+        hit = eligible & (lot > 0) & (self.wait >= payment) & (self.etf_target - self.etf >= lot)
+        value = np.where(hit, lot, 0.)
+        self.etf += value
+        self.wait -= value * (1 + fee)
+        self.units_bought += hit * 1000
+        return hit
+
+    def last_year(self, need, exhausted, commission):
+        """Draw only after ordinary resources are exhausted. No synthetic refill."""
+        short = np.where(exhausted, np.maximum(need, 0), 0.)
+        funded = np.zeros_like(short)
+        for account, rate in ((self.wait, 0.), (self.term, 0.), (self.etf, commission)):
+            draw = np.minimum(account, np.maximum(short - funded, 0.) / (1 - rate))
+            account -= draw
+            funded += draw * (1 - rate)
+        self.used += funded
+        return funded
+
+    def audit(self):
+        return {'instrument_split_modeled': True, 'reserve_etf_code': '00865B',
+                'living_demand_median': float(np.median(self.demand)),
+                'living_term_median': float(np.median(self.living_term)),
+                'emergency_term_median': float(np.median(self.term)),
+                'emergency_etf_median': float(np.median(self.etf)),
+                'earmarked_unfilled_median': float(np.median(self.wait)),
+                'last_year_use_count': int(np.count_nonzero(self.used)),
+                'annual_reviews': self.annual_review,
+                'accident_withdrawals_modeled': False}
+
+
 def ordinary_review_month(end):
     """Month-end execution proxy after the quarterly review on the 15th."""
     return (end-dt.timedelta(days=1)).month in (1, 4, 7, 10)
@@ -205,9 +282,12 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
         raise ValueError("cashflow timing must be start or midpoint")
     if tactical_wait_months not in (3, 6, 9, 12):
         raise ValueError("monthly tactical wait must be 3/6/9/12")
-    cfg = m.STATIC_MODEL_INPUTS["simulation_contract"]
+    context = getattr(m, 'D222_RUNTIME', None)
+    sleeves = None
+    model = context['projected'] if context else m.STATIC_MODEL_INPUTS
+    cfg = model["simulation_contract"]
     # D-214: the normal global-equity group cap comes from the accepted policy (target +/-3pp).
-    GLOBAL_GROUP_CAP = float(m.STATIC_MODEL_INPUTS["execution_policy_overrides"]["global_equity_wrapper_policy_d141"]["global_equity_group_cap"])
+    GLOBAL_GROUP_CAP = float(model["execution_policy_overrides"]["global_equity_wrapper_policy_d141"]["global_equity_group_cap"])
     probability = cfg["transition_opportunity_scenarios"]["Planning"] if transition_probability is None else transition_probability
     if not 0 <= probability <= 1:
         raise ValueError("transition qualification probability must be in [0,1]")
@@ -254,6 +334,23 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
     start_weight = np.asarray(m.START_WEIGHTS if pre_retirement else allocation)
     assets = np.broadcast_to(m.active_weights_for(start_weight, initial_total, reserve_amount) * (initial_total - reserve_amount), (n, 3)).copy()
     reserve = np.full(n, reserve_amount)
+    if context:
+        if (not pre_retirement or initial_total != m.INITIAL_TOTAL_2026 or not band_rebalance
+                or not np.allclose(target, m.TARGET_WEIGHTS) or enable_bear_timing or enable_bull_timing):
+            raise ValueError('D222_UNSUPPORTED_COUNTERFACTUAL')
+        account = context['opening']
+        actual = account['emergency'] / m.SNAPSHOT_PRICE_LEVEL
+        sleeves = FourSleeves(n, model['execution_policy']['reserve_allocation_d222'], actual)
+        reserve = sleeves.protected()
+        opening = m.CURRENT_SNAPSHOT_BUCKETS
+        assets[:, 0] = opening['equity_twd']
+        assets[:, 1] = opening['bond_twd'] - actual
+        assets[:, 2] = opening['cash_like_twd'] - reserve + actual
+        if np.any(assets < 0) or not np.allclose(assets.sum(axis=1)+reserve, initial_total, rtol=0, atol=.02):
+            raise ValueError('D222_OPENING_RECONCILIATION_FAILED')
+        projection = model['runtime_reserve_allocation_d222']
+        target = np.array([projection['equity_target'], projection['strategic_bond_target'],
+                           projection['protected_target_twd']/projection['total_assets_twd']])
     reserve_min = reserve.copy()
     reserve_max = reserve.copy()
     failed = np.zeros(n, dtype=bool)
@@ -306,7 +403,7 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
     wrong_count = observed_count = incomplete_count = 0
     labor_routes = {"BULL_HIGH_BONDS": 0, "BEAR_LOW_EQUITY": 0, "NEUTRAL_STRATEGIC": 0}
     rates = m.simulation_security_rates()
-    source_inputs = dict(m.STATIC_MODEL_INPUTS)
+    source_inputs = dict(model)
     if enable_voo_bridge:
         for alias,base in voo_bridge_proxy.ALIASES.items():rates[alias]=dict(rates[base])
     source_inputs["runtime_tsmc_waiver_active"]=bool(tsmc_waiver_active)
@@ -322,16 +419,32 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
     source_inputs["runtime_usd_exposure_by_security"] = {a["asset"]: a["usd_exposed"] for a in m.TEN_YEAR_PERFORMANCE["assets"]}
     source_inputs["runtime_trailing_twd_returns"] = {a["asset"]: a["periods"][-1]["twd_price_return"] + a["periods"][-1]["twd_cash_yield_gross"]
         for a in m.TEN_YEAR_PERFORMANCE["assets"] if a.get("periods")}
-    source_inputs["runtime_global_equity_earmarked_twd"] = m.CURRENT_CASH_INCOME["tactical_funding_capacity"]["usd_earmarked_for_global_equity_twd"]
+    source_inputs["runtime_global_equity_earmarked_twd"] = account["usd"] if context else m.CURRENT_CASH_INCOME["tactical_funding_capacity"]["usd_earmarked_for_global_equity_twd"]
     # Allocation diagnostics are explicit hypothetical target changes. Preserve
     # within-bucket proportions; never write them back to accepted policy.
-    hypothetical = not np.allclose(target,m.TARGET_WEIGHTS,rtol=0,atol=1e-12)
+    hypothetical = not context and not np.allclose(target,m.TARGET_WEIGHTS,rtol=0,atol=1e-12)
     if hypothetical:
         bonds={"00865B","00719B","00697B","SGOV","00679B","00751B","24B2"}
         source_inputs["detailed_target_allocation_2027"]={
             c:w*target[2 if c in {"TWD_term_deposits","demand_deposits_and_cash"} else int(c in bonds)]/m.TARGET_WEIGHTS[2 if c in {"TWD_term_deposits","demand_deposits_and_cash"} else int(c in bonds)]
             for c,w in source_inputs["detailed_target_allocation_2027"].items()}
-    ledger = TransitionLedger(m.RUNTIME_ASSET_PAYLOAD, source_inputs, n, seed, m.RUNTIME_TARGET_PRICES, initial_total / m.INITIAL_TOTAL_2026)
+    payload = m.RUNTIME_ASSET_PAYLOAD
+    if sleeves:
+        live = payload['liveAssets']
+        payload = dict(payload, liveAssets=dict(live, stocks=[
+            r for r in live['stocks'] if r['holdingId'] not in account['emergency_ids']]))
+    ledger = TransitionLedger(payload, source_inputs, n, seed, m.RUNTIME_TARGET_PRICES, initial_total / m.INITIAL_TOTAL_2026)
+    ledger.sleeves = sleeves
+    if sleeves:
+        if not np.allclose(ledger.values.sum(axis=1), assets[:, :2].sum(axis=1), atol=.02, rtol=0):
+            raise ValueError('D222_OPENING_LEDGER_MISMATCH')
+        sleeves.classify(assets[:, 2] - ledger.earmark() - ledger.pending_stock)
+        if np.any(sleeves.demand + sleeves.living_term < sleeves.living):
+            raise ValueError('D222_OPENING_LIVING_SHORTFALL')
+        emergency_col = ledger.codes.index('00865B')
+        living_cols = [ledger.codes.index(c) for c in ('VOO', '0050', '00881')]
+        history = np.ones((13, n, 3))
+        living_rng = np.random.default_rng(np.random.SeedSequence([seed, 222]))
     ledger.tax_cover = lambda amount, date: tax_budget.cover(amount, date.year)
     ledger.sync(assets)
     bear_ladder = BearLadder(source_inputs["execution_policy"]["dynamic_allocation_policy_d141"], n)
@@ -399,17 +512,23 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
     market_path = CalendarMarketPath(m, n, seed, factor, t_adjust)
 
     def mark_failure(index, terminal=False):
+        nonlocal reserve
         voo_bridge_proxy.release_excess_cash(ledger,assets,reserve)
         raise_cash(0.)
+        if sleeves and start >= m.terminal_date(terminal_age - 1):
+            exhausted = (assets[:, :2].sum(axis=1) < 1e-6) & (ledger.bridge_cash + ledger.bridge_pending < 1e-6) & ~failed
+            assets[:, 2] += sleeves.last_year(-assets[:, 2], exhausted, .002425 if deduct_costs else 0.)
+            reserve = sleeves.protected()
         broke = assets[:, 2] - ledger.bridge_cash - ledger.bridge_pending < -1e-7
         if terminal:
-            broke |= assets.sum(axis=1) <= 0
+            eligible_remaining = np.where(assets[:, :2].sum(axis=1) < 1e-6, reserve, 0.) if sleeves else 0.
+            broke |= (assets.sum(axis=1) + eligible_remaining) <= 0
         new = broke & ~failed
         failure_period[new] = index
         failed[:] |= broke
         assets[failed] = 0.
         ledger.bridge_cash[failed] = 0.; ledger.bridge_pending[failed] = 0.
-        # Protected reserve is never consumed, including failed paths.
+        # A failed path stays failed even when later cash flows arrive.
 
     def flush_exposures():
         nonlocal permanent_term_interest_reinvested
@@ -460,6 +579,8 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
         nonlocal price_level, reserve, frozen_fractions, permanent_term_interest_reinvested
         ledger.sync(assets)
         opening_cash = assets[:, 2].copy()
+        if sleeves:
+            opening_tags = ledger.earmark() + ledger.pending_stock + ledger.pending_bond + ledger.stock_reserve + ledger.bond_reserve + car_earmark
         opening_reserve = reserve.copy()
         opening_price = price_level.copy()
         bucket_return = weighted_bucket_returns(ledger.values, security_return, ledger.bucket, cash_return)
@@ -467,13 +588,26 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
         next_price = opening_price * (1 + inflation)
         payouts = ledger.mark(bucket_return, fraction, next_price, fx_return, assets, bear, security_return)
         raw_income[:, :len(ledger.codes)] += payouts * next_price[:, None]
-        for k, weight in ((len(codes)-2, .164/.17), (len(codes)-1, .006/.17)):
-            raw_income[:, k] += np.maximum(opening_cash, 0) * weight * float(rates[codes[k]]["regular_cash_yield"]) * fraction * opening_price
         nominal_term_return = (1 + float(m.cash_income.TWD_TERM_DEPOSIT_RATE)) ** fraction - 1
         term_real_return = (1 + nominal_term_return) / (1 + inflation) - 1
-        reserve, top_up = roll_permanent_term_deposit(opening_reserve, term_real_return, m.PERMANENT_RESERVE_2026_TWD)
-        assets[:, 2] -= top_up
-        locked_interest = opening_reserve * opening_price * nominal_term_return
+        if sleeves:
+            sleeves.classify(opening_cash - opening_tags)
+            # Only bank balances held on term earn the contractual rate.
+            free_demand = np.minimum(np.maximum(opening_cash, 0), sleeves.demand + opening_tags)
+            term = np.maximum(opening_cash - free_demand, 0)
+            real_gain = term * term_real_return + free_demand * (1/(1+inflation)-1)
+            assets[:, 2] += real_gain - opening_cash * cash_return
+            raw_income[:, -2] += term * opening_price * nominal_term_return
+            locked = sleeves.accrue(1 + term_real_return, security_return[:, emergency_col],
+                                    assets[:, 2], ~failed)
+            reserve = sleeves.protected()
+            locked_interest = locked * opening_price * nominal_term_return
+        else:
+            for k, weight in ((len(codes)-2, .164/.17), (len(codes)-1, .006/.17)):
+                raw_income[:, k] += np.maximum(opening_cash, 0) * weight * float(rates[codes[k]]["regular_cash_yield"]) * fraction * opening_price
+            reserve, top_up = roll_permanent_term_deposit(opening_reserve, term_real_return, m.PERMANENT_RESERVE_2026_TWD)
+            assets[:, 2] -= top_up
+            locked_interest = opening_reserve * opening_price * nominal_term_return
         raw_income[:, len(codes)-2] += locked_interest
         permanent_term_interest_reinvested += locked_interest
         reserve_min[:] = np.minimum(reserve_min, reserve)
@@ -580,7 +714,7 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
         values=voo_bridge_proxy.cap_direct_voo_purchase(ledger,original_values,values,before.sum(axis=1)+reserve,deduct_costs)
         values, funded_cash, fees = funded_rebalance(original_values, values, before[:,2], protected,
             before.sum(axis=1)+reserve, ledger.weights,
-            ((high_group, ledger.high_cap), (global_group, GLOBAL_GROUP_CAP), (ledger.bucket == 0, .60)) + bridge_groups, deduct_costs,
+            ((high_group, ledger.high_cap), (global_group, GLOBAL_GROUP_CAP), (ledger.bucket == 0, 1. if sleeves else .60)) + bridge_groups, deduct_costs,
             sell_tax_rates=transaction_tax_rates(ledger.codes, ledger.us, start))
         # The caller books the actual fees once after measuring the net legs.
         assets[:, 2] = funded_cash + fees
@@ -598,7 +732,8 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
         age = start.year - m.BIRTH.year - ((start.month, start.day) < (m.BIRTH.month, m.BIRTH.day))
         if retired and np.all(np.isnan(retirement_start_value)):
             retirement_start_value = assets.sum(axis=1) + reserve
-            retirement_start_weights = np.column_stack((assets[:, 0], assets[:, 1], assets[:, 2] + reserve)) / retirement_start_value[:, None]
+            emergency = sleeves.etf if sleeves else 0.
+            retirement_start_weights = np.column_stack((assets[:, 0], assets[:, 1] + emergency, assets[:, 2] + reserve - emergency)) / retirement_start_value[:, None]
             benchmark_1[:] = retirement_start_value
             benchmark_2[:] = retirement_start_value
         if start == ledger.retirement_checkpoint:
@@ -626,7 +761,7 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
             market_budget_reclaim = tax_budget.adjust_limit(
                 market_delta * spending_fraction, start.year
             )
-        living_floor = m.required_operating_living_cash(end, spend_tier if retired else None)
+        living_floor = sleeves.living if sleeves else m.required_operating_living_cash(end, spend_tier if retired else None)
         expense = np.full(n, pre_pension_spend * spending_fraction)
         if retired:
             tier = spend_tier
@@ -673,6 +808,15 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
         inflation = inflation_path.period(start, fraction, upper_bound=infl_upper)
         per_security_returns, cash_return = security_returns(draws, ledger.bucket, ledger.usd_exposure,
                                                               inflation, fraction, m.BASE_INFLATION_RATE)
+        if sleeves:
+            # Replace the common bond drift by each ETF's own net YTM.
+            # Preserve the shared rate shock and the single FX conversion.
+            if not (lower_return_decade and retired and (start-retire_date).days < 365.25*10):
+                for code, fund in m.BOND_FORWARD['funds'].items():
+                    ytm = fund['yield_to_maturity'] - fund['annual_expense_drag'] + bond_yield_shift
+                    difference = (1 + m._real_return(ytm))**fraction - (1 + period_mean[1])**fraction
+                    per_security_returns[:, ledger.codes.index(code)] += (
+                        difference * (1+draws[:, 3]) * (1+m.BASE_INFLATION_RATE)**fraction / (1+inflation))
         if early_crash and retired and start == retire_date:
             per_security_returns[:, ledger.bucket == 0] = -.35
             per_security_returns[:, ledger.bucket == 1] = .03
@@ -731,7 +875,7 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
             values, cash_after, commission = funded_rebalance(original_values, values, assets[:, 2],
                 protected, assets.sum(axis=1) + reserve, caps,
                 ((high_group, ledger.high_cap), (global_group, np.where(low, .50, GLOBAL_GROUP_CAP)),
-                 (ledger.bucket == 0, np.where(low, .70, .60))) + bridge_groups, deduct_costs)
+                 (ledger.bucket == 0, 1. if sleeves else np.where(low, .70, .60))) + bridge_groups, deduct_costs)
             assets[:, 2] = cash_after
             apply_positions(values)
             labor_routes["BULL_HIGH_BONDS"] += int(bull.sum())
@@ -754,7 +898,7 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
             # separate ``reserve`` bucket, the USD earmark is separately
             # protected by the ledger, and the TWD 2.25M living-reserve amount
             # is a qualified-bull refill target rather than a second buy gate.
-            ledger.scheduled_dca(assets, reserve, m.required_operating_living_cash(start), deduct_costs, start)
+            ledger.scheduled_dca(assets, reserve, living_floor if sleeves else m.required_operating_living_cash(start), deduct_costs, start)
             all_trade_cost += ledger.costs - before_cost
             all_turnover += ledger.turnover - before_turn
         if not mid:
@@ -781,7 +925,7 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
             old_cost, old_turn = ledger.costs.copy(), ledger.turnover.copy()
             if ledger_active:
                 ledger.step(assets, reserve, start, end, probability,
-                    m.required_operating_living_cash(end), deduct_costs,
+                    living_floor if sleeves else m.required_operating_living_cash(end), deduct_costs,
                     bear_ladder.active if enable_bear_timing else None)
             elif ledger.stock_reserve_lots or ledger.pending_sales:
                 # An existing reserve does not lose its age or settlement
@@ -806,6 +950,10 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
         elapsed += fraction
         if p["year_end"] or index == len(periods)-1:
             year = start.year
+            if sleeves and p['year_end']:
+                gap = np.maximum(sleeves.etf_target - sleeves.etf, 0.)
+                sleeves.annual_review.append(dict(year=year, shortfall_paths=int(np.count_nonzero(gap)),
+                                                  unfunded_paths=int(np.sum(gap > sleeves.wait + .01))))
             flush_exposures()
             incomes = {c: raw_income[:, j] for j,c in enumerate(codes)}
             salary_row = salary_by_year.get(str(year), {})
@@ -893,14 +1041,14 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
                 ordinary_dates.append(str(end-dt.timedelta(days=1)))
                 # Two synthetic weeks after the scheduled 15th. Qualification
                 # is conditional, not a prediction of future executable data.
-                ordinary_ok=ordinary_rng.random(n)<(1-(1-cfg["transition_opportunity_scenarios"]["Planning"])**2)
+                ordinary_ok=ordinary_rng.random(n)<(1-(1-probability)**2)
                 if band_rebalance:
                     tactical_cap = np.where(drawdown <= -.30, .70, .60)
                     bear_rebalance = enable_bear_timing & bear_ladder.active
                     m.rebalance_policy_band(assets, reserve, target,
-                        cap=np.where(bear_rebalance, tactical_cap, .60),
+                        cap=1. if sleeves else np.where(bear_rebalance, tactical_cap, .60),
                         floor=np.where(bear_rebalance | (enable_bull_timing & signals.used), 0., .50),
-                        rebuild_to=m.EQUITY_REBUILD_TO, tactical_bear=bear_rebalance,
+                        rebuild_to=target[0] if sleeves else m.EQUITY_REBUILD_TO, tactical_bear=bear_rebalance,
                         protected_operating_cash=living_floor + car_earmark + ledger.stock_reserve + ledger.bond_reserve
                             + ledger.pending_stock + ledger.pending_bond + ledger.earmark())
                 else:
@@ -1034,7 +1182,38 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
                 tactical_cost += cost; all_trade_cost += cost; all_turnover += sale+bond_purchase.sum(axis=1)
                 wrong_events[slot] = (executed.copy(), equity_net_index.copy(), bond_net_index.copy())
                 bull_ladder.close_window(bull_ladder.pending_close)
-            if not ledger_active:
+            if sleeves:
+                # Only the realized living sub-ledger drives subsequent refills.
+                # Rank each security on its own trailing monthly total return.
+                history[:-1] = history[1:]
+                history[-1] = history[-2] * ledger.return_history[(ledger.return_month_index - 1) % 12][:, living_cols]
+                locked = car_earmark + ledger.earmark() + ledger.stock_reserve + ledger.bond_reserve + ledger.pending_stock + ledger.pending_bond
+                sleeves.classify(assets[:, 2] - locked)
+                if not ledger_active:
+                    short = sleeves.living - sleeves.demand - sleeves.living_term
+                    low, high = history.min(axis=0), history.max(axis=0)
+                    pos = np.divide(history[-1]-low, high-low, out=np.zeros_like(low), where=high>low)
+                    qualified = living_rng.random(pos.shape) < 1 - (1-probability)**4
+                    ranked = np.where(qualified, pos, -1.)
+                    best = np.max(ranked, axis=1)
+                    chosen = np.abs(ranked - best[:, None]) <= 1e-12
+                    ok = (best >= 0) & (chosen.sum(axis=1) == 1) & np.all(high>low, axis=1) & ~failed
+                    if np.any(ok & (short > 0)):
+                        values = positions()
+                        fee = .001425 if deduct_costs else 0.
+                        tax = transaction_tax_rates(ledger.codes, ledger.us, start)[living_cols] if deduct_costs else np.zeros(3)
+                        sale = np.where((ok[:, None] & chosen), np.minimum(values[:,living_cols],
+                            np.maximum(short,0)[:,None] / (1-fee-tax)), 0.)
+                        values[:, living_cols] -= sale
+                        cost = (sale * (fee+tax)).sum(axis=1)
+                        receipts = sale.sum(axis=1) - cost
+                        assets[:, 2] += receipts + tax_budget.cover((sale*tax).sum(axis=1), start.year)
+                        all_trade_cost += cost
+                        all_turnover += sale.sum(axis=1)
+                        sleeves.refill += receipts
+                        apply_positions(values)
+                sleeves.classify(assets[:, 2] - locked)
+            elif not ledger_active:
                 # D-152: a qualified bull restores the full three-year TWD
                 # living reserve. A bear may use two years for low buys, but
                 # the hard one-year floor remains intact in every branch. The
@@ -1113,6 +1292,11 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
             "fx_gate_violations":ordinary_fx_violations,"bond_capacity_violations":ordinary_capacity_violations,
             "unfilled_target_is_retained":True,"future_qualification_is_assumption":True},
         "dates":dates,"percentiles":np.percentile(snapshots,[5,10,25,50,75,90,95],axis=1).T if snapshots is not None else None,
+        **({"emergency_reserve_model_scope": sleeves.audit(), "_final": final,
+            "_retirement": retirement_start_value, "_terminal_use": sleeves.used,
+            "_emergency_end": reserve, "_living_refill": sleeves.refill,
+            "_retirement_weights": retirement_start_weights,
+            "_spendable_end": np.where(survive, assets.sum(axis=1), 0.)} if sleeves else {
         "emergency_reserve_proxy_min":float(reserve_min.min()),
         "emergency_reserve_proxy_max":float(reserve_max.max()),
         "emergency_reserve_proxy_rollover":"D193_AGGREGATE_TWD_TERM_RATE_PROXY;00865B_SPECIFIC_RETURN_AND_EMERGENCY_WITHDRAWALS_NOT_MODELED",
@@ -1124,6 +1308,7 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
             "emergency_events_and_six_month_replenishment_modeled": False,
             "ordinary_living_withdrawal_from_reserve": False,
         },
+        }),
         "spending_policy": {
             "age_tiers_annual_real_twd": {
                 "retirement_to_75": float(pre_pension_spend),
