@@ -73,7 +73,7 @@ class ProcessBackupDatabaseProcessTest {
                 "-U", "assets",
                 "-d", "assets",
                 "--format=custom",
-                "--compress=9",
+                "--compress=zstd:level=9,long",
                 "--no-owner",
                 "--no-acl",
                 "--exclude-table-data=public.ai_flow_run",

@@ -21,6 +21,9 @@ final class ProcessBackupDatabaseProcess implements BackupDatabaseProcess {
     static final long RESTORE_TIMEOUT_SECONDS = 900;
     static final long VALIDATE_TIMEOUT_SECONDS = 300;
 
+    /** Task 706：SRPP 各列高度重複且重複距離超過 gzip 的 32 KB 視窗，需 zstd 長距離比對才壓得掉。 */
+    static final String DUMP_COMPRESSION = "--compress=zstd:level=9,long";
+
     /** Drive data exclusions: Tasks 498/542/647. Schema/triggers and canonical US import/state remain backed up. */
     static final String EXCLUDED_DATA_AI_FLOW_RUN = "public.ai_flow_run";
     static final String EXCLUDED_DATA_AI_FLOW_EVENT = "public.ai_flow_event";
@@ -81,7 +84,7 @@ final class ProcessBackupDatabaseProcess implements BackupDatabaseProcess {
                 "-U", dbUser,
                 "-d", dbName,
                 "--format=custom",
-                "--compress=9",
+                DUMP_COMPRESSION,
                 "--no-owner",
                 "--no-acl"
         ));
