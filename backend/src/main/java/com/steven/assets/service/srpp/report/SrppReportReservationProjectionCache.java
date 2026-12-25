@@ -49,13 +49,14 @@ final class SrppReportReservationProjectionCache {
         if(maxEntries<1||maxOwnerEntries<1||maxOwnerEntries>maxEntries||maxWeight<KEY_WEIGHT)throw new IllegalArgumentException("INVALID_RESERVATION_CACHE_LIMITS");
         this.maxEntries=maxEntries;this.maxOwnerEntries=maxOwnerEntries;this.maxWeight=maxWeight;
     }
-    static Key key(ReservationRef ref){
-        var s=ref.scope();ObjectNode metadata=JsonNodeFactory.instance.objectNode();
-        metadata.put("id",ref.id().toString()).put("sharedId",ref.sharedId().toString()).put("owner",s.owner())
-                .put("date",s.date().toString()).put("slot",s.slot()).put("policy",s.policy()).put("swagger",s.swagger()).put("calculator",s.calculator())
-                .put("consumer",ref.consumer()).put("stateHash",ref.stateHash()).put("inputHash",ref.inputHash()).put("contentHash",ref.contentHash())
-                .put("status",ref.status()).put("publishedAt",ref.publishedAt().toString());
-        return new Key(s.owner(),ref.id(),SrppJcs.hash(metadata));
+    static Key key(ReservationRef ref){return key(sourceIdentity(ref));}
+    static Key key(SourceIdentity source){
+        ObjectNode metadata=JsonNodeFactory.instance.objectNode();
+        metadata.put("id",source.packageId().toString()).put("sharedId",source.sharedCalculationId().toString()).put("owner",source.owner())
+                .put("date",source.date().toString()).put("slot",source.slot()).put("policy",source.policyHash()).put("swagger",source.swaggerHash()).put("calculator",source.calculatorVersion())
+                .put("consumer",source.consumer()).put("stateHash",source.consumerStateHash()).put("inputHash",source.inputHash()).put("contentHash",source.contentHash())
+                .put("status",source.status()).put("publishedAt",source.publishedAt().toString());
+        return new Key(source.owner(),source.packageId(),SrppJcs.hash(metadata));
     }
     ObjectNode get(Key key,Supplier<ObjectNode> verifiedProjection){
         return getBytes(key, () -> canonicalBytes(verifiedProjection.get()));
@@ -138,6 +139,13 @@ final class SrppReportReservationProjectionCache {
         }catch(IllegalArgumentException invalid){
             return null;
         }
+    }
+    /** Retention may drop a report only when the same proof used for reads shows it reserves nothing. */
+    static boolean verifiedWithoutReservations(SourceIdentity source,String metadataSha256,int version,StoredProjection saved){
+        Key key=key(source);
+        if(!key.metadataSha256().equals(metadataSha256)||version!=PROJECTION_VERSION)return false;
+        byte[] canonical=validateStored(key,saved);
+        return canonical!=null&&decode(canonical).path("reportRows").isEmpty();
     }
     private static boolean validProjection(ObjectNode summary){
         if(summary.size()!=2||!summary.path("bondCandidates").isArray()||!summary.path("reportRows").isArray())return false;

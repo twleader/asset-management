@@ -24,10 +24,10 @@ class SchedulePublicBffControllerTest {
     }
 
     @Test
-    @DisplayName("排程清單完整列出 37 個業務、45 個外部行情與 1 個 BFF 閘道觀測工作")
+    @DisplayName("排程清單完整列出 38 個業務、45 個外部行情與 1 個 BFF 閘道觀測工作")
     void 項目數正確() {
-        assertThat(jobs()).hasSize(83);
-        assertThat(jobs()).filteredOn(j -> "業務服務".equals(j.service())).hasSize(37);
+        assertThat(jobs()).hasSize(84);
+        assertThat(jobs()).filteredOn(j -> "業務服務".equals(j.service())).hasSize(38);
         assertThat(jobs()).filteredOn(j -> "外部行情服務".equals(j.service())).hasSize(45);
         assertThat(jobs()).filteredOn(j -> "BFF 閘道觀測服務".equals(j.service())).hasSize(1);
     }
@@ -104,6 +104,19 @@ class SchedulePublicBffControllerTest {
                     assertThat(job.cron()).isEqualTo("0 * * * * *");
                     assertThat(job.zone()).isEqualTo("Asia/Taipei");
                     assertThat(job.description()).contains("cached", "09:05", "12:00", "14:00", "GET 純讀");
+                });
+    }
+
+    @Test
+    void srpp報告計算保留期清理顯示啟動與每日0335() {
+        assertThat(jobs()).filteredOn(j -> "SRPP 報告計算保留期清理".equals(j.name()))
+                .singleElement().satisfies(job -> {
+                    assertThat(job.service()).isEqualTo("業務服務");
+                    assertThat(job.category()).isEqualTo("SRPP 共用計算結果");
+                    assertThat(job.schedule()).isEqualTo("啟動及每日 03:35");
+                    assertThat(job.cron()).isEqualTo("0 35 3 * * *");
+                    assertThat(job.zone()).isEqualTo("Asia/Taipei");
+                    assertThat(job.description()).contains("10 個交易日", "不刪除");
                 });
     }
 
