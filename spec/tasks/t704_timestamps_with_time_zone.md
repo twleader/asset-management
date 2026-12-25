@@ -61,4 +61,4 @@ docker exec asset-postgres sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB -Atc "s
 - `StockDividendHistory` 會直接序列化進 SRPP 輸入，該欄以轉換器維持原本的台北時間字串。`JdbcCanonicalDividendRepository` 的 `updated_at` 進入計畫雜湊，SQL 轉回相同文字。
 - 離線還原舊備份後，轉換時刻會變成當次啟動時間，先前所有備份都只能離線還原。
 
-**部署（2026-12-25 22:01，美股耶誕休市）**：先以唯讀 `pg_dump` 備份，再依序停止 external-materials-service、更新 business-services、啟動新版 external-materials-service 與 bff。正式資料庫 62 欄轉換前後的列數與時刻雜湊全部相同，`schema-sql-drift-test.sh` 通過。28 個唯讀端點路徑以兩個身分比對部署前後回應，除觀察清單的即時價外完全相同。三個服務啟動後沒有 ERROR。
+**部署（2026-12-25 22:01，美股耶誕休市）**：先以唯讀 `pg_dump` 備份，再依序停止 external-materials-service、更新 business-services、啟動新版 external-materials-service 與 bff。正式資料庫 62 欄轉換前後的列數與時刻雜湊全部相同，`schema-sql-drift-test.sh` 通過。23 個唯讀端點路徑以兩個身分比對部署前後回應，除觀察清單的即時價外完全相同。三個服務啟動後沒有 ERROR。
