@@ -490,7 +490,7 @@ final class SrppOrderPlanV2 {
             body.put("volumeUnit", "SHARES");
             body.set("quote", rawQuote); body.set("nav", rawNav); body.set("book", rawBook);
             sources.set(id, body);
-            SrppReportExtraCaptureAdapter.SourceQuality quality = SrppReportExtraCaptureAdapter.assess(body, old.date(), refreshAt);
+            SrppReportExtraCaptureAdapter.SourceQuality quality = SrppReportExtraCaptureAdapter.assess(body, old.date(), refreshAt, c.model());
             receipt(vector, id, body, refreshAt, quality.coverage(), quality.validation());
         }
         Input facts = new Input(old.date(), old.slot(), refreshAt, old.sessions(), old.totalAssets(), old.totalDeposits(), old.termDeposits(), old.bondValue(), old.fx(), old.fxEvidence(), old.bearWindow(), symbols, old.budget(), old.subaccounts(), old.emergencyValue());

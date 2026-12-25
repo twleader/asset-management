@@ -120,7 +120,8 @@ def quote_freshness(quote, *, trading_date, slot, asof, policy, stage='final'):
     automation ID. Both acquisition and final price checks retain the same
     low-volume exemptions; ordinary prices use their separate 5/10m limits.
     """
-    if policy.get('decision') != 'D-175' or stage not in ('acquisition', 'final'):
+    if (policy.get('decision') != 'D-175' or stage not in ('acquisition', 'final')
+            or policy.get('low_volume_report_slots') != ['09:05', '12:00']):
         raise ValueError('QUOTE_FRESHNESS_POLICY_UNVERIFIED')
     if not isinstance(slot, str) or not slot:
         raise ValueError('QUOTE_SLOT_UNVERIFIED')
@@ -138,17 +139,11 @@ def quote_freshness(quote, *, trading_date, slot, asof, policy, stage='final'):
     status = 'DEFAULT_ACQUISITION_5M' if stage == 'acquisition' else 'DEFAULT_FINAL_LIMIT_10M'
     volume = quote.get('volume')
     whole_volume = (_finite_positive(volume) and volume == int(volume))
-    if (slot == '09:05' and whole_volume and volume < policy['early_volume_below_lots']
+    if (slot in policy['low_volume_report_slots'] and whole_volume and volume < policy['early_volume_below_lots']
             and _finite_positive(quote.get('previousClose'))
             and quote['price'] != quote['previousClose']):
         ceiling = policy['early_price_age_limit_minutes']
         status = 'EARLY_TRADED_PRICE_NO_AGE_LIMIT'
-    elif slot == '12:00' and whole_volume and volume <= 1000:
-        ceiling = policy['midday_volume_at_most_1000_max_minutes']
-        status = 'MIDDAY_VOLUME_LE_1000_20M'
-    elif slot == '12:00' and whole_volume and 1001 <= volume <= 1500:
-        ceiling = policy['midday_volume_1001_through_1500_max_minutes']
-        status = 'MIDDAY_VOLUME_1001_1500_15M'
     if ceiling is not None and (not _finite_positive(ceiling) or age > ceiling * 60):
         raise ValueError('LIVE_SELL_PRICE_UNVERIFIED')
     return {'decision': 'D-175', 'status': status, 'slot': slot, 'stage': stage,

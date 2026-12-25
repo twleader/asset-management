@@ -877,17 +877,44 @@ class SrppReportModuleCalculatorTest {
     static void writeWire(String name,DecisionInputCapturePort.Frozen frame,JsonNode model,JsonNode extra)throws Exception{String dir=System.getProperty("srpp.satelliteWire.dir");if(dir==null||dir.isBlank())return;java.nio.file.Files.writeString(java.nio.file.Path.of(dir,"report-producer-satellite-"+name+"-pg.json"),SrppSatelliteBuildFixtures.content(frame,"09:05",model,extra));}
 
     @Test void onlyTransitionDatesDependOnRotationCompletion() {
+        var model = MAPPER.createObjectNode().put("retirement_start_date", "2027-06-30");
+        var rotation = model.withObject("/execution_policy_overrides/rotation_equity_floor_d141");
+        checkRotation(model, "2027-06-30", "2028-06-30");
+        model.put("retirement_start_date", "2028-06-30");
+        model.withObject("/execution_policy/retirement_transition_policy").put("conditional_extension_end", "2028-12-31");
+        invalidRotation(model);
+        rotation.put("pre_retirement_end", "2028-06-30").put("active_end", "2028-12-31");
+        checkRotation(model, "2028-06-30", "2028-12-31");
+        for (String key : List.of("pre_retirement_end", "active_end")) {
+            var saved = rotation.remove(key);
+            invalidRotation(model);
+            rotation.putNull(key);
+            invalidRotation(model);
+            rotation.put(key, "2028-02-30");
+            invalidRotation(model);
+            rotation.put(key, "2028-09-30");
+            invalidRotation(model);
+            rotation.set(key, saved);
+        }
+    }
+
+    private static void invalidRotation(JsonNode model) {
+        assertThatThrownBy(() -> SrppReportModuleCalculator.preRetirementFloor(
+                LocalDate.parse("2028-07-01"), model, MAPPER.createObjectNode().put("rotationCompleted", false)))
+                .hasMessage("EQUITY_FLOOR_POLICY_INVALID");
+    }
+
+    private static void checkRotation(JsonNode model, String retirement, String end) {
         var source = MAPPER.createObjectNode();
-        var rotation = MAPPER.createObjectNode();
-        assertThat(SrppReportModuleCalculator.preRetirementFloor(LocalDate.parse("2027-06-30"),rotation,source)).isTrue();
-        assertThat(SrppReportModuleCalculator.preRetirementFloor(LocalDate.parse("2028-07-01"),rotation,source)).isFalse();
-        for (String day : List.of("2027-07-01","2028-06-30")) {
-            LocalDate date = LocalDate.parse(day);
+        LocalDate retired = LocalDate.parse(retirement), last = LocalDate.parse(end);
+        assertThat(SrppReportModuleCalculator.preRetirementFloor(retired, model, source)).isTrue();
+        assertThat(SrppReportModuleCalculator.preRetirementFloor(last.plusDays(1), model, source)).isFalse();
+        for (LocalDate date : List.of(retired.plusDays(1), last)) {
             source.remove("rotationCompleted");
-            assertThatThrownBy(() -> SrppReportModuleCalculator.preRetirementFloor(date,rotation,source))
+            assertThatThrownBy(() -> SrppReportModuleCalculator.preRetirementFloor(date,model,source))
                     .hasMessage("RECONCILED_ROTATION_COMPLETION_STATE_UNAVAILABLE");
-            assertThat(SrppReportModuleCalculator.preRetirementFloor(date,rotation,source.put("rotationCompleted",true))).isFalse();
-            assertThat(SrppReportModuleCalculator.preRetirementFloor(date,rotation,source.put("rotationCompleted",false))).isTrue();
+            assertThat(SrppReportModuleCalculator.preRetirementFloor(date,model,source.put("rotationCompleted",true))).isFalse();
+            assertThat(SrppReportModuleCalculator.preRetirementFloor(date,model,source.put("rotationCompleted",false))).isTrue();
         }
     }
 

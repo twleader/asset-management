@@ -56,7 +56,8 @@ class FormulaV3Test(unittest.TestCase):
             session_sources = {
                 "dividendStabilization": (service + "decision/DailyDecisionCalculator.java",
                                           service + "report/SrppReportModuleCalculator.java"),
-                "satelliteBuild": (service + "report/SrppOrderPlanV2.java",),
+                "satelliteBuild": (service + "report/SrppOrderPlanV2.java",
+                                   service + "report/SrppReportExtraCaptureAdapter.java"),
                 "reserveAllocation": (service + "report/SrppReportShortUsCalculator.java",),
                 "zeroTargetHighZoneExit": (
                     service + "report/SrppZeroTargetHighZoneExitCalculator.java",
@@ -178,7 +179,7 @@ class FormulaV3Test(unittest.TestCase):
                         *GEN.ASSET_JAVA_SOURCES,
                         GEN.ZERO_TARGET_JAVA_SOURCES[0],
                         *day_sources,
-                        *(path for paths in session_sources.values() for path in paths),
+                        *dict.fromkeys(path for paths in session_sources.values() for path in paths),
                         *GEN.CATHAY_PLANNING_JAVA_SOURCES,
                         "bff/src/main/java/com/steven/assets/bff/publicsrpp/SrppCompletionReserveAllocation.java"):
                     source = root / name

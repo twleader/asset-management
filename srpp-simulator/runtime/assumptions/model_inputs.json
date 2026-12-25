@@ -1,24 +1,24 @@
 {
   "model_version": "3.25.0",
-  "policy_version": "2.76.0",
+  "policy_version": "2.78.0",
   "base_currency": "TWD at August 2026 purchasing power",
   "simulation_count": 100000,
   "distribution": "multivariate Student-t",
   "degrees_of_freedom": 7,
-  "retirement_start_date": "2027-06-30",
+  "retirement_start_date": "2028-06-30",
   "emergency_reserve": 1600000,
-  "pre_retirement_net_savings_annual": 1137271,
-  "pre_retirement_contribution_remaining": 947726,
-  "pre_retirement_contribution_note": "D-152: the salary ledger records dated net pay and a separate budget estimate. The model credits net pay once and separately debits continuous living spending and dated capital costs; do not credit the displayed investable surplus and subtract costs again.",
+  "pre_retirement_net_savings_annual": 1253368,
+  "pre_retirement_contribution_remaining": 2416525,
+  "pre_retirement_contribution_note": "The dated payroll ledger spans 2026-08-27 to 2028-06-30. The annual savings field shows its full 2027 calendar year for reference only. The model credits net pay once and separately debits continuous living spending and dated capital costs; do not credit the displayed investable surplus and subtract costs again.",
   "pre_retirement_payroll_standard": {
     "standard": "PRE_RETIREMENT_PAYROLL_STANDARD_D105",
     "config": "assumptions/pre_retirement_payroll.json",
     "output": "data/output/pre_retirement_cashflow.json",
-    "calculation_hash": "0e7abf912f86c7004841974aed6b1c9341f22f21d28076e9e6bb2d196bb214f9",
-    "included_payment_count": 10,
-    "gross_pay_twd": 1920000,
-    "net_cash_after_payroll_twd": 1614393,
-    "investable_surplus_twd": 947726,
+    "calculation_hash": "a6e6fbc23effa2fb3c3fff010fc36485bd66394eba89a211e9fd692451649e50",
+    "included_payment_count": 22,
+    "gross_pay_twd": 4128000,
+    "net_cash_after_payroll_twd": 3465319,
+    "investable_surplus_twd": 2416525,
     "rule": "Claude, Codex, the model, and the workbook must read the canonical generated ledger and must not make an independent annualised estimate."
   },
   "pre_retirement_income": {
@@ -33,7 +33,7 @@
     "current_cash_income_standard": "CURRENT_CASH_INCOME_D139",
     "current_cash_income_source": "data/output/current_cash_income.json generated from GET /api/assets/latest",
     "current_cash_income_method": "Sum snapshot.stocks[].estimatedDividend, snapshot.funds[].estimatedDividend and snapshot.deposits[].estimatedAnnualInterest to reconcile source accrual to snapshot.estimatedAnnualDividend. For D-193 spendable cash income, proportionally exclude the emergency TWD term-deposit sleeve interest because it renews; include all SGOV cash distributions as spendable because only the separate strategic SGOV holding distributes cash. Emergency 00865B does not distribute cash. Its separately reconciled TWD market value is checked annually against the inflation-indexed target and any shortfall is planned.",
-    "dividend_and_deposit_interest_handling": "D-193 classifies every security and ETF payment by official distribution components, applies the 2.11% supplementary premium per chargeable payment event, then performs one annual filing using the official exemption, standard and special deductions, refundable 8.5% dividend credit versus the 28% separate election, and AMT. VOO and VT use 30% U.S. withholding; 009826 has zero investor cash distribution and withholding; SGOV uses 0%; 00882 is overseas income. The 2027 tax year separately includes salary and prepayments. Current deposit cadence remains an upper-bound uncertainty; emergency term-deposit interest remains in source accrual and applicable tax but renews. Strategic SGOV cash distributions are spendable because they are spent. Emergency 00865B distributes no cash; annually compare its verified TWD market value with the inflation-indexed reserve target and plan any gap. Target term deposits use three equal tranches.",
+    "dividend_and_deposit_interest_handling": "D-193 classifies every security and ETF payment by official distribution components, applies the 2.11% supplementary premium per chargeable payment event, then performs one annual filing using the official exemption, standard and special deductions, refundable 8.5% dividend credit versus the 28% separate election, and AMT. VOO and VT use 30% U.S. withholding; 009826 has zero investor cash distribution and withholding; SGOV uses 0%; 00882 is overseas income. Both 2027 and 2028 include salary and prepayments. Current deposit cadence remains an upper-bound uncertainty; emergency term-deposit interest remains in source accrual and applicable tax but renews. Strategic SGOV cash distributions are spendable because they are spent. Emergency 00865B distributes no cash; annually compare its verified TWD market value with the inflation-indexed reserve target and plan any gap. Target term deposits use three equal tranches.",
     "monthly_salary_annual_increment": 2000,
     "salary_increment_effective_month_day": "03-01",
     "first_projected_salary_increment": "2027-03-01",
@@ -235,7 +235,7 @@
     "00751B": 0.0
   },
   "zero_target_do_not_rebuy": {
-    "note": "D-143 retains the D-109 Taiwan buy whitelist: 0050, 00881, 0056, 00878, 00713, 00919, 009826, 00865B, 00719B and 00697B. Other Taiwan securities remain zero-target and do-not-rebuy. The U.S. strategic purchase whitelist is VOO, VT and SGOV (D-185 lifted SGOV's prior no-new-purchase restriction; see sgov_new_purchase_policy_d185). The high-dividend group includes all four of 00713, 0056, 00878 and 00919, with aggregate target 13.33333333% and hard cap 17%. 00919 is not a zero-target exit or prohibited rebuy; retaining it does not authorize an immediate purchase, a new scheduled contribution or ignoring excess exposure.",
+    "note": "D-143 retains the D-109 Taiwan buy whitelist: 0050, 00881, 0056, 00878, 00713, 00919, 009826, 00865B, 00719B and 00697B. Other Taiwan securities remain zero-target and do-not-rebuy. The U.S. strategic purchase whitelist is VOO, VT and SGOV (D-185 lifted SGOV's prior no-new-purchase restriction; see sgov_new_purchase_policy_d185). The high-dividend group includes all four of 00713, 0056, 00878 and 00919, with aggregate target 13.50% and hard cap 17%. 00919 is not a zero-target exit or prohibited rebuy; retaining it does not authorize an immediate purchase, a new scheduled contribution or ignoring excess exposure.",
     "zero_target": [
       "006208",
       "00679B",
@@ -303,8 +303,8 @@
         "2885",
         "2891"
       ],
-      "retirement_day_role": "2027-06-30 is an actual-allocation snapshot, not a forced target-completion deadline.",
-      "post_retirement_transition": "Keep actual retirement-date holdings. Attempt qualified per-security tranches before 2027-12-31; only unfinished holdings continue to 2028-06-30. Market/evidence/settlement failures remain unfinished, never force target allocation. The baseline retirement date is 2027-06-30; D-152 separately compares 2028-04-15 and later dates against a strict 85% success target.",
+      "retirement_day_role": "Retirement is fixed at 2028-06-30. Record actual holdings on that date even if allocation is incomplete.",
+      "post_retirement_transition": "Aim to complete the allocation by retirement on 2028-06-30. Carry actual holdings forward. Only unfinished positions may continue from 2028-07-01 through 2028-12-31 under the same trade gates. Blocked balances remain unfinished. Neither market pauses nor scenario comparisons change the final cutoff or authorize forced trades.",
       "sell_cooldown_anchor": "most recent confirmed same-direction sell fill; a radar trigger, draft direction or unconfirmed order does not start cooldown",
       "generic_high_to_low_rotation_d118": "D-174: No fixed symbol pair. A positive zero-target or over-limit seller first arms an observation when the existing D-161 two-signal high/overheat test holds. ROTATION_SELL_OVERHEAT is observation only. Every non-emergency core seller, including TIMEBOX_EXIT, must then receive CORE_SELL_READY from scripts/core_sell_guard.py: confirmed completed-session weakening and at least 1.5% pullback from the ratcheted cash-adjusted high-water mark (D-205; the separate D-156 3/4/5/6/8% ladder is unchanged), with no live KD recovery. Only then apply unchanged quantity, cooldown and all hard gates. A below-target buyer still needs two low signals, except strategic VOO/VT/SGOV/009826 only need to pass the D-188 strategic_buy_high_gate_d188 no-buying-high gate (D-205 VOO/VT: block only at distribution-adjusted 52-week position >= 0.90 with at least one overheat signal, without the 0.80 caution branch; 009826: block at position >= 0.90 or from 0.80 with any overheat signal; SGOV: below its past-year average ex-dividend-day close) (D-183: VT joins this exemption because it is now materially below both its then 3.5% target and 2.5% lower band (D-214 later set VT to 2.5%) and Steven wants it caught up at the same pace as VOO/009826, using daily-report opportunistic buying rather than a dedicated build cadence; D-185: SGOV joins because its near-cash price barely moves, so the ordinary two-low-signal test would rarely qualify a buy). ROTATION_PAIR_ID links any corresponding confirmed buy/sell for audit; a cash-funded buy requires no same-round seller. Without a qualified buyer, proceeds may wait in rotation reserve subject to the applicable equity floor. Mandatory exits need the separately evidenced existing rule; ordinary overweight or dates are not emergencies. D-211 supersedes same-round seller dependency: eligible below-target buys may use verified settled unrestricted cash before any seller is ready, subject to all existing buy and portfolio gates. ROTATION_PAIR_ID is an audit linkage, not a requirement for cash-funded buys. Never count unfilled or unsettled sale proceeds. Ordinary equity sellers must also pass D-211 low-point protection and high-zone reversal."
     },
@@ -359,9 +359,9 @@
         "VT": 350,
         "VOO": 700
       },
-      "funding": "All three legs use all own-bank USD deposits (demand plus term), pooled without a per-bank or demand/term split. The actual debit bank is disclosed but never a gate. USD is investment-only and carries no TWD living-reserve allocation. D-234 (Steven 2026-11-22): once pooled USD deposits cannot cover an instruction, Cathay debits that VT/VOO instruction in TWD instead; the TWD equivalent (USD amount x same-round verified bank spot selling rate, plus fee) is then a TWD funding commitment on its debit date and must keep the D-152 TWD post-buy floors (term 800,000 / total 1,550,000, inflation-indexed).",
+      "funding": "All three legs use all own-bank USD deposits (demand plus term), pooled without a per-bank or demand/term split. The actual debit bank is disclosed but never a gate. USD is investment-only and carries no TWD living-reserve allocation. D-234 (Steven 2026-11-22): once pooled USD deposits cannot cover an instruction, Cathay debits that VT/VOO instruction in TWD instead; the TWD equivalent (USD amount x same-round verified bank spot selling rate, plus fee) is then a TWD funding commitment on its debit date and must keep the D-238 TWD post-buy floors (term 800,000 / total 3,050,000, inflation-indexed).",
       "stop": "Do not redeem, transfer, exchange or alter a broker instruction automatically. The report checks the applicable total-deposit rule and reveals a shortfall; Steven handles any term-deposit redemption.",
-      "vt_role_note": "The VT leg is a small maintenance-scale recurring buy on the now-satellite VT (2.5% target under D-214). It is bounded by the ordinary equity_purchase_room individual-target and global-equity-group cap (28% under D-220), so it cannot push VT further over its target or upper band even while active; it does not use the VOO weekly/monthly batch cadence. D-234 (2026-11-22): it counts toward the separate VT build cap in global_equity_build_cadence_d141.VT, which builds VT to its 2.5% target through 2027-06-30.",
+      "vt_role_note": "The VT leg is a small maintenance-scale recurring buy on the now-satellite VT (2.5% target under D-214). It is bounded by the ordinary equity_purchase_room individual-target and global-equity-group cap (28% under D-220), so it cannot push VT further over its target or upper band even while active; it does not use the VOO weekly/monthly batch cadence. D-234 (2026-11-22): it counts toward the separate VT build cap in global_equity_build_cadence_d141.VT, which builds VT to its 2.5% target through 2028-12-31 for unfinished positions.",
       "voo_target_band_effect": "The two VOO legs remain inside VOO's global_equity_build_cadence_d141 monthly baseline (see that block's own scheduled_dca, now 700 USD-equivalent/month). Strategic target and monitoring bands still govern separate discretionary buys; they do not fabricate, redirect or accelerate a recurring debit."
     },
     "us_age_70_to_80_disposal": {
@@ -391,7 +391,7 @@
     },
     "schroder_deposit_replenishment": {
       "asset": "24B2 施羅德環球收益債券非常避險 (月配)",
-      "eligible_after": "2027-06-30",
+      "eligible_after": "2028-06-30",
       "requires_retirement_started": true,
       "trigger": "After retirement only: verified TWD deposits fall below the applicable daily elapsed-time indexed D-152 term-deposit or total-deposit floor, or the 12-month projection after known settlements, living costs, capital spending and medical costs does so.",
       "redemption_amount": "Redeem only the verified shortfall up to the current redeemable value; full redemption is allowed only if the platform cannot process a partial redemption and the surplus is disclosed.",
@@ -406,7 +406,7 @@
         "10-15"
       ],
       "bear_window": "D-202 per market: TWSE capitalization-weighted index for Taiwan-listed buys, S&P 500 for VOO. A market's window opens when its benchmark's latest completed close is at least 15% below its 24-month highest close, below its 200-session simple MA200, and RISK_OFF (close below MA200 and MA200 below its level 20 sessions earlier). Only legs of an open market may buy; the other market's share stays cash.",
-      "bear_action": "When the verified bear window holds, up to the capacity above the 5% non-emergency bond floor of eligible bond ETFs may be sold and invested in stock ETFs after all costs, following the D-180 order: high-dividend back to its 13.33333333% target first, then all remaining proceeds into VOO and 0050 at 4:1. TWD funding may use only amounts that leave the daily elapsed-time indexed 2026-08-real TWD 800K emergency term-deposit and TWD 1.55M total-deposit floors intact; up to the daily elapsed-time indexed 2026-08-real TWD 1.5M living-reserve component may contribute, while its TWD 750K floor and all-bank USD earmarked for VOO remain protected. The emergency reserve is never tactical funding.",
+      "bear_action": "When the verified bear window holds, up to the capacity above the 5% non-emergency bond floor of eligible bond ETFs may be sold and invested in stock ETFs after all costs, following the D-180 order: high-dividend to its 13.50% target first, then all remaining proceeds into VOO and 0050 at 4:1. In a verified bear window use up to the indexed TWD 750,000 cumulative limit from verified living term deposits, retaining the remaining term deposits and all living demand deposits. After a TWD purchase retain indexed TWD 800,000 emergency term deposits and TWD 2,300,000 total TWD deposits. Respect the earmarked USD and emergency reserve.",
       "bear_tactical_cap": "No fixed amount. The maximum candidate pool is refreshed from /api/assets/latest and includes non-emergency bond ETF capacity above 5% of total assets; it is not a forced trade amount.",
       "bull_high_window": "D-202: the benchmark of the proposed stock's listing market (TWSE for Taiwan-listed holdings including 009826; S&P 500 for VOO and VT) and the proposed stock both at or above MA200, MA200 not below its level 20 sessions earlier, week52Position >= 0.95, benchmark drawdown from its 24-month high < 20% and not RISK_OFF; week52Position and short-term overheat qualify initial arming only, not an already-armed pullback tranche; market benchmark, price, radar, funding, capacity, cooldown and other hard gates still apply.",
       "bull_action": "D-156 profit capture: the trend-confirmation and short-term-overheat gates arm, but do not immediately sell, five growing tranches (8/12/20/25/35% of one locked release budget). Let a verified same-basis high-water mark rise while the trend continues; each tranche requires both its gain-above-anchor rung (15/20/25/30/35%) and a subsequent high-water pullback rung (3/4/5/6/8%). Refill the three-year living reserve to its ceiling first, then buy eligible below-target bonds with the remainder.",
@@ -512,7 +512,7 @@
       "purpose": "Increase spendable distributions while preserving the 23.50% strategic bond-ETF bucket (D-224; 26.47% under D-214, 28% before 2026-11-13); 00865B NAV growth remains noncash until units are sold.",
       "d214_note": "D-214 (2026-11-13): Steven cut 00865B from 6.333333% to 2.5% and raised 00719B from 17.666667% to 19.97%; SGOV 2% and 00697B 2% are unchanged, so the bond-ETF bucket is 26.47%."
     },
-    "retirement_date_d111": "2027-06-30",
+    "retirement_date_d111": "2028-06-30",
     "cathay_tw_dca_d114": {
       "broker": "Cathay Securities",
       "monthly_total_twd": 26000,
@@ -545,7 +545,7 @@
     },
     "post_retirement_daily_rebalancing_d116": {
       "reports_continue": true,
-      "bear_action": "daily reports may recommend a small D-130 buy tranche when the verified bear window, allocation capacity and all hard gates pass; up to the capacity above the 5% non-emergency bond floor of bond ETFs are eligible and stock purchases follow the D-180 order: high-dividend to its 13.33333333% target first, then VOO and 0050 at 4:1; the system does not place orders",
+      "bear_action": "daily reports may recommend a small D-130 buy tranche when the verified bear window, allocation capacity and all hard gates pass; up to the capacity above the 5% non-emergency bond floor of bond ETFs are eligible and stock purchases follow the D-180 order: high-dividend to its 13.50% target first, then VOO and 0050 at 4:1; the system does not place orders",
       "bull_action": "daily reports may recommend the next D-156 profit-capture tranche only after its gain rung is armed and a verified pullback from the ratcheted high-water mark occurs; new highs are held rather than sold immediately, and all over-allocation, evidence, radar, liquidity, limit-price and capacity gates still apply",
       "changes_targets": false,
       "places_orders": false
@@ -559,13 +559,10 @@
       "bond_pause": "The D-130 adaptive daily bond build pauses when abs(premiumDiscountPct) > 1%; null does not trigger the pause and cannot qualify a D-170 bonus lot.",
       "price_rule": "Premium/discount does not create a limit price. Executable ETF prices rely on a qualified current price, direction-opposite best-five cumulative depth, legal tick rounding and any stricter existing price floor; no separate iNAV is required or derived."
     },
-    "daily_core_appendix_d121": {
+    "daily_single_report": {
       "core_deadline_minutes": 40,
-      "appendix_checkpoint_minutes": 35,
-      "appendix_hard_stop_minutes": 60,
       "daily_report_complete_by_minute": 60,
-      "core_profile": "daily-core",
-      "appendix_profile": "daily-appendix"
+      "core_profile": "daily-core"
     },
     "009826_stability_policy_d122": {
       "observation_only_through": "2026-10-31",
@@ -590,8 +587,8 @@
       "VT_target": 0.025,
       "VT_lower_band": 0.015,
       "VT_upper_band": 0.035,
-      "VOO_role": "Primary global-equity core. Continue existing USD installments using all-bank USD deposits; separate strategic purchases may use Cathay TWD sub-brokerage only from eligible excess cash or a verified stock-rotation reserve and only when radar, valuation, FX, price and settlement evidence are compatible.",
-      "VT_role": "Existing position retained as a secondary global-diversification satellite (developed ex-US and emerging-market exposure that VOO does not carry). D-234 (2026-11-22): built to its 2.5% target through 2027-06-30 under global_equity_build_cadence_d141.VT (whole shares, at least 5 per order, Cathay TWD sub-brokerage); ordinary rebalancing, withdrawals and the age-70-to-80 disposal window apply.",
+      "VOO_role": "Primary global-equity core. Continue existing USD installments using all-bank USD deposits; separate strategic purchases may use Cathay TWD or USD sub-brokerage only from eligible excess cash or a verified stock-rotation reserve and only when radar, valuation, FX, price and settlement evidence are compatible.",
+      "VT_role": "Existing position retained as a secondary global-diversification satellite (developed ex-US and emerging-market exposure that VOO does not carry). D-234 (2026-11-22): built to its 2.5% target through 2028-12-31 for unfinished positions under global_equity_build_cadence_d141.VT (whole shares, at least 5 per order, Cathay TWD sub-brokerage); ordinary rebalancing, withdrawals and the age-70-to-80 disposal window apply.",
       "009826_role": "Taiwan-listed accumulating satellite only. No purchase before 2026-11-02; stop new buying at 2.00% (D-224). Passive market drift above 2.00% is reported and may be trimmed only at a favorable high, never by selling low solely to restore the cap. 009826 is paired with VT (not VOO) below because both are global all-cap total-world index funds; VOO is a separate US-only S&P 500 holding and was never part of this fund-family pair (D-139).",
       "fx_direction": "Both wrappers are unhedged global-equity exposure: TWD strength is favorable for buying and adverse for selling; TWD weakness is favorable for selling. FX is a timing input, never a sole trigger.",
       "estate_tax_role": "Excluded from allocation optimization, purchase caps and trade gates at the user's direction; it may be disclosed factually but cannot reduce VOO or force a sale.",
@@ -611,13 +608,13 @@
       "decision": "D-180",
       "fx_halving_threshold": 33.0,
       "second_batch_price_drop": 0.03,
-      "confirmed_fill_accounting": "Nominal TWD purchase principal excludes separately funded fees. Scheduled VOO debits and overdue-reserve deployment share the monthly amount cap; the VT satellite follows its own D-234 block below (its 5th-of-month US$350 debit counts toward the VT cap, never VOO's); only discretionary VOO batches (225K under D-213) consume weekly/monthly batch counts. Failed or unfilled proposals consume nothing. Crossing USD/TWD 33 halves the remaining month baseline/cap without reversing prior fills. Unused limits do not carry; only the immediately previous month's shortfall may enable a second weekly batch. These limits also apply to the unfinished transition through 2028-06-30.",
+      "confirmed_fill_accounting": "Nominal TWD purchase principal excludes separately funded fees. Scheduled VOO debits and overdue-reserve deployment share the monthly amount cap; the VT satellite follows its own D-234 block below (its 5th-of-month US$350 debit counts toward the VT cap, never VOO's); only discretionary VOO batches (225K under D-213) consume weekly/monthly batch counts. Failed or unfilled proposals consume nothing. Crossing USD/TWD 33 halves the remaining month baseline/cap without reversing prior fills. Unused limits do not carry; only the immediately previous month's shortfall may enable a second weekly batch. These limits also apply to the unfinished transition through 2028-12-31.",
       "basis_total_assets_twd": 20292222,
       "retirement_median_total_assets_twd": 21834936,
       "VOO": {
         "window": "2026-11-13 to 2027-05-31",
         "pace_decision": "D-213",
-        "pace_rule_d213": "Steven chose on 2026-11-13 to finish the VOO gap in about six months instead of by 2027-06-30: baseline 900,000 TWD/month, cap 1,350,000 TWD/month, about 225,000 TWD per weekly batch. Every other D-143/D-180/D-182/D-188 condition (second-batch triggers, six batches per month, USD/TWD 33 halving, stop weight (21.97% under D-224; 28.5% before), deposit floors, high-price gate, no deadline chasing) is unchanged. Before 2026-11-13 the D-180 pace (600,000/900,000/150,000) applied; confirmed fills earlier this month count toward the new monthly cap. The shared calculators (SRPP and 9090) hold one current pace configuration and do not replay historical dates: any evaluation on or after release, including the rest of November 2026, uses 900,000/1,350,000/225,000, and a November shortfall against the new baseline is recorded and counted like any other month. If VOO is still below its target (20% under D-220) after 2027-05-31, the same 900,000/1,350,000/225,000 pace continues until the stop weight, as confirmed_fill_accounting already extends these limits through 2028-06-30.",
+        "pace_rule_d213": "Steven chose on 2026-11-13 to finish the VOO gap in about six months: baseline 900,000 TWD/month, cap 1,350,000 TWD/month, about 225,000 TWD per weekly batch. Every other D-143/D-180/D-182/D-188 condition (second-batch triggers, six batches per month, USD/TWD 33 halving, stop weight (21.97% under D-224; 28.5% before), deposit floors, high-price gate, no deadline chasing) is unchanged. Before 2026-11-13 the D-180 pace (600,000/900,000/150,000) applied; confirmed fills earlier this month count toward the new monthly cap. The shared calculators (SRPP and 9090) hold one current pace configuration and do not replay historical dates: any evaluation on or after release, including the rest of November 2026, uses 900,000/1,350,000/225,000, and a November shortfall against the new baseline is recorded and counted like any other month. If VOO is still below its target (21.97% reference under D-224) after 2027-05-31, the same 900,000/1,350,000/225,000 pace continues until the stop weight, as confirmed_fill_accounting already extends these limits through 2028-12-31.",
         "monthly_baseline_twd": 900000,
         "monthly_cap_twd": 1350000,
         "batch_twd": 225000,
@@ -646,7 +643,7 @@
         "dca_uses_total_deposits_by_debit_currency": true,
         "dca_other_bank_usd_merged": true,
         "twd_post_purchase_term_deposit_floor_twd": 800000,
-        "twd_post_purchase_total_deposit_floor_twd": 1550000,
+        "twd_post_purchase_total_deposit_floor_twd": 3050000,
         "twd_living_reserve_ceiling_twd": 2250000,
         "twd_living_reserve_floor_twd": 750000,
         "bull_refills_living_reserve_to_twd": 2250000,
@@ -654,7 +651,7 @@
         "dca_twd_respects_post_purchase_deposit_floors": true
       },
       "009826": {
-        "window": "2026-11-02 to 2027-06-30",
+        "window": "2026-11-02 to 2028-12-31",
         "monthly_baseline_twd": 140000,
         "monthly_cap_twd": 210000,
         "max_lots_per_week": 6,
@@ -672,7 +669,7 @@
       "VT": {
         "decision": "D-234",
         "role": "Global all-cap satellite paired with 009826 (D-139/D-141 fund-family pair); built to its 2.5% target with the same confirmed-fill pace mechanics as 009826, in whole US shares.",
-        "window": "2026-11-23 to 2027-06-30",
+        "window": "2026-11-23 to 2028-12-31",
         "earliest_buy_date": "2026-11-23",
         "monthly_baseline_twd": 53333,
         "monthly_cap_twd": 80000,
@@ -698,24 +695,26 @@
       "fx_gate_change": "USD/TWD above 33.00 halves BOTH that month baseline and that month cap (450,000 / 675,000 TWD for VOO under D-213, 300,000 / 450,000 before 2026-11-13; 70,000 / 105,000 TWD for 009826) instead of stopping purchases. A hard stop only defers the exposure and compounds it later. The bond daily cadence keeps its own USD/TWD > 33.00 zero-lot rule unchanged.",
       "shortfall_rule": "A month below baseline is recorded as GLOBAL_EQUITY_PACE_SHORTFALL and may be made up next month within the monthly cap. Two consecutive months below baseline trigger an early review that may propose a further condition change only through a new Steven-Accepted decision. Shortfalls never accumulate past one month.",
       "utilisation_check": "Recompute VOO's and 009826's monthly-cap utilisation against /api/assets/latest every checkpoint; the pre-swap 66%/65% figures described VT and no longer apply.",
-      "global_equity_band_during_build": "The 22%-28% global-equity group band (D-214: target 25% +/-3; 34%-40% before 2026-11-13) applies from 2027-07-01. During the build (to 2027-06-30) only the pace rule and the individual caps apply, because a group floor during an unfinished build would create an unauthorized catch-up obligation; individual purchase caps still apply. Report the group weight as progress, never as a band breach, before 2027-07-01."
+      "global_equity_band_during_build": "The 22%-28% global-equity group band (D-214: target 25% +/-3; 34%-40% before 2026-11-13) applies from 2028-07-01. During the pre-retirement build (to 2028-06-30) only the pace rule and the individual caps apply, because a group floor during an unfinished build would create an unauthorized catch-up obligation; individual purchase caps still apply. Report the group weight as progress, never as a band breach, before 2028-07-01."
     },
     "rotation_equity_floor_d141": {
       "decision": "D-143",
+      "pre_retirement_end": "2028-06-30",
+      "active_end": "2028-12-31",
       "pre_retirement_rotation_equity_floor": 0.4,
       "ordinary_rebalancing_band": [
         0.5,
         0.6
       ],
-      "scope": "Applies only to the pre-retirement and transition rotation window through 2028-06-30. The ordinary 50%-60% rebalancing band is unchanged outside it.",
+      "scope": "Applies only to the pre-retirement and transition rotation window through 2028-12-31. The ordinary 50%-60% rebalancing band is unchanged outside it.",
       "unmatched_sell_headroom_note": "At 54.27% equity the 40% floor allows about 2,895,700 TWD of selling ahead of a qualified buyer, versus 866,478 TWD under the old 50% floor.",
       "stock_rotation_reserve_counts_as": "cash",
       "stock_rotation_reserve_max_idle_sessions": 20,
       "stock_rotation_reserve_forced_deployment": "Age each settled lot from T+2, not sale date; deploy the oldest amount into VOO from the 21st eligible Taiwan trading session. This is a priority ordering against idle proceeds, not a gate waiver: it overrides only discretionary batch timing and counts. It does NOT waive the 'not short-term overheated' buy gate (D-143/D-154), exact compatible radar evidence, current price, opposing book depth, settlement, funding floors, duplicate checks, individual/group/equity capacity or the shared monthly amount cap. The monthly Monte Carlo has no daily KD, radar or order-book input, so it models this deployment without those daily-only gates; that is a disclosed modelling limitation (MODEL_SPEC section 3 and OPEN_ISSUES), never a policy waiver for the daily reports. A bear window pauses rotation purchases and the idle-session clock; blocked or capacity-bound residue retains its age and explicit reason. No forced sale or fabricated fill is authorized.",
-      "precedence": "Inside the rotation window through 2028-06-30 the 40% floor governs. Equity between 40% and 50% is a disclosed rotation state, not an ordinary band breach, and does not create an obligation to buy back. The 20-session forced deployment of STOCK_ROTATION_RESERVE still applies and is the mechanism that returns equity toward target. From 2027-07-01 the ordinary 50%-60% band resumes only for paths whose full managed rotation subset is reconciled; this is not full-funds completion; from 2028-07-01 it governs entirely."
+      "precedence": "Inside the rotation window through 2028-12-31 the 40% floor governs unfinished rotations. Equity between 40% and 50% is a disclosed rotation state, not an ordinary band breach, and does not create an obligation to buy back. The 20-session forced deployment of STOCK_ROTATION_RESERVE still applies and is the mechanism that returns equity toward target. From 2028-07-01 the ordinary 50%-60% band resumes only for paths whose full managed rotation subset is reconciled; this is not full-funds completion; from 2029-01-01 it governs entirely."
     },
     "two_track_consistency_d144": {
-      "decision": "D-234",
+      "decision": "D-236",
       "purpose": "Three under-specified rules let the Claude and Codex tracks produce different lot counts from an identical policy bundle on 2026-09-04 09:30. Each is now a boolean the rule scanner asserts, so neither track can reintroduce its own reading.",
       "single_stock_batch_per_day": false,
       "single_stock_batch_per_day_note": "There is NO one-stock-per-trading-day limit and no 'earlier completion date first, others deferred' rule. Every symbol that independently clears the D-101 trigger and all section 6.8 hard gates becomes its own executable line on the same day. Only shared capacity (post-sale equity floor, rotation buy-leg capacity, fill de-duplication and the five-session cooldown) can reduce the count; when it truly binds, rank by week52Position descending, then larger excess-over-target amount, then lower symbol code, and name every deferred symbol.",
@@ -728,7 +727,7 @@
       "tradability_unavailable_note": "TRADABILITY_SOURCE_UNAVAILABLE stays L2 and its only effect is the limit price: take the first level on the opposite side of the book, rounded to a legal tick. Lot count is untouched. A hit on a disposition/attention list remains a full L1 block.",
       "twd_demand_deposit_balance_is_a_gate": false,
       "twd_total_deposits_post_purchase_is_a_gate": true,
-      "twd_deposit_balance_note": "D-152 removes a per-bank, demand-versus-term availability gate. A TWD buy instead passes only when the post-purchase snapshot retains at least TWD 800,000 in term deposits and at least TWD 1,550,000 in total TWD deposits. The report may disclose bank and deposit-type detail, but Steven—not the report—handles any redemption needed to make the actual debit.",
+      "twd_deposit_balance_note": "D-152 removes a per-bank, demand-versus-term availability gate. A TWD buy instead passes only when the post-purchase snapshot retains at least TWD 800,000 in term deposits and at least TWD 3,050,000 in total TWD deposits under D-238, subject to the D-224 qualified bear branch. The report may disclose bank and deposit-type detail, but Steven—not the report—handles any redemption needed to make the actual debit.",
       "twd_funding_gate_preserves": [
         "L0 item 3: /api/assets/latest holdings, totals and per-bank snapshot.deposits reconciliation remains a whole-round hard gate - that is data integrity, not an availability test",
         "deposit amounts still feed total assets, the cash weight and all allocation maths",
@@ -831,7 +830,7 @@
         "EXISTING_SCHEDULED_DCA",
         "PER_SYMBOL_POLICY_DIRECTION_CORE_SELLS"
       ],
-      "timing": "Within existing deadlines: no new fetch after minute 35; after the core draft exists, disclose in the appendix only (D-200).",
+      "timing": "Within existing deadlines: no new fetch after minute 35; after archive acceptance, record in the run result only (D-200).",
       "disclosure": "Report the original pick, the blocking gate and its evidence, and the substitute with its passing evidence."
     },
     "political_decision_influence_d207": {
@@ -855,7 +854,7 @@
       ],
       "capacity_rule": "Final quantity is capped by saved per-leg ceilings including sellable shares, shared cash/equity/group remaining capacity and all original portfolio/funding limits. Never increase a missing/blocked base. Quantity-unit rounding uses floor of the absolute delta; small orders may remain unchanged with a named reason.",
       "evidence_rule": "Same-round URL, period, read status, published/retrieved timestamps and content hash are required for nonzero influence. Missing, conflicting or stale round reads are neutral. Source JSON pointers, source hashes and exact report identity bind original quantities, limits, ceilings and gate results; source truth still requires existing upstream verifiers.",
-      "report_rule": "Every TW core/appendix and US report includes a recomputed D207 receipt and canonical table of original/delta/final shares, unchanged limit and reasons; US HTML/plaintext must both pass the shared verifier. Include evidence in the actual-facts fingerprint. No candidates is an explicit neutral row.",
+      "report_rule": "Every TW and US report includes a recomputed D207 receipt and canonical table of original/delta/final shares, unchanged limit and reasons; US HTML/plaintext must both pass the shared verifier. Include evidence in the actual-facts fingerprint. No candidates is an explicit neutral row.",
       "changes_market_linkage_scores": false,
       "changes_six_category_risk": false,
       "changes_limit_prices": false,
@@ -884,7 +883,7 @@
       "009826": "Use VT as a total-return and volatility history proxy only; investor cash distribution and cash withholding are both zero. The forward equity mean separately deducts the target-weighted 0.51 percentage-point disclosed wrapper-fee gap until live tracking evidence supports a smaller drag.",
       "00865B": "Zero regular cash distribution. Forward NAV growth uses the current similar-maturity Treasury YTM proxy net of expenses and corroborated by actual holdings; its ten-period six-actual/four-proxy history is diagnostic only.",
       "TWD_term_deposits": "Use 1.7% source-accrual and total-return yield for the current projection and refresh with Taiwan central-bank rate changes. The D-193 emergency TWD term-deposit sleeve renews its interest and excludes it from spendable cash-income reporting, while still retaining any applicable tax treatment.",
-      "all_taxes": "Classify each security and ETF payment by official distribution components. Apply the 2.11% supplementary premium per chargeable payment event only when that component reaches TWD 20,000; current deposit cadence is an explicit upper-bound uncertainty and target term deposits use three equal tranches. Compare the official Taiwan combined progressive method with refundable 8.5% dividend credit against 28% separate tax. Apply 30% withholding to VOO and VT, zero investor cash withholding to 009826, 0% to SGOV, and any applicable overseas AMT; classify 00882 as overseas income. The 2027 filing includes TWD 1,348,500 gross salary (voluntary pension excluded from taxable salary) and TWD 134,850 prepayment, with only the settlement difference booked in May 2028. Recalculate after any large disposal and semiannual review."
+      "all_taxes": "Classify each security and ETF payment by official distribution components. Apply the 2.11% supplementary premium per chargeable payment event only when that component reaches TWD 20,000; current deposit cadence is an explicit upper-bound uncertainty and target term deposits use three equal tranches. Compare the official Taiwan combined progressive method with refundable 8.5% dividend credit against 28% separate tax. Apply 30% withholding to VOO and VT, zero investor cash withholding to 009826, 0% to SGOV, and any applicable overseas AMT; classify 00882 as overseas income. The 2027 and 2028 filings use dated payroll totals. Exclude voluntary pension from taxable salary, credit withheld tax and book only the settlement difference in May of the following year. Recalculate after any large disposal and semiannual review."
     },
     "post_retirement_high_dividend_glide": "D-141 REMOVED. The age-60 two-thirds high-dividend path is deleted because it implied 36.7% of total assets against the then-current 12% hard cap (historical, not the D-220 15% cap). D-143's 550,000 TWD all-accrual cash-income evidence included emergency-term interest; D-193 excludes renewed emergency-term interest from spendable cash income and treats strategic SGOV cash distributions as spent. Emergency 00865B has no cash payout; its indexed TWD market-value gap is checked and planned at annual review. High-dividend remains at the accepted 13.33333333% target and 17% cap unless a new Accepted decision changes it; the review threshold never auto-trades to an unapproved target.",
     "age_60_cash_income_reference": "TWD 750,000 is not a hard goal. Report after-all-tax cash income and use the actual available living reserve (TWD 2.25M target, not a guaranteed funded balance) to bridge shortfalls while waiting for a suitable stock or bond sale.",
@@ -1011,7 +1010,7 @@
     "age_75_to_80_spend": 700000,
     "age_75_to_80_spend_note": "D-193: from the 75th birthday until the 80th birthday, annual living spending is 700000 TWD in 2026-08-real TWD because mobility and travel are expected to decline.",
     "market_spend_adjustment_d193": {
-      "decision": "D-234",
+      "decision": "D-236",
       "annual_adjustment_twd_2026_real": 50000,
       "applies_to_all_age_tiers": true,
       "bear_regime": "Existing MonthlySignals proxy: broad equity drawdown at least 15% and price below a falling 10-month average; confirmation at month end, effective from the next modeled period.",
@@ -1080,14 +1079,36 @@
     "verification_required": "Planning estimate assumes the age-60 claim qualifies: insurance history must reach 15 years and insured employment must end before claim. The TWD 20,017 base benefit and highest-60-month wage/service record are not independently verified; no unverified service-year increase is added for later claims."
   },
   "execution_policy": {
-    "decision": "D-234",
+    "zero_target_high_zone_exit_d236": {
+      "enabled": true,
+      "decision": "D-236",
+      "effective_date": "2026-11-26",
+      "eligible_asset_type": "STOCK",
+      "eligible_markets": [
+        "台股",
+        "美股"
+      ],
+      "target_authority": "zero_target_do_not_rebuy.zero_target",
+      "minimum_week52_position_inclusive": 0.95,
+      "require_distribution_adjusted": true,
+      "radar_actions": [
+        "HOLD",
+        "HOLD_CAUTION",
+        "EXIT_CANDIDATE",
+        "REDUCE_CANDIDATE"
+      ],
+      "first_batch_disallow_small_clear": true,
+      "pause_outside_high_zone": true,
+      "requires_llm_adoption": true
+    },
+    "decision": "D-236",
     "retirement_cash_ratio": 0.17,
     "permanent_reserve": 1600000,
     "three_year_living_reserve": 2250000,
     "purchasing_power_base_year": 2026,
     "annual_inflation_rate": 0.0225,
-    "retirement_cash_formula": "D-193 separates the emergency reserve from ordinary spending: protect a 2026-08-real TWD 800,000 term-deposit sleeve plus TWD 800,000 of Taiwan-listed 00865B in TWD; retain a separate TWD 750,000 living-cash floor. TWD security purchases must leave at least TWD 800,000 in term deposits and TWD 1,550,000 in total TWD bank deposits.",
-    "deployable_cash_formula": "For a TWD stock or ETF purchase, use settled all-bank TWD deposits only if the post-purchase balance retains the daily elapsed-time indexed 2026-08-real TWD 800,000 term-deposit floor and TWD 1,550,000 total-deposit floor (emergency term-deposit target plus the TWD 750,000 living floor). Emergency 00865B is segregated, is not a bank deposit, and cannot fund ordinary investment or living expenses. USD is investment-only. No report redeems, transfers, converts, or orders.",
+    "retirement_cash_formula": "D-193 separates the emergency reserve from ordinary spending: protect a 2026-08-real TWD 800,000 term-deposit sleeve plus TWD 800,000 of Taiwan-listed 00865B in TWD; retain a separate TWD 750,000 living-cash floor. D-238 ordinarily requires TWD security purchases to leave at least TWD 800,000 in term deposits and TWD 3,050,000 total TWD deposits. Under D-224 a qualified bear window may lower the total floor to TWD 2,300,000 only through verified living term deposits.",
+    "deployable_cash_formula": "For a TWD stock or ETF purchase, use settled all-bank TWD deposits only if the post-purchase balance retains the daily elapsed-time indexed 2026-08-real TWD 800,000 term-deposit floor and D-238 TWD 3,050,000 ordinary total-deposit floor, or at least TWD 2,300,000 under the D-224 verified bear branch. Emergency 00865B is segregated, is not a bank deposit, and cannot fund ordinary investment or living expenses. USD is investment-only. No report redeems, transfers, converts, or orders.",
     "twd_policy_amount_basis_d150": {
       "decision": "D-152",
       "base_year": 2026,
@@ -1113,9 +1134,9 @@
       }
     },
     "stock_purchase_funding_policy_d150": {
-      "decision": "D-234",
+      "decision": "D-236",
       "twd_term_deposit_floor_twd": 800000,
-      "twd_total_deposit_floor_twd": 1550000,
+      "twd_total_deposit_floor_twd": 3050000,
       "twd_living_reserve_ceiling_twd": 2250000,
       "twd_living_reserve_floor_twd": 750000,
       "bear_max_living_reserve_deployment_twd": 750000,
@@ -1128,7 +1149,7 @@
       "bull_refill_requirement": "Qualified bull market: rebuild the living-reserve component to the daily elapsed-time indexed nominal equivalent of 2026-08-real TWD 2,250,000; a shortfall is reported and never creates an automatic sale or order.",
       "bear_deployment_rule": "D-224: qualified bear markets may use at most one indexed year of verified living term deposits. Protect remaining living term deposits and all living demand deposits.",
       "bank_pooling": "Aggregate all own settled deposits by currency across banks. No single-bank veto; assume zero transfer fees within user-confirmed free monthly allowances. No transfer is executed.",
-      "twd_deposit_balance_note": "D-193: after every TWD stock or ETF buy, retain at least the indexed TWD 800,000 emergency term-deposit sleeve and TWD 1,550,000 total TWD deposits (that sleeve plus the separate 750,000 TWD living floor). The emergency 800,000 TWD-value Taiwan-listed 00865B sleeve is separately designated, is not a bank deposit, and is not an ordinary funding source.",
+      "twd_deposit_balance_note": "D-238: retain the indexed TWD 800,000 emergency term-deposit sleeve and ordinarily TWD 3,050,000 total TWD deposits; the D-224 verified bear branch may lower the total floor to TWD 2,300,000. The emergency 800,000 TWD-value Taiwan-listed 00865B sleeve is separately designated, is not a bank deposit, and is not an ordinary funding source.",
       "twd_funding_gate_preserves": []
     },
     "per_symbol_radar_gate_d150": {
@@ -1148,7 +1169,7 @@
     },
     "retirement_transition_policy": {
       "decision": "D-143",
-      "model_condition": "Keep actual retirement-date holdings. Attempt qualified per-security tranches before 2027-12-31; only unfinished holdings continue to 2028-06-30. Market/evidence/settlement failures remain unfinished, never force target allocation. The baseline retirement date is 2027-06-30; D-152 separately compares 2028-04-15 and later dates against a strict 85% success target.",
+      "model_condition": "Aim to complete the allocation by retirement on 2028-06-30. Carry actual holdings forward. Only unfinished positions may continue from 2028-07-01 through 2028-12-31 under the same trade gates. Blocked balances remain unfinished. Neither market pauses nor scenario comparisons change the final cutoff or authorize forced trades.",
       "checkpoint_dates": [
         "2026-10-15",
         "2027-01-15",
@@ -1156,22 +1177,21 @@
         "2027-05-15",
         "2027-06-15"
       ],
-      "final_certification_date": "2027-06-30",
+      "final_certification_date": "2028-06-30",
       "post_retirement_review_dates": [
-        "2027-12-31",
-        "2028-06-30"
+        "2028-12-31"
       ],
       "base_transition_months": 6,
       "retirement_day_forced_to_target": false,
       "tranche_formula": "D-105 checkpoints now recalculate the remaining gap and whether the D-130 daily pace remains adequate. They do not create a separate mechanical catch-up tranche or additional lot allowance.",
       "bond_transition": "D-130 uses one adaptive daily build for strategic 00865B/00719B/00697B. D-195: on each tw:true day execution_policy.py --bond-price-select gives at most two total lots to the below-target candidate whose live price is suitable (at least 0.3% below the 20-completed-session distribution-adjusted high, qualified premium/discount no higher than +0.3%) and deepest below that high; no suitable price means 0 lots. The Cathay emergency 00865B sleeve has a separate price-gated quota of 1 lot, or 2 lots at a 1% drawdown. The three strategic ETFs share a six-lot Taiwan-trading-week cap; unused capacity expires. Every trade still requires calendar, qualified current price, direction-opposite best-five depth, target gap eligibility, USD/TWD, currency-pooled deployable cash and deduplication evidence. A qualified abs(premiumDiscountPct) over 1% pauses buying; null premium is never price-suitable. The formal model keeps the base one-lot cadence as a proxy and does not simulate D-196 higher ceilings (impact on return and retirement risk is unmeasured).",
       "global_equity_transition": "Existing-portfolio transition uses D-118 high-to-low stock rotation, not a fixed symbol pair. D-182 (confirmed 2026-09-26): three existing USD broker instructions remain, split by ticker: a US$350 leg on day 5 into VT (satellite), and two US$350 legs on days 15 and 25 into VOO; the former day-25 TWD-account leg is cancelled. Funding checks pool all settled own-bank USD deposits; the actual debit bank is disclosed but never a gate, and no automatic redemption, conversion or transfer occurs. D-122 keeps 009826 observation-only through 2026-10-31. Do not breach applicable equity caps, chase highs, or sell a falling asset that is not over target.",
-      "missed_checkpoint_action": "Record the reason and remaining capacity; do not force catch-up. Use 2027-06-30 as baseline and evaluate 2028-04-15 and later dates under D-152. Part-time work is not under consideration.",
-      "start_date": "2027-07-01",
-      "priority_completion_date": "2027-12-31",
-      "conditional_extension_end": "2028-06-30",
+      "missed_checkpoint_action": "Record the reason and remaining capacity; do not force catch-up. Keep the scheduled retirement on 2028-06-30 and the final cutoff on 2028-12-31. Later dates are analytical scenarios only. Part-time work is not under consideration.",
+      "start_date": "2028-07-01",
+      "priority_completion_date": "2028-06-30",
+      "conditional_extension_end": "2028-12-31",
       "only_unfinished_positions_extend": true,
-      "maximum_transition_months": 12,
+      "maximum_transition_months": 6,
       "reset_living_reserve_clock": false,
       "additional_living_reserve_injection_twd": 0
     },
@@ -1184,7 +1204,7 @@
     "crash_trigger_drawdown": 0.25,
     "crash_deployment_limit": null,
     "crash_tranches": null,
-    "crash_deployment_rule": "D-152 has no fixed order size. A qualified bear market may use up to TWD 1,500,000 from the three-year living reserve for low buys, but must leave TWD 800,000 in term deposits and at least TWD 1,550,000 in total TWD deposits after the purchase. USD remains investment-only. Then eligible cash and up to the capacity above the 5% non-emergency bond floor of eligible bond ETFs may be used: fill four-fund high-dividend deficits to the 13.33333333% target first, then route remaining capacity to VOO and 0050 at 4:1 after all costs.",
+    "crash_deployment_rule": "D-152 has no fixed order size. Under D-224 a qualified bear window may use up to an indexed TWD 750,000 cumulatively from verified living term deposits, retaining the remaining living term deposits and all living demand deposits. Keep TWD 800,000 in emergency term deposits and at least TWD 2,300,000 in total TWD deposits after the purchase. USD remains investment-only. Then eligible cash and up to the capacity above the 5% non-emergency bond floor of eligible bond ETFs may be used: fill four-fund high-dividend deficits to the 13.50% target first, then route remaining capacity to VOO and 0050 at 4:1 after all costs.",
     "dynamic_allocation_policy_d141": {
       "clarified_by": "D-192",
       "normal_equity_floor": 0.5,
@@ -1235,7 +1255,7 @@
       "bear_window_voo_cap": 0.42,
       "bear_window_high_dividend_cap": 0.17,
       "bear_window_cap_note": "Relaxed global-equity and VOO caps apply only inside a verified bear window. The 17% high-dividend cap is never relaxed. After the window closes (drawdown back inside 10%), trim global equity back to 25% +/-3 (D-220) over at most 24 months, only at qualified bull highs, never by selling low.",
-      "bear_bond_sale_order_d141": "D-141 replaces 'sell the shorter duration first'. Sell bond ETFs in descending order of trailing 12-month total return. A disinflationary bear (stocks down, duration up) therefore sells 00697B first, which is the genuine rebalancing trade; an inflationary bear (stocks and bonds both down) sells 00865B first and halves the deployment size for that round. The 3% non-emergency total-bond floor still binds before any of this.",
+      "bear_bond_sale_order_d141": "Sell bond ETFs in descending order of trailing 12-month total return. A disinflationary bear (stocks down, duration up) therefore sells 00697B first, which is the genuine rebalancing trade; an inflationary bear (stocks and bonds both down) sells 00865B first and halves the deployment size for that round. Apply the 5% non-emergency bond floor for a verified bear window.",
       "bear_ladder_d141": [
         {
           "drawdown": 0.15,
@@ -1259,7 +1279,7 @@
         }
       ],
       "bear_ladder_note": "Lock one whole-window funding budget from eligible all-bank TWD cash plus eligible bond ETF sales (up to the capacity above the 5% non-emergency bond floor, D-224), bounded by equity headroom. D-219: drawdown rungs 15/20/25/30/35% use five increasing batches 8/12/20/25/35%; first <=10%; five-session cooldown. Partial fill consumes a batch; wait if next actual amount cannot exceed previous. New cash during an active window does not enlarge its locked budget.",
-      "bear_precedence_over_rotation_d141": "If a verified bear window opens during the pre-retirement or transition rotation, the bear window takes precedence: rotation buying pauses, rotation deadlines extend by the length of the window, and DEADLINE_RADAR_EXCEPTION items accrued inside the window are excluded from the incompletion rate.",
+      "bear_precedence_over_rotation_d141": "If a verified bear window opens during the pre-retirement or transition rotation, the bear window takes precedence: rotation buying pauses, interim rotation checkpoints move by the length of the window without extending the 2028-12-31 allocation cutoff, and DEADLINE_RADAR_EXCEPTION items accrued inside the window are excluded from the incompletion rate.",
       "bear_bond_sale_order_basis": "D-222: rank all eligible non-emergency bond ETFs, including SGOV, by verified trailing 12-month TWD total return, highest first; exclude Cathay emergency 00865B. Recompute every round; preserve all sell qualifications and settlement requirements.",
       "bear_ladder_budget_basis": "Lock one whole-window funding budget from eligible all-bank TWD cash plus eligible bond ETF sales (up to the capacity above the 5% non-emergency bond floor, D-224), bounded by equity headroom. D-219: drawdown rungs 15/20/25/30/35% use five increasing batches 8/12/20/25/35%; first <=10%; five-session cooldown. Partial fill consumes a batch; wait if next actual amount cannot exceed previous. New cash during an active window does not enlarge its locked budget.",
       "bull_ladder_d156": [
@@ -1449,7 +1469,7 @@
     "kd_overbought_k_greater_than": 90,
     "kd_overbought_d_greater_than": 80,
     "kd_role": "Current timing parameters: overheat requires K > 90 and D > 80; entry watch requires K < 25 and D < 30. KD only adjusts timing and never initiates a trade or delays a mandatory risk reduction. See docs/SETTINGS_CURRENT_AUTHORITY.md for current typed precedence.",
-    "risk_score_use": "Mandatory disclosed policy input in every daily core and appendix. It may veto a risk-increasing equity buy only under risk_score_override; it is otherwise advisory, never changes policy files automatically, never delays a mandatory risk reduction, and never by itself blocks D-130 bond-ETF buying.",
+    "risk_score_use": "Mandatory disclosed policy input in every daily report. It may veto a risk-increasing equity buy only under risk_score_override; it is otherwise advisory, never changes policy files automatically, never delays a mandatory risk reduction, and never by itself blocks D-130 bond-ETF buying.",
     "authorized_trading_universe": {
       "categories": [
         "positive-unit holdings in the latest GET /api/assets/latest response",
@@ -1478,7 +1498,7 @@
         }
       ],
       "target_or_upper_band_stops_dca": false,
-      "funding_source": "D-152: USD legs pool all own-bank USD deposits (demand plus term); the TWD leg and all TWD stock buys check post-purchase TWD term deposits >=800,000 and total TWD deposits >=1,550,000. The actual debit bank is disclosure only. USD is investment-only. A report never performs the redemption, exchange, transfer or broker action.",
+      "funding_source": "D-152: USD legs pool all own-bank USD deposits (demand plus term); the TWD leg and all TWD stock buys check post-purchase TWD term deposits >=800,000 and total TWD deposits ordinarily >=3,050,000 under D-238. The actual debit bank is disclosure only. USD is investment-only. A report never performs the redemption, exchange, transfer or broker action.",
       "retirement_date_is_mandatory_conversion_deadline": false,
       "disposal_window_start_age": 70,
       "disposal_window_start": "2040-10-15",
@@ -1517,7 +1537,7 @@
       ]
     },
     "high_dividend_execution_policy": {
-      "decision": "D-234",
+      "decision": "D-236",
       "broker": "Cathay Securities",
       "symbols": [
         "00713",
@@ -1568,7 +1588,7 @@
       "resume_only_below_individual_lower_band": false,
       "restart_policy": "Once an individual instruction reaches its target and stops, a price decline or semiannual target increase does not restart it. Restart, new amount or redirection requires a new Accepted decision.",
       "daily_topup_d170": {
-        "decision": "D-234",
+        "decision": "D-236",
         "supersedes": "D-170 base-lot rule",
         "symbols": [
           "00713",
@@ -1576,18 +1596,18 @@
           "00878",
           "00919"
         ],
-        "eligibility": "Only a fund below its individual target, passing the D-189 strategic_buy_high_gate_d188 no-buying-high gate (distribution-adjusted 52-week position below 0.90, and no single overheat signal from 0.80; run scripts/strategic_buy_gate.py), with radar action and candidateAction not opposite (no REDUCE_CANDIDATE/EXIT_CANDIDATE/AVOID and no WAIT), passing every section-8 hard gate including one exact radar detail, tradability, best-five depth, limit freshness, fill deduplication and the TWD post-buy 800K emergency term / 1.55M total deposit floors.",
+        "eligibility": "Only a fund below its individual target, passing the D-189 strategic_buy_high_gate_d188 no-buying-high gate (distribution-adjusted 52-week position below 0.90, and no single overheat signal from 0.80; run scripts/strategic_buy_gate.py), with radar action and candidateAction not opposite (no REDUCE_CANDIDATE/EXIT_CANDIDATE/AVOID and no WAIT), passing every section-8 hard gate including one exact radar detail, tradability, best-five depth, limit freshness, fill deduplication and the D-238 post-buy TWD deposit floors in self_managed_funding_d238.",
         "selection": "Choose the eligible fund with the largest remaining gap divided by its individual target.",
         "lots": "Autonomous top-up only at a suitable price: at least 1% below the highest distribution-adjusted close of the previous 20 completed sessions permits up to 2 lots; at least 2% below permits up to 3 lots. Otherwise 0 lots. Missing or unverified price, history, distributions or premium means 0 lots. Existing scheduled DCA is unchanged and independent of this rule. Preserve the 3-lot daily and 5-lot weekly group caps.",
         "max_lots_per_day": 3,
         "weekly_total_lot_cap": 5,
         "weekly_scope": "All four high-dividend funds combined, separate from the D-130 bond cap; unused capacity expires at week end.",
-        "capacity": "Post-buy market value plus this week's scheduled but unfilled DCA for that fund must not exceed its individual target; the four-fund total must stay at or below the 17% hard cap.",
+        "capacity": "Post-buy market value plus confirmed fills and formal report reservations for that fund must not exceed its individual target (D-239: scheduled but not yet debited DCA and unfilled broker orders are never deducted; the report reminds Steven to deduct them himself); the four-fund total must stay at or below the 17% hard cap.",
         "stop_rule": "No top-up once a fund reaches its individual target; later price drift below target does not restart it without a new Accepted decision. Scheduled DCA keeps its own D-143 stop rule.",
         "defensive_mode_blocks": true,
         "bear_window": "When REBALANCE_BEAR_WINDOW is active, the D-143 bear sequence replaces this top-up.",
         "rotation_relation": "Separate from D-132 rotation; rotation buy legs still need two low/oversold triggers.",
-        "stabilization_rule": "For autonomous core top-ups in 0056, 00713 and 00878 also require high_dividend_stabilization_d218. Two completed TW sessions without a lower daily low after the observation anchor; no MA5 requirement. One FIRST stage at 10%, RETEST adds at most 20% (30% cumulative), FOLLOW to 100% only after monthly ABOVE and K>D. Complete approved-wave, fills and pending evidence required; no weekly reset or local override of API BLOCKED. 00919 and existing scheduled DCA retain their own rules."
+        "stabilization_rule": "For autonomous core top-ups in 0056, 00713 and 00878 also require high_dividend_stabilization_d218. Two completed TW sessions without a lower daily low after the observation anchor; no MA5 requirement. One FIRST stage at 10%, RETEST adds at most 20% (30% cumulative), FOLLOW to 100% only after monthly ABOVE and K>D. Complete approved-wave and fills evidence required (D-239: unfilled broker orders are never required); no weekly reset or local override of API BLOCKED. 00919 and existing scheduled DCA retain their own rules."
       },
       "settlement_bank_policy": "Verify the actual settlement bank and TWD demand-deposit capacity through /api/assets/latest; do not infer Cathay United Bank solely from the broker name.",
       "rotation_policy": "D-143 retains all four funds. 00919 is not an exit-to-zero seller. A retained high-dividend seller must have genuine excess under an individual upper band or the shared 17% cap, be high/overbought and radar-compatible, and may only reduce toward its positive target. Each buyer must be below its accepted target, satisfy at least two low/oversold triggers and all evidence/funding/settlement gates. Purchases, including existing DCA, cannot exceed the individual target or shared four-fund 17% cap after fees. No fixed symbol pair and no forced transaction solely to reach an exact percentage.",
@@ -1597,7 +1617,7 @@
       "cash_income_floor_note": "D-193: the semiannual 550,000 TWD review floor uses spendable annual distributions plus interest after excluding renewed emergency TWD term-deposit interest; strategic SGOV distributions are included as spendable because they are spent. Emergency 00865B does not distribute cash and its reserve value has a separate annual inflation-indexed market-value check and refill plan. D-143 historical all-accrual figures cannot evidence the current test; use one fresh asset snapshot and formal same-run model output. The floor is not a trade trigger, and the P10 asset path may stay below it by design while the 2.25M living reserve bridges the gap."
     },
     "llm_orchestrated_api_d197": {
-      "decision": "D-234",
+      "decision": "D-236",
       "controller": "LLM",
       "slots": [
         "09:05",
@@ -1737,13 +1757,12 @@
       }
     },
     "schedule_runtime_policy": {
-      "core_draft_and_readback_by_minute": 40,
+      "core_archive_readback_by_minute": 40,
       "core_target_minutes": 22,
       "core_deadline_receipt_d200": {
         "calculator": "scripts/daily_timing.py",
         "required_events": [
-          "draft_created",
-          "mime_readback",
+          "archive_readback",
           "daily_core_validation"
         ],
         "completion_time": "LATEST_SUCCESSFUL_REQUIRED_EVENT",
@@ -1751,23 +1770,20 @@
       },
       "core_freeze_policy_d200": {
         "decision": "D-200",
-        "freeze_event": "CORE_GMAIL_DRAFT_CREATED",
-        "modify_created_core_for_appendix_hard_evidence": false,
+        "freeze_event": "CORE_REPORT_ARCHIVED",
+        "modify_created_core_for_later_hard_evidence": false,
         "correct_uncreated_core_for_verified_hard_evidence_after_minute_40": true,
-        "post_creation_hard_evidence_action": "DISCLOSE_IN_APPENDIX_WITH_SOURCE_AND_TIME",
+        "post_creation_hard_evidence_action": "RECORD_IN_RUN_RESULT_WITH_SOURCE_AND_TIME",
         "new_external_queries_after_minute_35": false,
         "round_hard_stop_minutes": 60,
         "late_core_status": "CORE_DEADLINE_MISSED"
       },
-      "appendix_checkpoint_draft_by_minute": 35,
-      "appendix_target_minutes": 35,
       "stop_broad_research_by_minute": 35,
       "final_quote_refresh_by_minute": 35,
       "hard_stop_minutes": 60,
-      "appendix_draft_and_readback_by_minute": 60,
-      "draft_only": true,
-      "exact_subject_update_and_readback_required": true,
-      "draft_count_per_track_and_slot": 2,
+      "archive_only": true,
+      "exact_archive_identity_and_readback_required": true,
+      "report_count_per_track_and_slot": 1,
       "partial_result_sections": [
         "completed",
         "incomplete",
@@ -1784,7 +1800,7 @@
           "SERIAL"
         ],
         "request_dedup_owner": "MAIN",
-        "final_merge_and_gmail_owner": "MAIN",
+        "final_merge_and_archive_owner": "MAIN",
         "unsupported_parallelism_blocks_report": false,
         "timing_receipt_required": true
       },
@@ -1794,14 +1810,14 @@
         "deterministic_local_jobs": [
           "technical_and_candidate_calculations",
           "accounting_funding_and_deduplication",
-          "core_and_appendix_rendering_and_validation"
+          "report_rendering_and_validation"
         ],
         "max_public_research_agents": 1,
         "public_agent_scope": "public_risk_events_and_tradability_only",
         "decision_audit_agent_enabled": false,
         "recursive_delegation": false,
         "request_dedup_owner": "MAIN",
-        "final_merge_and_gmail_owner": "MAIN"
+        "final_merge_and_archive_owner": "MAIN"
       },
       "final_quote_refresh_d176": {
         "trigger": "CORE_FACTS_READY",
@@ -1853,11 +1869,11 @@
       "structured_report_rendering_d176": {
         "input": "one frozen report_facts.json with shared decision_id and INPUT_SNAPSHOT_SHA256",
         "renderer": "scripts/render_daily_report.py",
-        "core_may_render_before_appendix": true,
+        "profiles": ["core"],
         "core_waits_for_nonblocking_sources": false,
         "manual_html_composition": false,
-        "gmail_write_owner": "MAIN",
-        "mime_readback_and_existing_profile_validation_required": true
+        "archive_write_owner": "MAIN",
+        "archive_readback_and_existing_profile_validation_required": true
       },
       "compiled_decision_contract_d177": {
         "compiler": "scripts/daily_runtime_contract.py",
@@ -1887,19 +1903,18 @@
         "result_path": "data/output/daily_runs/<YYYY-MM-DD>/<consumer>-<slot>-<startHHMMSS>/result.json",
         "statuses": [
           "COMPLETED",
-          "PARTIAL",
           "INCOMPLETE",
           "STOPPED_L0",
           "STOPPED_CONTRACT",
           "SKIPPED_NON_TRADING_DAY"
         ],
-        "completed_requires_two_verified_drafts": true,
-        "l0_allows_downstream_or_gmail": false
+        "completed_requires_verified_archive": true,
+        "l0_allows_downstream_or_archive": false
       }
     },
     "daily_topup_tier_policy": {
       "decision": "D-170",
-      "current_entry_rule_decision": "D-234",
+      "current_entry_rule_decision": "D-236",
       "applies_to": [
         "D-198 high-dividend autonomous top-up price ceiling"
       ],
@@ -1974,21 +1989,17 @@
       "missing_required_price_data_action": "D-124 tiered gates: L0 (whole-round stop) only for trading-calendar failure, unreadable shared spec, or no current holdings/cash baseline from /api/assets/latest. Missing qualified session price, valid direction-opposite best five and cumulative depth, holdings/cash, settlement dedup, USD/TWD or deployable cash remains fail_closed_no_trade for that symbol (L1). Missing or unqualified premiumDiscountPct is L2, must be disclosed as null and cannot be derived; a qualified non-null value still enters direction analysis and the bond pause rule.",
       "quote_freshness_policy": {
         "decision": "D-175",
-        "early_low_volume_rule": "Only at the exact 09:05 slot, a same-row verified positive integer volume below 600 lots, positive previousClose, and positive price different from previousClose prove that a trade occurred today; that traded price is accepted without an updatedAt age limit and requires status EARLY_TRADED_PRICE_NO_AGE_LIMIT. A historical automation identifier containing 0930 or 0915 does not designate an execution slot.",
-        "midday_low_volume_rule": "Only at the exact 12:00 slot, a same-row verified positive integer volume at most 1000 lots permits price freshness of at most 20 minutes and requires status MIDDAY_VOLUME_LE_1000_20M; volume from 1001 through 1500 lots permits at most 15 minutes and requires status MIDDAY_VOLUME_1001_1500_15M.",
+        "early_low_volume_rule": "In both the 09:05 and 12:00 reports, a same-row verified positive integer volume below 600 lots, positive previousClose, and positive price different from previousClose prove that a trade occurred today. That traded price is accepted without an updatedAt age limit and requires status EARLY_TRADED_PRICE_NO_AGE_LIMIT. A historical automation identifier containing 0930 or 0915 does not designate an execution slot.",
+        "low_volume_report_slots": ["09:05", "12:00"],
         "default_acquisition_max_minutes": 5,
         "early_volume_below_lots": 600,
         "early_price_age_limit_minutes": null,
-        "midday_volume_at_most_1000_max_minutes": 20,
-        "midday_volume_1001_through_1500_max_minutes": 15,
         "default_final_limit_max_minutes": 10,
         "tiered_price_age_limits_apply_to_final_limit": true,
         "not_relaxed_for": [
           "volume_missing_or_noninteger",
-          "09:05_volume_zero_or_at_least_600_lots",
-          "09:05_previous_close_missing_nonpositive_or_equal_to_price",
-          "12:00_volume_zero",
-          "12:00_volume_above_1500_lots",
+          "volume_zero_or_at_least_600_lots",
+          "previous_close_missing_nonpositive_or_equal_to_price",
           "any_other_slot"
         ]
       },
@@ -2015,7 +2026,7 @@
     },
     "report_presentation_policy": {
       "decision": "D-081",
-      "scope": "Every Gmail draft and email body produced by any SRPP schedule: Codex daily 09:05 (display name codex-srpp-09-05; internal ID codex-srpp-09-30) and 12:00 (display name codex-srpp-12-00; internal ID codex-srpp), Claude comparison daily 09:05 and 12:00 (internal IDs srpp-0905-claude and srpp-1150-claude, D-164), the weekly trade review, the next-week TW/US outlook, and any schedule added later. Applies to both Codex and Cowork (D-075, D-077).",
+      "scope": "Every report body produced by the listed SRPP schedules: Codex daily 09:05 (display name codex-srpp-09-05; internal ID codex-srpp-09-30) and 12:00 (display name codex-srpp-12-00; internal ID codex-srpp), Claude comparison daily 09:05 and 12:00 (internal IDs srpp-0905-claude and srpp-1150-claude, D-164), the weekly trade review, the next-week TW/US outlook, and any schedule added later. Applies to both Codex and Cowork (D-075, D-077).",
       "spec_file": "docs/EMAIL_HTML_STYLE.md",
       "tables_required": true,
       "background": "#ffffff",
@@ -2034,11 +2045,11 @@
         "every #c00000 span maps to a content item this run judged important, and red is not full-bleed",
         "a plain-text alternative exists and its hard numbers match the HTML"
       ],
-      "runtime_unchanged": "D-200: Every daily core targets completion, MIME readback and validation by minute 40. Freeze core content when its Gmail draft is created; later appendix hard evidence is disclosed in the appendix and never rewrites that core. Before draft creation, verified hard evidence must correct the core even after minute 40, with CORE_DEADLINE_MISSED recorded. No new external queries or price refresh after minute 35. Every track and slot still stops by minute 60, completing appendix MIME readback and validation when possible."
+      "runtime_unchanged": "D-200: Every daily core targets format validation and archive readback by minute 40. Freeze core content when the asset-management archive accepts it; later hard evidence is recorded in the run result and never rewrites that core. Before archive acceptance, verified hard evidence must correct the core even after minute 40, with CORE_DEADLINE_MISSED recorded. No new external queries or price refresh after minute 35. Every track and slot still stops by minute 60."
     },
     "living_runway_policy_d145": {
-      "decision": "D-234",
-      "purpose": "The 2026-08-real TWD 2,250,000 three-year living reserve is daily elapsed-time indexed for live nominal checks and replenished in a qualified bull market. In a qualified bear market, up to the daily elapsed-time indexed 2026-08-real TWD 1,500,000 may be used for low buys, but its daily elapsed-time indexed 2026-08-real TWD 750,000 one-year floor is never crossed.",
+      "decision": "D-236",
+      "purpose": "The 2026-08-real TWD 2,250,000 three-year living reserve is daily elapsed-time indexed for live nominal checks and replenished in a qualified bull market. Under D-224 a qualified bear window may deploy up to the indexed 2026-08-real TWD 750,000 cumulatively from verified living term deposits, retaining the remaining living term deposits and all living demand deposits.",
       "permanent_reserve_instrument": "D193_EMERGENCY_RESERVE_800K_TWD_TERM_DEPOSIT_PLUS_800K_TWD_VALUE_TAIWAN_LISTED_00865B",
       "permanent_reserve_twd": 1600000,
       "amount_basis": "2026_08_REAL_TWD_ELAPSED_DAY_INDEXED_FOR_LIVE_GATES",
@@ -2049,11 +2060,11 @@
       "living_reserve_floor_twd": 750000,
       "living_reserve_refill_months": 0,
       "floor_follows_scenario_spending": false,
-      "floor_note": "Hard living cash floor remains TWD 750,000 in 2026-08-real terms. The D-193 emergency term-deposit sleeve is TWD 800,000; together they form the TWD 1,550,000 post-purchase bank-deposit floor. The emergency 00865B sleeve is segregated outside bank deposits.",
+      "floor_note": "Hard living cash floor remains TWD 750,000 in 2026-08-real terms. The D-193 emergency term-deposit sleeve is TWD 800,000; the distinct D-238 purchase funding floor is TWD 3,050,000 ordinarily and at least TWD 2,300,000 in the qualified D-224 bear branch. The emergency 00865B sleeve is segregated outside bank deposits.",
       "refill_normal": "Outside a qualified bull market, retain at least the TWD 750,000 floor. No automatic sale, redemption or order is authorized merely because the TWD 2,250,000 ceiling is not full.",
       "refill_at_qualified_high": "When equity or bonds are at a qualified high, refill all the way to the 2,250,000 ceiling in one action while selling is cheap.",
-      "bear_window_behaviour": "DEPLOY_UP_TO_TWO_YEARS_KEEP_750K_FLOOR",
-      "bear_window_note": "A verified bear window may deploy up to the TWD 1,500,000 difference between the ceiling and floor for low buys. The runway may not fall below TWD 750,000; preserving that floor is a safety limit, not authorization to force a sale or a purchase.",
+      "bear_window_behaviour": "DEPLOY_UP_TO_ONE_YEAR_OF_VERIFIED_LIVING_TERM_DEPOSITS",
+      "bear_window_note": "Under D-224 a verified bear window may deploy at most one indexed year (TWD 750,000) cumulatively from verified living term deposits. Preserve the remaining living term deposits and all living demand deposits; the separate operating runway floor does not create deployment capacity.",
       "bond_high_signal_modeled": false,
       "bond_high_note": "The Monte Carlo has only an equity high signal, so only the equity branch of 'either stocks or bonds at a high' is simulated. Daily operations may still use qualified bond high evidence. Modelling fewer full refills is the conservative direction; tracked in review/OPEN_ISSUES.md."
     },
@@ -2092,7 +2103,7 @@
         "slippage_each_side": 0.001,
         "basis": "Hypothetical one-lot round trip; fee/minimum/slippage are planning assumptions, not verified broker terms. Historical cash events are adjusted; future distributions are not profit forecasts."
       },
-      "rule": "D-173 adopts the separate 1% sleeve. Run scripts/short_term_opportunities.py on saved current-round quote/radar detail, assets, transactions and a confirmed attribution overlay. Existing holdings remain core; only reconciled SHORT_TERM_D173 fills are excluded from core-only target and scheduled-stop calculations. The core individual target is not a short-term purchase gate; the D-216 combined max(5%,core target+0.5%) symbol cap and all portfolio/group/funding/protected-cash/deduplication/depth gates remain. No new 009826 purchase before 2026-11-02. Use the D-171 rebound conditions: 60-completed-session cash-adjusted closing pressure, 10-session support, net reward/risk >= 1.5, monthly/5-day MA recovery and K>D, compatible radar and no buy-side overheating. The calculator returns size ceilings before independent daily gates, not orders. Occupancy includes confirmed positions and pending buys, not unsent recommendations. Missing ledger or reconciliation evidence blocks new sleeve recommendations only, never the report. Portfolio return and retirement-risk impact is unmeasured.",
+      "rule": "D-173 adopts the separate 1% sleeve. Run scripts/short_term_opportunities.py on saved current-round quote/radar detail, assets, transactions and a confirmed attribution overlay. Existing holdings remain core; only reconciled SHORT_TERM_D173 fills are excluded from core-only target and scheduled-stop calculations. The core individual target is not a short-term purchase gate; the D-216 combined max(5%,core target+0.5%) symbol cap and all portfolio/group/funding/protected-cash/deduplication/depth gates remain. No new 009826 purchase before 2026-11-02. Use the D-171 rebound conditions: 60-completed-session cash-adjusted closing pressure, 10-session support, net reward/risk >= 1.5, monthly/5-day MA recovery and K>D, compatible radar and no buy-side overheating. The calculator returns size ceilings before independent daily gates, not orders. Occupancy includes confirmed positions only, not unsent recommendations or unfilled broker orders (D-239). Missing ledger or reconciliation evidence blocks new sleeve recommendations only, never the report. Portfolio return and retirement-risk impact is unmeasured.",
       "non_distributing_symbols": [
         "009826"
       ],
@@ -2136,7 +2147,7 @@
         "slippage_each_side": 0.001,
         "basis": "Hypothetical one-lot round trip; fee/minimum/slippage are planning assumptions, not verified broker terms. Historical cash events are adjusted; future distributions are not profit forecasts."
       },
-      "rule": "D-185 adopts a bond-specific tactical sleeve, independent of the equity short_term_opportunity_d171 sleeve's parameters and capacity (separate ledger, separate limits below; the two sleeves never share capital or occupancy). Steven's reasoning: 00679B and 00751B are 0%-target legacy long-duration bonds (permanent liquidation goal unchanged) and 00697B is now only a 2%-target core medium-duration bond (cut from 8% under D-185), but all three can still swing enough on rate moves to be worth a tactical buy-the-dip, sell-the-bounce trade even while their strategic target stays low or zero. Steven's own reference case: 00679B falling to around NT$24.5 and rebounding above NT$26 within a few months is roughly a 6% move, so 5% is set as the floor (originally below the D-185 8% equity rebound threshold; D-210 subsequently lowers only the equity entry-confirmation rebound to 3%, while this bond threshold remains 5%). Actual support/pressure levels are computed dynamically from real price history exactly like D-171 (60-session pressure, 10-session support), never hardcoded to the NT$24.5/26 example. Run scripts/short_term_opportunities.py --policy-key bond_short_term_opportunity_d185 on saved current-round quote/radar detail, assets, transactions and a confirmed attribution overlay, reusing the same reconcile()/position_math() engine as D-173's equity sleeve. Each symbol's core individual target (0% for 00679B/00751B, 2% for 00697B) is not itself a sleeve purchase gate; the combined_symbol_cap below and all portfolio/group/funding/protected-cash/deduplication/depth gates remain. A sleeve exit of 00679B or 00751B is never recharacterized as reinstating a permanent core holding; the 0% strategic target is unchanged. The calculator returns size ceilings before independent daily gates, not orders. Occupancy includes confirmed positions and pending buys, not unsent recommendations. Missing ledger or reconciliation evidence blocks new sleeve recommendations only, never the report. Portfolio return and retirement-risk impact is unmeasured.",
+      "rule": "D-185 adopts a bond-specific tactical sleeve, independent of the equity short_term_opportunity_d171 sleeve's parameters and capacity (separate ledger, separate limits below; the two sleeves never share capital or occupancy). Steven's reasoning: 00679B and 00751B are 0%-target legacy long-duration bonds (permanent liquidation goal unchanged) and 00697B is now only a 2%-target core medium-duration bond (cut from 8% under D-185), but all three can still swing enough on rate moves to be worth a tactical buy-the-dip, sell-the-bounce trade even while their strategic target stays low or zero. Steven's own reference case: 00679B falling to around NT$24.5 and rebounding above NT$26 within a few months is roughly a 6% move, so 5% is set as the floor (originally below the D-185 8% equity rebound threshold; D-210 subsequently lowers only the equity entry-confirmation rebound to 3%, while this bond threshold remains 5%). Actual support/pressure levels are computed dynamically from real price history exactly like D-171 (60-session pressure, 10-session support), never hardcoded to the NT$24.5/26 example. Run scripts/short_term_opportunities.py --policy-key bond_short_term_opportunity_d185 on saved current-round quote/radar detail, assets, transactions and a confirmed attribution overlay, reusing the same reconcile()/position_math() engine as D-173's equity sleeve. Each symbol's core individual target (0% for 00679B/00751B, 2% for 00697B) is not itself a sleeve purchase gate; the combined_symbol_cap below and all portfolio/group/funding/protected-cash/deduplication/depth gates remain. A sleeve exit of 00679B or 00751B is never recharacterized as reinstating a permanent core holding; the 0% strategic target is unchanged. The calculator returns size ceilings before independent daily gates, not orders. Occupancy includes confirmed positions only, not unsent recommendations or unfilled broker orders (D-239). Missing ledger or reconciliation evidence blocks new sleeve recommendations only, never the report. Portfolio return and retirement-risk impact is unmeasured.",
       "non_distributing_symbols": [],
       "limits": {
         "sleeve": 0.01,
@@ -2168,6 +2179,20 @@
         },
         "rule": "D-187 (2026-09-26): 00679B and 00751B keep a 0% strategic target and remain exit targets (D-184). A tactical buy is allowed only when the net upside from the entry to the locked 60-session pressure level, after one-lot round-trip fees, slippage and tax, is at least 5% (NET_UPSIDE_BELOW_SYMBOL_TARGET otherwise), so the expected exit realizes about 5% within six months. The holding limit is 120 Taiwan trading sessions (about six months) instead of the sleeve's 20. Every exit (pressure reached, support broken, trend failed, radar sell, or holding limit) sells the whole tactical position; it is never retained or reclassified as core. 00697B keeps the sleeve defaults."
       }
+    },
+    "cathay_us_funding_planning": {
+      "enabled": true,
+      "broker": "CATHAY_SECURITIES",
+      "scope": "US_SUB_BROKERAGE_PLANNING",
+      "currencies": ["TWD", "USD"],
+      "deposit_basis": "ALL_BANKS_DEMAND_AND_TERM",
+      "valuation_basis": "LIVE_BANK_SPOT_BUY_TWD_PER_USD",
+      "settlement_currency": "TWD_OR_USD",
+      "report_candidates_are_reservations": false,
+      "domestic_tw_buy_funding": "TWD_ONLY",
+      "planning_only": true,
+      "requires_verified_settlement_route": true,
+      "trade_authorization": false
     },
     "us_megacap_tactical_policy_d133": {
       "decision": "D-181",
@@ -2395,7 +2420,7 @@
       "kd_overbought_d_greater_than": 80
     },
     "emergency_reserve_policy_d193": {
-      "decision": "D-234",
+      "decision": "D-236",
       "amount_basis": "2026_08_REAL_TWD_ELAPSED_DAY_INDEXED_FOR_LIVE_GATES",
       "total_target_twd_2026_real": 1600000,
       "term_deposit_target_twd_2026_real": 800000,
@@ -2423,7 +2448,7 @@
       "reserve_etf_income_policy": "00865B does not distribute income; fund income remains in NAV and is not spendable cash. No payout reinvestment is needed, but price, USD/TWD and inflation can create a target gap.",
       "reserve_etf_subledger_policy": "Track emergency 00865B units, TWD market value, purchases and emergency withdrawals only in a separately labelled Cathay Securities account sub-ledger, reconciled to current Cathay holdings and completed transactions. The user's existing strategic 00865B holdings at Fubon Securities remain a separate strategic sub-ledger. Never count Fubon strategic units toward the emergency reserve or Cathay emergency units toward the strategic 00865B target (2.5% under D-214). If either broker/account split cannot be reconciled, report the emergency reserve as UNVERIFIED and do not issue any executable 00865B BUY recommendation.",
       "annual_review_reserve_maintenance": {
-        "decision": "D-234",
+        "decision": "D-236",
         "required": true,
         "target_etf_code": "00865B",
         "target_twd_2026_real": 800000,
@@ -2436,13 +2461,13 @@
           "inflation since 2026-08-31"
         ],
         "review_action": "At every annual review, reconcile the Cathay emergency 00865B sub-ledger separately from the Fubon strategic 00865B holdings, calculate the target gap, and include the proposed replenishment amount, compliant funding source and timing in the annual plan until the inflation-indexed TWD target is restored. No separate refill is triggered solely by fund income because 00865B does not distribute cash.",
-        "source_preference": "Use only funding sources allowed by current SRPP rules and hard gates; prefer eligible equity sales at qualified highs, and in weak equity markets consider only eligible bond ETFs above the D-152 3% non-emergency total-bond floor. No annual review date overrides a failed data, calendar, price, radar, best-five, settlement, allocation or funding gate.",
+        "source_preference": "Use only funding sources allowed by current SRPP rules and hard gates; prefer eligible equity sales at qualified highs, and in weak equity markets consider only eligible bond ETFs above the applicable non-emergency bond floor under current allocation rules. No annual review date overrides a failed data, calendar, price, radar, best-five, settlement, allocation or funding gate.",
         "emergency_withdrawal_deadline_calendar_months": 12,
         "does_not_reset_or_extend_emergency_withdrawal_deadline": true,
         "automatic_order_authorized": false,
         "unreconciled_sleeve_action": "UNVERIFIED: disclose that Cathay emergency 00865B units, TWD market value and reserve gap cannot be calculated separately from Fubon strategic 00865B; do not issue any executable 00865B buy recommendation until both account ledgers reconcile."
       },
-      "daily_emergency_00865b_build_guidance": "On every verified Taiwan-market trading day, first apply the SRPP calendar hard gate and require tw:true. Report BUY or HOLD for the separately tracked emergency 00865B sleeve held in the user's Cathay Securities Taiwan brokerage account until its elapsed-day-indexed TWD market-value target is full. The user's current strategic 00865B holdings at Fubon Securities are not emergency reserve. A BUY recommendation must pass all current SRPP hard gates, including same-round live price, exact single-symbol radar detail, the D-195 emergency price-selection quota from execution_policy.py --bond-price-select (buy only at a suitable price, 1 lot or 2 lots at the two-lot drawdown, separate from and never competing with the D-130 Taiwan-listed bond purchase cadence strategic quota), best-five depth, price and TWD funding checks, and separately reconciled Cathay emergency and Fubon strategic 00865B sub-ledgers. Emergency units never count toward the strategic 00865B target (2.5% under D-214). If either account cannot be reconciled, report UNVERIFIED and do not issue an executable recommendation; never place an order. Effective 2026-09-27, every daily core and appendix must each include a two-row 00865B sub-ledger table: emergency reserve/Cathay and strategic allocation/Fubon, with units, TWD market value, target/gap, today's recommended lots and amount, and post-buy account assignment. No trade is also shown as 0 lots with a reason. If either account sub-ledger is UNVERIFIED, no executable 00865B buy recommendation is allowed.",
+      "daily_emergency_00865b_build_guidance": "On every verified Taiwan-market trading day, first apply the SRPP calendar hard gate and require tw:true. Report BUY or HOLD for the separately tracked emergency 00865B sleeve held in the user's Cathay Securities Taiwan brokerage account until its elapsed-day-indexed TWD market-value target is full. The user's current strategic 00865B holdings at Fubon Securities are not emergency reserve. A BUY recommendation must pass all current SRPP hard gates, including same-round live price, exact single-symbol radar detail, the D-195 emergency price-selection quota from execution_policy.py --bond-price-select (buy only at a suitable price, 1 lot or 2 lots at the two-lot drawdown, separate from and never competing with the D-130 Taiwan-listed bond purchase cadence strategic quota), best-five depth, price and TWD funding checks, and separately reconciled Cathay emergency and Fubon strategic 00865B sub-ledgers. Emergency units never count toward the strategic 00865B target (2.5% under D-214). If either account cannot be reconciled, report UNVERIFIED and do not issue an executable recommendation; never place an order. Effective 2026-09-27, every daily report must include a two-row 00865B sub-ledger table: emergency reserve/Cathay and strategic allocation/Fubon, with units, TWD market value, target/gap, today's recommended lots and amount, and post-buy account assignment. No trade is also shown as 0 lots with a reason. If either account sub-ledger is UNVERIFIED, no executable 00865B buy recommendation is allowed.",
       "end_of_life_requires_other_funds_exhausted": true,
       "replenishment_applies_to": "Each accident or serious-illness withdrawal; end-of-life exhaustion use is distinct."
     },
@@ -2488,7 +2513,7 @@
       "emergency_target_cap": "Never more lots than ceil(verified emergency gap / (live price x 1000)); stop when the Cathay emergency 00865B TWD market value reaches its elapsed-day-indexed 2026-08-real TWD 800,000 target.",
       "emergency_quota_is_separate": true,
       "threshold_basis": "2025-09 to 2026-09 daily history: a 20-session drawdown of at least 0.3% occurred on about 52% of sessions for 00865B, 57% for 00719B and 72% for 00697B; at least 1% on about 20%, 21% and 37%.",
-      "hard_gates_unchanged": "Price suitability never replaces the SRPP calendar tw:true, same-round price, exact radar detail and non-opposite direction, best-five depth, D-124 premium pause, USD/TWD<=33, TWD post-buy 800K term / 1.55M total deposit floors, allocation caps, sub-ledger reconciliation and fill deduplication. Both slots (09:05 and 12:00) share each sleeve's daily quota after deduplication.",
+      "hard_gates_unchanged": "Price suitability never replaces the SRPP calendar tw:true, same-round price, exact radar detail and non-opposite direction, best-five depth, D-124 premium pause, USD/TWD<=33, the D-238 post-buy TWD deposit floors in self_managed_funding_d238, allocation caps, sub-ledger reconciliation and fill deduplication. Both slots (09:05 and 12:00) share each sleeve's daily quota after deduplication.",
       "places_orders": false,
       "current_settings_authority": "docs/SETTINGS_CURRENT_AUTHORITY.md"
     },
@@ -2499,7 +2524,7 @@
       "funding_source": "VERIFIED_SETTLED_UNRESTRICTED_CASH",
       "count_unfilled_sale_proceeds": false,
       "preserve_protected_cash_and_capacity": true,
-      "rule": "Evaluate eligible below-target low-price buys independently of seller readiness using verified settled unrestricted cash after protected balances, pending buys, earmarks and costs. Do not require a paired seller or borrow against future unfilled sales. Retain all existing buy-price, radar, regime, quota, target, group and portfolio limits. If cash or capacity is insufficient, wait rather than sell ordinary equities at lows. Sell ordinary equity core positions only in the qualified D-211 high-zone reversal; targets, deadlines and rotation do not override it. Report cash-funded buys and deferred sells separately; link future confirmed sales only for audit, never duplicate cash."
+      "rule": "Evaluate eligible below-target low-price buys independently of seller readiness using verified settled unrestricted cash after protected balances, earmarks and costs (D-239: unfilled broker orders are not deducted). Do not require a paired seller or borrow against future unfilled sales. Retain all existing buy-price, radar, regime, quota, target, group and portfolio limits. If cash or capacity is insufficient, wait rather than sell ordinary equities at lows. Sell ordinary equity core positions only in the qualified D-211 high-zone reversal; targets, deadlines and rotation do not override it. Report cash-funded buys and deferred sells separately; link future confirmed sales only for audit, never duplicate cash."
     },
     "bull_correction_dip_d212": {
       "decision": "D-212",
@@ -2579,8 +2604,8 @@
         "evidence": "Each check needs a named official or primary source, its publication date and the event date. A present signal stays active for 183 days from its event date. NOT_PRESENT requires all three checks verified with sources no older than 120 days; otherwise UNVERIFIED.",
         "unverified_action": "APPLY_D202_BEAR_RULES"
       },
-      "routing": "AI-cycle NOT_PRESENT: a market drawdown of at least 15% opens the correction window regardless of MA200 or RISK_OFF, and the D-141 bear ladder is not used. PRESENT or UNVERIFIED: the D-219 revision of the D-202 bear window opens at 15% drawdown only with below-MA200 and RISK_OFF, using D-141 rungs 15/20/25/30/35% and shares 8/12/20/25/35%. Each evaluation selects only one window. A status change closes the other window for new batches; filled positions are kept. Existing pending orders, earmarks and confirmed fills remain included in shared funding and deduplication evidence; missing evidence never creates another available budget.",
-      "funding_rule": "Correction batches never use the TWD 2,250,000 living reserve: post-buy all-bank TWD deposits must stay at least the daily elapsed-time indexed 2026-08-real TWD 3,050,000 (800,000 emergency term deposits plus the full 2,250,000 living reserve), with the 800,000 term-deposit floor unchanged; up to the capacity above the 5% non-emergency bond floor of eligible bond ETFs may be sold while total bonds stay at least 10%. The window budget is locked once at opening and split 30/25/20/15/10.",
+      "routing": "AI-cycle NOT_PRESENT: a market drawdown of at least 15% opens the correction window regardless of MA200 or RISK_OFF, and the D-141 bear ladder is not used. PRESENT or UNVERIFIED: the D-219 revision of the D-202 bear window opens at 15% drawdown only with below-MA200 and RISK_OFF, using D-141 rungs 15/20/25/30/35% and shares 8/12/20/25/35%. Each evaluation selects only one window. A status change closes the other window for new batches; filled positions are kept. Existing formal report reservations, earmarks and confirmed fills remain included in shared funding and deduplication evidence (D-239: unfilled broker orders are not queried); missing evidence never creates another available budget.",
+      "funding_rule": "Correction batches never use the TWD 2,250,000 living reserve: post-buy all-bank TWD deposits must stay at least the daily elapsed-time indexed 2026-08-real TWD 3,050,000 (800,000 emergency term deposits plus the full 2,250,000 living reserve), with the 800,000 term-deposit floor unchanged; sell at most two-thirds of eligible bond ETFs while retaining non-emergency bonds worth at least 5% of total assets. The window budget is locked once at opening and split 30/25/20/15/10.",
       "model_scope": "Model v3.22.0 base excludes tactical timing and cannot simulate the AI-cycle evidence; a research sensitivity (research/dip_buying) is not a formal result.",
       "tsmc_exposure_waiver": {
         "decision": "D-212",
@@ -2716,7 +2741,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "00881",
@@ -2724,7 +2749,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "0056",
@@ -2732,7 +2757,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "00878",
@@ -2740,7 +2765,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "00713",
@@ -2748,7 +2773,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "00919",
@@ -2756,7 +2781,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "009826",
@@ -2764,7 +2789,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "006208",
@@ -2772,7 +2797,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "009804",
@@ -2780,7 +2805,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "00850",
@@ -2788,7 +2813,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "00882",
@@ -2796,7 +2821,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "00865B",
@@ -2804,7 +2829,7 @@
           "instrument_kind": "BOND_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "00719B",
@@ -2812,7 +2837,7 @@
           "instrument_kind": "BOND_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "00697B",
@@ -2820,7 +2845,7 @@
           "instrument_kind": "BOND_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "00679B",
@@ -2828,7 +2853,7 @@
           "instrument_kind": "BOND_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "00751B",
@@ -2836,7 +2861,7 @@
           "instrument_kind": "BOND_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "VOO",
@@ -2844,7 +2869,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "USD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "VT",
@@ -2852,7 +2877,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "USD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "SGOV",
@@ -2860,7 +2885,7 @@
           "instrument_kind": "BOND_ETF",
           "quote_currency": "USD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "5ea009791bd09360dbab44661ce26dba4b8a765c2c5277ff680846bc00b5d6f0"
+          "source_sha256": "a2e62cae2dc88f9e113fa7295552508f62c3e49c404a8d9a0d4d7f7b922e4dc0"
         },
         {
           "stock_code": "GOOG",
@@ -2868,7 +2893,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "772aa3b0b792a591a3710d1570be6dc6926fe58afa3ae2502835ccb889da96f7"
+          "source_sha256": "64ba74f1534f4004383a8754d9dfa94e1ee171b9ce9cda017d009496182c4be8"
         },
         {
           "stock_code": "GOOGL",
@@ -2876,7 +2901,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "772aa3b0b792a591a3710d1570be6dc6926fe58afa3ae2502835ccb889da96f7"
+          "source_sha256": "64ba74f1534f4004383a8754d9dfa94e1ee171b9ce9cda017d009496182c4be8"
         },
         {
           "stock_code": "MSFT",
@@ -2884,7 +2909,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "772aa3b0b792a591a3710d1570be6dc6926fe58afa3ae2502835ccb889da96f7"
+          "source_sha256": "64ba74f1534f4004383a8754d9dfa94e1ee171b9ce9cda017d009496182c4be8"
         },
         {
           "stock_code": "AVGO",
@@ -2892,7 +2917,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "772aa3b0b792a591a3710d1570be6dc6926fe58afa3ae2502835ccb889da96f7"
+          "source_sha256": "64ba74f1534f4004383a8754d9dfa94e1ee171b9ce9cda017d009496182c4be8"
         },
         {
           "stock_code": "NVDA",
@@ -2900,7 +2925,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "772aa3b0b792a591a3710d1570be6dc6926fe58afa3ae2502835ccb889da96f7"
+          "source_sha256": "64ba74f1534f4004383a8754d9dfa94e1ee171b9ce9cda017d009496182c4be8"
         },
         {
           "stock_code": "AAPL",
@@ -2908,7 +2933,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "772aa3b0b792a591a3710d1570be6dc6926fe58afa3ae2502835ccb889da96f7"
+          "source_sha256": "64ba74f1534f4004383a8754d9dfa94e1ee171b9ce9cda017d009496182c4be8"
         },
         {
           "stock_code": "AMZN",
@@ -2916,7 +2941,7 @@
           "instrument_kind": "STOCK",
           "quote_currency": "USD",
           "source_document": "docs/NAMED_DEEP_DRAWDOWN.md",
-          "source_sha256": "772aa3b0b792a591a3710d1570be6dc6926fe58afa3ae2502835ccb889da96f7"
+          "source_sha256": "64ba74f1534f4004383a8754d9dfa94e1ee171b9ce9cda017d009496182c4be8"
         }
       ],
       "final_report_composition": {
@@ -2958,6 +2983,27 @@
       "freeze_on_anchor_break": true,
       "new_wave_requires_closed_prior_evidence": true
     },
+    "self_managed_funding_d238": {
+      "decision": "D-238",
+      "enabled": true,
+      "accepted_date": "2026-12-01",
+      "twd_total_deposit_floor_twd_2026_real": 3050000,
+      "floor_composition": "800000 emergency term deposit + 3 x 750000 living reserve; TWD term plus demand deposits across all own banks; inflation-indexed by the existing D-150 daily basis; D-224 qualified bear deployment of up to 750000 from verified living term deposits can lower it to 2300000",
+      "d218_approved_wave_required": false,
+      "d218_stage_budget_required": false,
+      "d218_stabilization_basis": "D198_TWENTY_COMPLETED_SESSION_OBSERVATION",
+      "topup_execution_account": {"broker": "國泰證券", "subaccount": "HIGH_DIVIDEND_TOPUP"},
+      "topup_stop_rule": "CURRENT_WEIGHT_AT_OR_ABOVE_TARGET",
+      "topup_regime_blocks_only_when_verified": ["DEFENSIVE", "REBALANCE_BEAR_WINDOW"],
+      "pending_orders_self_managed": true,
+      "pending_orders_never_required_all_legs_d239": true,
+      "scheduled_dca_self_managed": true,
+      "self_managed_reminder": "如有未成交掛單或當月未扣款定期定額，請自行扣除",
+      "subaccount_00865B_basis": "ASSET_SNAPSHOT_BROKER_HOLDINGS",
+      "subaccount_00865B_broker_roles": {"國泰證券": "EMERGENCY", "富邦證券": "STRATEGIC"},
+      "missing_broker_row_is_not_zero": true,
+      "local_api_blocked_override": false
+    },
     "voo_bridge_d220": {
       "decision": "D-220",
       "enabled": true,
@@ -2988,7 +3034,7 @@
       "settlement_sessions": 2,
       "retag_existing_core_prohibited": true,
       "local_api_blocked_override": false,
-      "new_build_cutoff": "2028-06-30",
+      "new_build_cutoff": "2028-12-31",
       "post_cutoff": "retain and conditionally convert existing bridge; no assumed completion or forced trade",
       "calculator": "scripts/voo_bridge.py",
       "runtime_scope": "saved-evidence budget diagnostics; exact supported business API capacity remains required for executable report quantities",
@@ -3046,6 +3092,24 @@
       "bear_emergency_etf_cap_twd": 400000,
       "bear_living_term_2026_real": 750000
     },
+    "named_high_zone_exit_d235": {
+      "enabled": true,
+      "decision": "D-235",
+      "effective_date": "2026-11-26",
+      "symbol": "2881",
+      "market": "台股",
+      "minimum_week52_position_inclusive": 0.95,
+      "require_distribution_adjusted": true,
+      "radar_actions": [
+        "HOLD",
+        "HOLD_CAUTION",
+        "EXIT_CANDIDATE",
+        "REDUCE_CANDIDATE"
+      ],
+      "first_batch_disallow_small_clear": true,
+      "pause_outside_high_zone": true,
+      "requires_llm_adoption": true
+    },
     "named_cash_rotation_d223": {
       "decision": "D-223",
       "enabled": true,
@@ -3055,7 +3119,7 @@
       "buy_symbol": "00881",
       "total_buy_budget_twd": "400000",
       "budget_includes_buy_fees": true,
-      "budget_includes_pending_orders": true,
+      "budget_includes_pending_orders": false,
       "budget_includes_immutable_reservations": true,
       "sell_symbol": "2881",
       "retained_symbols": [
@@ -3088,7 +3152,7 @@
     "considered": false,
     "modeled": false,
     "decision": "D-129",
-    "note": "Part-time work is not part of the retirement plan; D-152 compares retirement dates, starting with 2027-06-30 and 2028-04-15."
+    "note": "Retirement is fixed at 2028-06-30. The plan excludes part-time work. D-152 compares later hypothetical dates for sensitivity only."
   },
   "sources": [
     "https://www.bli.gov.tw/0109847.html",
@@ -3101,9 +3165,11 @@
     "taiwan_dividend_combined_credit_cap": 80000,
     "taiwan_dividend_method": "Compare official combined progressive taxation plus the 8.5% credit against 28% separate taxation and select the lower result.",
     "confirmed_other_personal_income_twd": 0,
-    "confirmed_other_personal_income_scope": "Full retirement years without salary; not the 2027 salary tax year.",
-    "tax_year_2027_salary_twd": 1348500,
-    "tax_year_2027_salary_withholding_twd": 134850,
+    "confirmed_other_personal_income_scope": "Full retirement years without salary. The 2027 and 2028 tax years include salary.",
+    "tax_year_2027_salary_twd": 2187000,
+    "tax_year_2027_salary_withholding_twd": 218700,
+    "tax_year_2028_salary_twd": 1369500,
+    "tax_year_2028_salary_withholding_twd": 136950,
     "tax_year_2027_planning_basis": "Dated full-year gross salary less voluntary pension contributions; withholding is a prepayment. 2026 statutory brackets and deductions remain planning proxies until each future year is announced.",
     "personal_exemption_under_70_twd": 101000,
     "personal_exemption_age_70_or_older_twd": 151500,
@@ -3128,7 +3194,7 @@
     "trade_cost_policy": "Deduct actual modeled commissions, Taiwan ETF sale tax and conservative post-2026 bond ETF sale tax from withdrawals, rebalancing, bear rotations and labor-retirement purchases.",
     "refresh_rule": "Recalculate tax after every large disposal and every semiannual review; thresholds and enacted bond-ETF tax law override these assumptions."
   },
-  "decision": "D-234",
+  "decision": "D-236",
   "global_market_cap_boundary_policy": {
     "decision": "D-143",
     "normal_max_rank": 10,
@@ -3149,7 +3215,7 @@
     "00882_overseas_income_uses_actual_notice": true
   },
   "simulation_contract": {
-    "decision": "D-234",
+    "decision": "D-236",
     "annual_spending_retirement_to_age_75": 750000,
     "annual_spending_age_75_to_age_80": 700000,
     "annual_spending_age_80_to_age_90": 1400000,
@@ -3246,8 +3312,8 @@
       "basis": "One calendar-year draw shared by all dated periods, asset purchasing power, pension and tax conversion. Cash/bond nominal returns are deflated by this same path."
     },
     "retirement_comparison": {
-      "current_date": "2027-06-30",
-      "first_alternative": "2028-04-15",
+      "current_date": "2028-06-30",
+      "first_alternative": "2029-04-15",
       "search_later_if_needed": true,
       "annual_stage_1_living_spend_retirement_to_age_75_twd": 750000,
       "primary_guardrail_enabled": false,
@@ -3258,8 +3324,7 @@
       "lump_sum_basis": "TWD 3000000 is the August 2026 nominal account balance. Add dated employer and user 6% contributions from the canonical payroll ledger, including March raises and the prorated final month; use the 1.7108% simple-interest planning proxy through application. The single cash receipt follows the age-60 and application-plus-30-days rule, not a fixed 2030-10-15 payment date.",
       "salary_funded_dca": "Keep existing salary-funded contributions until each target is met or the scenario retirement date; comparison does not move accepted portfolio transition checkpoints.",
       "requested_dates": [
-        "2027-06-30",
-        "2028-04-15",
+        "2028-06-30",
         "2029-04-15",
         "2030-04-15",
         "2031-04-15"
@@ -3271,14 +3336,14 @@
     "bull_window_locks_one_release_budget": true,
     "target_reference_price_close_fallback_d190": "Formal reruns value unheld positive-target symbols from /api/quotes/one. A 9090 Requirement-165 CLOSE_FALLBACK row (source=STOCK_PRICE_HISTORY, updatedAt null) is accepted only when its tradingDate equals the latest calendar session on or before the snapshot date, and is recorded with provenance LATEST_SESSION_CLOSE_FALLBACK_D190. It is a simulation valuation only; daily limit prices, trading signals, premium/discount and executable prices never accept CLOSE_FALLBACK.",
     "allocation_audit_20261114": {
-      "retirement_date": "2027-06-30",
-      "allocation_review_date": "2028-06-30",
+      "retirement_date": "2028-06-30",
+      "allocation_review_date": "2028-12-31",
       "all_funds_completion_includes_all_securities_and_cash": true,
       "bear_exceptions_count_as_calendar_unfinished": true,
       "qualification_probability_is_assumption": true,
       "daily_policy_equivalence": false,
       "model_patch": "D214 target correction; D216 monthly core retention; overdue VOO requires simulated qualification; all-funds completion separate from legacy rotation completion",
-      "transition_end": "2028-06-30 observation cutoff; any paused/unfilled residues remain unfinished. No assumed post-cutoff extension or automatic fill.",
+      "transition_end": "2028-12-31 observation cutoff; any paused/unfilled residues remain unfinished. No assumed post-cutoff extension or automatic fill.",
       "accepted_allocation_change": "D-222 supersedes D-220 final targets. Reference equity56.53/bonds26.47/cash17 are baseline only; fixed-real reserve3.85M replaces cash17, both excess/shortfall allocated by same-round market evidence among VOO/0050/00881. Four dividend funds target13.33333333%, cap17%; 00919 2.5%,009826 2.16666667%. Legacy aggregate-reserve model is not a formal D-222 allocation projection."
     },
     "reserve_allocation_d222": {

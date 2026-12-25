@@ -94,7 +94,13 @@ class TransitionLedger:
         self.costs = np.zeros(paths)
         self.turnover = np.zeros(paths)
         self.session = 0
-        self.extended = np.ones(self.units.shape, dtype=bool)
+        # Fixed policy dates also apply in later retirement-date sensitivities.
+        window = inputs["execution_policy"]["retirement_transition_policy"]
+        self.retirement_checkpoint = dt.date.fromisoformat(window["final_certification_date"])
+        self.transition_start = dt.date.fromisoformat(window["start_date"])
+        self.transition_end = dt.date.fromisoformat(window["conditional_extension_end"])
+        self.after_transition = self.transition_end + dt.timedelta(days=1)
+        self.extended = np.zeros(self.units.shape, dtype=bool)
         self.checkpoints = {}
         self.max_bond_daily_lots = 0
         self.max_bond_weekly_lots = 0
@@ -172,8 +178,8 @@ class TransitionLedger:
 
     def rotation_floor(self, date):
         cfg = self.inputs["execution_policy_overrides"]["rotation_equity_floor_d141"]
-        active = np.full(self.n, date <= dt.date(2028, 6, 30))
-        if date >= dt.date(2027, 7, 1):
+        active = np.full(self.n, date <= dt.date.fromisoformat(cfg["active_end"]))
+        if date > dt.date.fromisoformat(cfg["pre_retirement_end"]):
             active &= ~self.rotation_completed
         return np.where(active, cfg["pre_retirement_rotation_equity_floor"], cfg["ordinary_rebalancing_band"][0])
 
@@ -410,6 +416,8 @@ class TransitionLedger:
         Normalized target gaps proxy candidate ordering, without live D-195
         prices or the D-196 two-lot/day, six-lot/week execution ceilings.
         """
+        if date > self.transition_end:
+            return
         columns=[self.codes.index(c) for c in ("00865B","00719B","00697B")]
         commission=.001425 if deduct_costs else 0.
         lots=np.zeros(self.n,dtype=int)
@@ -427,7 +435,7 @@ class TransitionLedger:
                 gap=np.maximum(total*self.weights[j]-self.values[:,j],0)
                 self.bond_buy_stopped[code] |= gap<1.
                 gate=qualified_buy[:,j]&~self.bond_buy_stopped[code]&(self.execution_fx()<=33.)&(gap>=lot)&(available>=lot*(1+commission))&(assets.sum(axis=1)>0)
-                if date>=dt.date(2028,1,1):gate &= self.extended[:,j]
+                if date >= self.transition_start: gate &= self.extended[:, j]
                 if bear_reserved is not None:gate &= ~bear_reserved
                 if code=="00697B":
                     gate &= self.values[:,j]+lot<=.30*(assets[:,1]+lot)+1e-8
@@ -460,7 +468,7 @@ class TransitionLedger:
         debits. They therefore occupy the same month budget before strategic
         opportunities. These are scenario sessions, never forecast holidays.
         """
-        if date >= dt.date(2028, 7, 1):
+        if date > self.transition_end:
             return
         self.sync(assets)
         commission = .001425 if deduct_costs else 0.
@@ -476,6 +484,9 @@ class TransitionLedger:
                 uniforms[:,ordinary,:]=self.rng.random((self.n,len(ordinary),2))
                 qualified_buy = uniforms[:, :, 0] < probability
                 qualified_sell = uniforms[:, :, 1] < probability
+                if execution_date >= self.transition_start:
+                    qualified_buy &= self.extended
+                    qualified_sell &= self.extended
                 weekly_bond_before = self.buy_count[:, [self.codes.index(c) for c in self.bond_buy_stopped]].sum(axis=1).copy()
             self.deploy_overdue_reserve(assets, reserve, required_cash, commission, paused,
                 evidence_ok=qualified_buy[:, self.codes.index("VOO")])
@@ -499,8 +510,6 @@ class TransitionLedger:
                 gate = qualified_buy[:, j] & (assets.sum(axis=1)>0) & ~paused
                 if code not in {"VOO", "VT", "SGOV", "009826"}:
                     gate &= self.session - self.last_trade[:, j] >= 5
-                if date >= dt.date(2028, 1, 1):
-                    gate &= self.extended[:, j]
                 if code == "009826" and execution_date < dt.date(2026, 11, 2):
                     gate[:] = False
                 locked = self.stock_reserve + self.bond_reserve + self.pending_stock + self.pending_bond
@@ -562,8 +571,6 @@ class TransitionLedger:
                     continue
                 bucket = self.bucket[j]
                 gate = qualified_sell[:, j] & (self.session - self.last_trade[:, j] >= 5) & (assets.sum(axis=1)>0)
-                if date >= dt.date(2028, 1, 1):
-                    gate &= self.extended[:, j]
                 if code == "009826":
                     buyers=(self.bucket==0)&(self.weights>0)&(np.arange(len(self.codes))!=j)
                     gate &= np.any(qualified_buy[:,buyers] & (gaps[:,buyers]>1000),axis=1)
@@ -619,16 +626,12 @@ class TransitionLedger:
                 self.last_trade[hit, j] = self.session
                 self.tranche_count[hit, j] += 1
             self.session += 1
-            if execution_date >= dt.date(2027, 7, 1):
+            if execution_date >= self.transition_start:
                 total = assets.sum(axis=1) + reserve
                 managed = np.array([c not in {"VOO", "SGOV", "24B2"} and c not in voo_bridge_proxy.ALIASES for c in self.codes])
                 complete = np.abs(self.values - total[:, None] * self.weights) <= total[:, None] * self.config["transition_completion_tolerance_total_weight"]
                 complete[:, self.weights == 0] = self.units[:, self.weights == 0] < 1
                 self.rotation_completed |= np.all(complete[:, managed], axis=1)
-        if date < dt.date(2028, 1, 1) <= end_date:
-            total = assets.sum(axis=1) + reserve
-            self.extended = (np.abs(self.values - total[:, None] * self.weights) > np.maximum(total[:, None] * .01, 1000))
-            self.extended[:, self.weights == 0] = self.units[:, self.weights == 0] >= 1
 
     def record(self, label, assets, reserve):
         total = assets.sum(axis=1) + reserve
@@ -638,6 +641,11 @@ class TransitionLedger:
         complete_by_code = np.abs(deviation) <= self.config["transition_completion_tolerance_total_weight"]
         complete_by_code[:, self.weights == 0] = self.units[:, self.weights == 0] < 1
         complete = np.all(complete_by_code[:, managed], axis=1)
+        if label == self.retirement_checkpoint.isoformat() and label not in self.checkpoints:
+            # Lock eligibility per path and security. Later drift cannot reopen a
+            # position that was already reconciled on the retirement date.
+            self.extended = ~complete_by_code
+            self.rotation_completed |= complete
         allocation_complete_by_code = complete_by_code.copy()
         if "24B2" in self.codes:
             allocation_complete_by_code[:, self.codes.index("24B2")] = True  # retained until a verified cash shortfall, not a forced zero-target exit

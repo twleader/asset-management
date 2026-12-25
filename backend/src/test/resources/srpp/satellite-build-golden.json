@@ -1,5 +1,5 @@
 {
-  "calculatorSha256": "16fb30de344493be599d89541f0f76ee985bcd64996dada819bf0f701aad4a2d",
+  "calculatorSha256": "711c187fd1d667ae6da89470a3c11878d13a5d43d45614ea400f0d3099de70cd",
   "cases": [
     {
       "expected": {
@@ -333,26 +333,26 @@
           "max_lots_per_day": 3,
           "max_lots_per_week": 6,
           "month_amount_twd": 0.0,
-          "month_start": "2027-07-01",
+          "month_start": "2028-12-01",
           "monthly_baseline_twd_effective": 140000.0,
           "monthly_cap_twd_effective": 210000.0,
-          "post_buy_weight": 0.0004901916702534789,
+          "post_buy_weight": 0.0014705750107604364,
           "reference_basis": "ASK1",
           "reference_price": 10.08,
           "stop_at_weight": 0.02,
           "total_assets_twd": 20563384.92,
           "week_lots": 0.0,
-          "week_start": "2027-06-28"
+          "week_start": "2028-12-25"
         },
-        "lots": 0,
+        "lots": 3,
         "places_orders": false,
         "reasons": [
-          "BUILD_WINDOW_CLOSED"
+          "WITHIN_PACE_AND_TARGET"
         ],
-        "shares": 0,
-        "status": "BUILD_ZERO",
+        "shares": 3000,
+        "status": "BUILD_LOT_CEILING",
         "stock_code": "009826",
-        "trading_date": "2027-07-01"
+        "trading_date": "2028-12-31"
       },
       "input": {
         "held_value_twd": 0.0,
@@ -366,16 +366,81 @@
           "market": "台股",
           "price": 10.08,
           "stockCode": "009826",
-          "tradingDate": "2027-07-01"
+          "tradingDate": "2028-12-31"
         },
         "total_assets_twd": 20563384.92,
-        "trading_date": "2027-07-01",
+        "trading_date": "2028-12-31",
         "transactions": {
           "records": [],
           "selection": {
-            "end": "2027-07-01",
+            "end": "2028-12-31",
             "mode": "DATE_RANGE",
-            "start": "2027-06-28",
+            "start": "2028-12-01",
+            "year": null
+          }
+        },
+        "usd_twd_rates": [
+          32.69
+        ]
+      },
+      "kind": "009826",
+      "name": "build_window_last_day"
+    },
+    {
+      "expected": {
+        "decision": "D-222",
+        "evidence": {
+          "day_lots": 0.0,
+          "fx_halved": false,
+          "fx_month_max_mid": 32.69,
+          "fx_status": "VERIFIED",
+          "held_value_twd": 0.0,
+          "max_lots_per_day": 3,
+          "max_lots_per_week": 6,
+          "month_amount_twd": 0.0,
+          "month_start": "2029-01-01",
+          "monthly_baseline_twd_effective": 140000.0,
+          "monthly_cap_twd_effective": 210000.0,
+          "post_buy_weight": 0.0004901916702534789,
+          "reference_basis": "ASK1",
+          "reference_price": 10.08,
+          "stop_at_weight": 0.02,
+          "total_assets_twd": 20563384.92,
+          "week_lots": 0.0,
+          "week_start": "2029-01-01"
+        },
+        "lots": 0,
+        "places_orders": false,
+        "reasons": [
+          "BUILD_WINDOW_CLOSED"
+        ],
+        "shares": 0,
+        "status": "BUILD_ZERO",
+        "stock_code": "009826",
+        "trading_date": "2029-01-01"
+      },
+      "input": {
+        "held_value_twd": 0.0,
+        "quote": {
+          "askLevels": [
+            {
+              "price": 10.08,
+              "size": 1000
+            }
+          ],
+          "market": "台股",
+          "price": 10.08,
+          "stockCode": "009826",
+          "tradingDate": "2029-01-01"
+        },
+        "total_assets_twd": 20563384.92,
+        "trading_date": "2029-01-01",
+        "transactions": {
+          "records": [],
+          "selection": {
+            "end": "2029-01-01",
+            "mode": "DATE_RANGE",
+            "start": "2028-12-01",
             "year": null
           }
         },
@@ -2416,7 +2481,72 @@
           "max_shares_per_week": 15,
           "min_shares_per_order": 5,
           "month_amount_twd": 0.0,
-          "month_start": "2027-07-01",
+          "month_start": "2028-12-01",
+          "monthly_baseline_twd_effective": 53333.0,
+          "monthly_cap_twd_effective": 80000.0,
+          "post_buy_weight": 0.015408279202482868,
+          "reference_basis": "ASK1",
+          "reference_price_usd": 150.0,
+          "share_value_twd": 4875.0,
+          "spot_selling_rate": 32.5,
+          "stop_at_weight": 0.025,
+          "total_assets_twd": 20942182.82,
+          "us_session_date": "2028-12-29",
+          "week_shares": 0.0,
+          "week_start": "2028-12-25"
+        },
+        "places_orders": false,
+        "reasons": [
+          "WITHIN_PACE_AND_TARGET"
+        ],
+        "shares": 5,
+        "status": "BUILD_SHARE_CEILING",
+        "stock_code": "VT",
+        "trading_date": "2028-12-31"
+      },
+      "input": {
+        "held_value_twd": 298308.0,
+        "quote": {
+          "market": "美股",
+          "price": 149.9,
+          "sellPrice": 150.0,
+          "stockCode": "VT",
+          "tradingDate": "2028-12-29"
+        },
+        "spot_selling_rate": 32.5,
+        "total_assets_twd": 20942182.82,
+        "trading_date": "2028-12-31",
+        "transactions": {
+          "records": [],
+          "selection": {
+            "end": "2028-12-31",
+            "mode": "DATE_RANGE",
+            "start": "2028-12-01",
+            "year": null
+          }
+        },
+        "us_session_date": "2028-12-29",
+        "usd_twd_rates": [
+          32.4
+        ]
+      },
+      "kind": "VT",
+      "name": "build_window_last_day"
+    },
+    {
+      "expected": {
+        "decision": "D-234",
+        "evidence": {
+          "day_shares": 0.0,
+          "fx_halved": false,
+          "fx_month_max_mid": 32.4,
+          "fx_status": "VERIFIED",
+          "held_value_twd": 298308.0,
+          "max_shares_per_day": 5,
+          "max_shares_per_week": 15,
+          "min_shares_per_order": 5,
+          "month_amount_twd": 0.0,
+          "month_start": "2029-01-01",
           "monthly_baseline_twd_effective": 53333.0,
           "monthly_cap_twd_effective": 80000.0,
           "post_buy_weight": 0.014244360416675992,
@@ -2426,9 +2556,9 @@
           "spot_selling_rate": 32.5,
           "stop_at_weight": 0.025,
           "total_assets_twd": 20942182.82,
-          "us_session_date": "2026-11-20",
+          "us_session_date": "2028-12-29",
           "week_shares": 0.0,
-          "week_start": "2027-06-28"
+          "week_start": "2029-01-01"
         },
         "places_orders": false,
         "reasons": [
@@ -2437,7 +2567,7 @@
         "shares": 0,
         "status": "BUILD_ZERO",
         "stock_code": "VT",
-        "trading_date": "2027-07-01"
+        "trading_date": "2029-01-01"
       },
       "input": {
         "held_value_twd": 298308.0,
@@ -2446,21 +2576,21 @@
           "price": 149.9,
           "sellPrice": 150.0,
           "stockCode": "VT",
-          "tradingDate": "2026-11-20"
+          "tradingDate": "2028-12-29"
         },
         "spot_selling_rate": 32.5,
         "total_assets_twd": 20942182.82,
-        "trading_date": "2027-07-01",
+        "trading_date": "2029-01-01",
         "transactions": {
           "records": [],
           "selection": {
-            "end": "2027-07-01",
+            "end": "2029-01-01",
             "mode": "DATE_RANGE",
-            "start": "2027-06-28",
+            "start": "2028-12-01",
             "year": null
           }
         },
-        "us_session_date": "2026-11-20",
+        "us_session_date": "2028-12-29",
         "usd_twd_rates": [
           32.4
         ]
@@ -3305,7 +3435,7 @@
           "stop_at_weight": 0.025,
           "tool": "execution_policy.py --global-build-vt",
           "whole_shares_only": true,
-          "window": "2026-11-23 to 2027-06-30"
+          "window": "2026-11-23 to 2028-12-31"
         },
         "quote": {
           "market": "美股",
@@ -5084,7 +5214,7 @@
       "pace_state_unverified_lots": 0,
       "stop_at_weight": 0.02,
       "tool": "execution_policy.py --global-build-009826",
-      "window": "2026-11-02 to 2027-06-30"
+      "window": "2026-11-02 to 2028-12-31"
     },
     "VT": {
       "baseline_note": "Steven 2026-11-22: about NT$225,000 gap to the 2.5% target; monthly cap raised to NT$80,000 so one 5-share order fits after the US$350 debit, baseline NT$53,333 keeps cap = 1.5 x baseline as for 009826.",
@@ -5110,7 +5240,7 @@
       "stop_at_weight": 0.025,
       "tool": "execution_policy.py --global-build-vt",
       "whole_shares_only": true,
-      "window": "2026-11-23 to 2027-06-30"
+      "window": "2026-11-23 to 2028-12-31"
     }
   },
   "schema": "SATELLITE_BUILD_ORIGINAL_SRPP_GOLDEN_V1"

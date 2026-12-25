@@ -49,7 +49,7 @@ class SrppReportExtraCaptureAdapterTest {
         for(String code:bonds){JsonNode body=capture.sources().path("market:台股:"+code);assertThat(body.path("quote")).isEqualTo(frozen.path("quote:"+code).path("rawQuote"));verify(history,times(1)).findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc(eq(code),eq("台股"),eq(LocalDate.parse("2026-10-08").minusDays(730)),eq(LocalDate.parse("2026-10-07")));assertThat(body.path("daily")).isEqualTo(frozen.path("daily:"+code));assertThat(body.path("priceOnlyBasis").asText()).isEqualTo("TW_SPLIT_STOCK_PRICE");assertThat(body.path("usdFxPurchase").toString()).isEqualTo("{\"evaluated\":false}");verify(dividends,times(1)).findByStockSinceYear(eq(code),anyString(),anyInt());verify(radar,never()).getStockDetailForOwner(anyLong(),eq(code),anyString());verify(indicators,never()).indicatorSeries(eq(code),anyString(),any(),any());verify(market,never()).getQuoteDetail(eq(code),anyString());}
         verify(market,times(550)).isTwReportTradingDayCachedOnly(any(),eq(LocalDate.parse("2026-10-08")));verify(market,times(550)).isTradingDayCachedOnly(eq("美股"),any());verify(market,never()).isTradingDayCachedOnly(eq("台股"),any());assertThat(capture.sourceVector().path("dca-identity").path("validation").asText()).isEqualTo("UNAVAILABLE");Set<String> sourceIds=new TreeSet<>(),vectorIds=new TreeSet<>();capture.sources().fieldNames().forEachRemaining(sourceIds::add);capture.sourceVector().fieldNames().forEachRemaining(vectorIds::add);assertThat(vectorIds).isEqualTo(sourceIds);
     }    @Test void validCompositeCanBeVerifiedAndMissingIdentityOrCalendarStaysUnknown()throws Exception{
-        ObjectMapper mapper=new ObjectMapper();ObjectNode body=mapper.createObjectNode();body.put("symbol","00713").put("market","台股").put("calendarVerified",true);body.putArray("completedSessions").add("2026-10-07");body.putArray("daily").addObject().put("tradingDate","2026-10-07").put("trusted",true).put("closePrice","50");body.putArray("dividends");body.putArray("indicators").addObject().put("tradingDate","2026-10-07");body.putObject("nav").put("nav","50");ObjectNode book=body.putObject("book");book.put("available",true);for(int i=0;i<5;i++)book.withArray("levels").addObject().put("askPrice","50");body.putObject("quote").put("stockCode","00713").put("market","台股").put("source","FUBON_LIVE_CACHE").put("quoteStatus","LIVE").put("closed",false).put("price","50").put("updatedAt","2026-10-08T04:00:00Z").put("tradingDate","2026-10-08");ObjectNode radar=body.putObject("radar");radar.put("ruleVersion","CURRENT").put("actionPolicyVersion","EVIDENCE_GATE_V1").put("generatedAt","2026-10-08T04:00:00Z");radar.putObject("stock").put("stockCode","00713").put("market","台股").put("asOfDate","2026-10-08").put("dataComplete",true);Instant at=Instant.parse("2026-10-08T04:01:00Z");assertThat(SrppReportExtraCaptureAdapter.assess(body,LocalDate.parse("2026-10-08"),at)).isEqualTo(new SrppReportExtraCaptureAdapter.SourceQuality("COMPLETE","VERIFIED"));((ObjectNode)body.path("quote")).put("market","美股");assertThat(SrppReportExtraCaptureAdapter.assess(body,LocalDate.parse("2026-10-08"),at).validation()).isEqualTo("UNAVAILABLE");body.put("calendarVerified",false);assertThat(SrppReportExtraCaptureAdapter.assess(body,LocalDate.parse("2026-10-08"),at).coverage()).isEqualTo("NONE");
+        ObjectMapper mapper=new ObjectMapper();ObjectNode body=mapper.createObjectNode();body.put("symbol","00713").put("market","台股").put("calendarVerified",true);body.putArray("completedSessions").add("2026-10-07");body.putArray("daily").addObject().put("tradingDate","2026-10-07").put("trusted",true).put("closePrice","50");body.putArray("dividends");body.putArray("indicators").addObject().put("tradingDate","2026-10-07");body.putObject("nav").put("nav","50");ObjectNode book=body.putObject("book");book.put("available",true);for(int i=0;i<5;i++)book.withArray("levels").addObject().put("askPrice","50");body.putObject("quote").put("stockCode","00713").put("market","台股").put("source","FUBON_LIVE_CACHE").put("quoteStatus","LIVE").put("closed",false).put("price","50").put("updatedAt","2026-10-08T04:00:00Z").put("tradingDate","2026-10-08");ObjectNode radar=body.putObject("radar");radar.put("ruleVersion","CURRENT").put("actionPolicyVersion","EVIDENCE_GATE_V1").put("generatedAt","2026-10-08T04:00:00Z");radar.putObject("stock").put("stockCode","00713").put("market","台股").put("asOfDate","2026-10-08").put("dataComplete",true);Instant at=Instant.parse("2026-10-08T04:01:00Z");assertThat(SrppReportExtraCaptureAdapter.assess(body,LocalDate.parse("2026-10-08"),at,SrppReportFixtures.AUTHORITY.model())).isEqualTo(new SrppReportExtraCaptureAdapter.SourceQuality("COMPLETE","VERIFIED"));((ObjectNode)body.path("quote")).put("market","美股");assertThat(SrppReportExtraCaptureAdapter.assess(body,LocalDate.parse("2026-10-08"),at,SrppReportFixtures.AUTHORITY.model()).validation()).isEqualTo("UNAVAILABLE");body.put("calendarVerified",false);assertThat(SrppReportExtraCaptureAdapter.assess(body,LocalDate.parse("2026-10-08"),at,SrppReportFixtures.AUTHORITY.model()).coverage()).isEqualTo("NONE");
     }
     @Test void verifiedCurrentYearCalendarPrefixDoesNotLoseUsableRecentSessionsAtOlderUnknownYear()throws Exception{ObjectMapper mapper=new ObjectMapper().findAndRegisterModules();PriceQueryService prices=mock(PriceQueryService.class);MarketDataService market=mock(MarketDataService.class);TradingRadarService radar=mock(TradingRadarService.class);StockPriceHistoryRepository history=mock(StockPriceHistoryRepository.class);StockDividendHistoryRepository dividends=mock(StockDividendHistoryRepository.class);TechnicalIndicatorService indicators=mock(TechnicalIndicatorService.class);when(market.isTwReportTradingDayCachedOnly(any(),any())).thenAnswer(call->{LocalDate day=call.getArgument(0);return day.getYear()==2026?Optional.of(day.getDayOfWeek().getValue()<=5):Optional.empty();});var capture=new SrppReportExtraCaptureAdapter(prices,market,radar,history,dividends,indicators,mapper).capture(7,LocalDate.parse("2026-10-08"),"12:00",Instant.now(),mapper.readTree(new DecisionPolicyAuthority().modelBytes()),mapper.createObjectNode(),mapper.createObjectNode());JsonNode body=capture.sources().path("market:台股:00865B");assertThat(body.path("calendarVerified").asBoolean()).isTrue();assertThat(body.path("lookbackComplete").asBoolean()).isFalse();assertThat(body.path("calendarCoverageStart").asText()).isEqualTo("2026-01-01");assertThat(body.path("calendarUnknownDate").asText()).isEqualTo("2025-12-31");assertThat(body.path("completedSessions").size()).isGreaterThan(20);assertThat(body.path("completedSessions").get(0).asText()).startsWith("2026-");}
 
@@ -249,7 +249,7 @@ class SrppReportExtraCaptureAdapterTest {
         assertThat(body.path("daily").size()).isEqualTo(92);
         String before = com.steven.assets.srpp.SrppJcs.hash(body);
         var partial = new SrppReportExtraCaptureAdapter.SourceQuality("PARTIAL", "VERIFIED");
-        assertThat(SrppReportExtraCaptureAdapter.assess(body, BUILD_DATE, BUILD_CAPTURE)).isEqualTo(partial);
+        assertThat(SrppReportExtraCaptureAdapter.assess(body, BUILD_DATE, BUILD_CAPTURE, SrppReportFixtures.AUTHORITY.model())).isEqualTo(partial);
         assertThat(com.steven.assets.srpp.SrppJcs.hash(body)).isEqualTo(before);
         var frame = mock(com.steven.assets.service.srpp.decision.DecisionInputCapturePort.Frozen.class);
         var facts = mock(com.steven.assets.service.srpp.decision.DecisionFacts.Input.class);
@@ -267,16 +267,16 @@ class SrppReportExtraCaptureAdapterTest {
 
         // Even if every session in the capture has a bar and all other coverage fields are supplied.
         body.withArray("completedSessions").remove(0);
-        assertThat(SrppReportExtraCaptureAdapter.assess(body, BUILD_DATE, BUILD_CAPTURE)).isEqualTo(partial);
+        assertThat(SrppReportExtraCaptureAdapter.assess(body, BUILD_DATE, BUILD_CAPTURE, SrppReportFixtures.AUTHORITY.model())).isEqualTo(partial);
         body.withObject("/radar/stock").put("dataComplete", true);
-        assertThat(SrppReportExtraCaptureAdapter.assess(body, BUILD_DATE, BUILD_CAPTURE))
+        assertThat(SrppReportExtraCaptureAdapter.assess(body, BUILD_DATE, BUILD_CAPTURE, SrppReportFixtures.AUTHORITY.model()))
                 .isEqualTo(new SrppReportExtraCaptureAdapter.SourceQuality("COMPLETE", "VERIFIED"));
     }
 
     private static void rejected(String reason, java.util.function.Consumer<ObjectNode> mutate) {
         ObjectNode body = listing();
         mutate.accept(body);
-        assertThat(SrppReportExtraCaptureAdapter.assess(body, BUILD_DATE, BUILD_CAPTURE).validation())
+        assertThat(SrppReportExtraCaptureAdapter.assess(body, BUILD_DATE, BUILD_CAPTURE, SrppReportFixtures.AUTHORITY.model()).validation())
                 .as(reason).isEqualTo("UNAVAILABLE");
     }
 
@@ -347,7 +347,7 @@ class SrppReportExtraCaptureAdapterTest {
         edge.withObject("/radar/stock").put("kValue", 0).put("dValue", 100);
         quoteTime(edge, "2026-12-16T09:04:00");
         edge.withObject("radar").put("generatedAt", "2026-12-16T01:04:00Z");
-        assertThat(SrppReportExtraCaptureAdapter.assess(edge, BUILD_DATE, BUILD_CAPTURE).validation()).isEqualTo("VERIFIED");
+        assertThat(SrppReportExtraCaptureAdapter.assess(edge, BUILD_DATE, BUILD_CAPTURE, SrppReportFixtures.AUTHORITY.model()).validation()).isEqualTo("VERIFIED");
     }
 
     private static void quoteTime(ObjectNode b, String time) {
@@ -361,11 +361,21 @@ class SrppReportExtraCaptureAdapterTest {
         assertListingBoundary("2026-11-02", 61, "VERIFIED");
         assertListingBoundary("2027-06-30", 240, "VERIFIED");
         assertListingBoundary("2027-06-30", 241, "UNAVAILABLE");
-        assertListingBoundary("2027-07-01", 240, "UNAVAILABLE");
+        assertListingBoundary("2027-07-01", 240, "VERIFIED");
+        assertListingBoundary("2028-12-31", 240, "VERIFIED");
+        assertListingBoundary("2028-12-31", 241, "UNAVAILABLE");
+        assertListingBoundary("2029-01-01", 240, "UNAVAILABLE");
+        ObjectNode old = SrppReportFixtures.AUTHORITY.model().deepCopy();
+        old.withObject("/execution_policy_overrides/global_equity_build_cadence_d141/009826").put("window","2026-11-02 to 2027-06-30");
+        assertListingBoundary("2027-07-01", 240, "UNAVAILABLE", old);
     }
 
     /** Synthetic session counts isolate numeric boundaries independently of the real calendar fixture. */
     private static void assertListingBoundary(String day, int count, String expected) {
+        assertListingBoundary(day, count, expected, SrppReportFixtures.AUTHORITY.model());
+    }
+
+    private static void assertListingBoundary(String day, int count, String expected, JsonNode model) {
         ObjectNode body = listing();
         LocalDate date = LocalDate.parse(day);
         Instant at = Instant.parse(day + "T01:09:00Z");
@@ -382,7 +392,7 @@ class SrppReportExtraCaptureAdapterTest {
             sessions.add(d);
             rows.add(sample.deepCopy().put("tradingDate", d));
         }
-        assertThat(SrppReportExtraCaptureAdapter.assess(body, date, at))
+        assertThat(SrppReportExtraCaptureAdapter.assess(body, date, at, model))
                 .as("day=%s, sessions=%s", day, count)
                 .isEqualTo(new SrppReportExtraCaptureAdapter.SourceQuality("PARTIAL", expected));
     }

@@ -92,7 +92,7 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
                 }
                 String id = "market:" + key;
                 sources.set(id, body);
-                SourceQuality quality = assess(body, date, at);
+                SourceQuality quality = assess(body, date, at, model);
                 source(vector, id, body, at, quality.coverage(), quality.validation());
                 continue;
             }
@@ -158,7 +158,7 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
             if(SrppZeroTargetHighZoneExitCalculator.current(model)&&m.equals("台股")&&body.path("book").isObject()){
                 ObjectNode regular=(ObjectNode)body.path("book");if(!regular.has("volumeUnit"))regular.put("volumeUnit","LOTS");if(!regular.has("bookType"))regular.put("bookType","REGULAR");
             }
-            String sourceId="market:"+key;sources.set(sourceId,body);SourceQuality quality=assess(body,date,Instant.now());source(vector,sourceId,body,at,quality.coverage(),quality.validation());
+            String sourceId="market:"+key;sources.set(sourceId,body);SourceQuality quality=assess(body,date,Instant.now(),model);source(vector,sourceId,body,at,quality.coverage(),quality.validation());
         }
         String exitKey = SrppZeroTargetHighZoneExitCalculator.STATE;
         if (strategy != null && SrppStrategyAccountRules.enabled(model)) {
@@ -306,7 +306,7 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
 
     public record SourceQuality(String coverage,String validation){}
     /** Composite validation proves captured identity and provenance; each calculator still checks its own horizon/age/gates. */
-    public static SourceQuality assess(JsonNode body,LocalDate date,Instant at){
+    public static SourceQuality assess(JsonNode body,LocalDate date,Instant at,JsonNode model){
         String symbol=body.path("symbol").asText(),market=body.path("market").asText();JsonNode quote=body.path("quote"),radar=body.path("radar"),stock=radar.path("stock");
         boolean known=body.path("calendarVerified").asBoolean()&&body.path("completedSessions").isArray()&&!body.path("completedSessions").isEmpty()&&body.path("daily").isArray()&&!body.path("daily").isEmpty();
         String expectedQuoteDate=date.toString();if("美股".equals(market)&&body.path("completedSessions").isArray()&&!body.path("completedSessions").isEmpty())expectedQuoteDate=body.path("completedSessions").get(body.path("completedSessions").size()-1).asText();
@@ -322,7 +322,7 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
                 && symbol.equals(stock.path("stockCode").asText()) && market.equals(stock.path("market").asText())
                 && expectedQuoteDate.equals(stock.path("asOfDate").asText()) && !radar.path("ruleVersion").asText().isBlank()
                 && SrppRadarPolicy.supportsVersion(radar) && validTime(radar.path("generatedAt").asText(), at)
-                && (fullRadar || verifiedListingHistory(body, date, at));
+                && (fullRadar || verifiedListingHistory(body, date, at, model));
         Set<String> sessionDates=new HashSet<>(),dailyDates=new HashSet<>();try{for(JsonNode session:body.path("completedSessions")){String day=session.asText();valid&=LocalDate.parse(day).isBefore(date)&&sessionDates.add(day);}for(JsonNode row:body.path("daily")){String day=row.path("tradingDate").asText();valid&=LocalDate.parse(day).isBefore(date)&&dailyDates.add(day)&&row.path("trusted").isBoolean()&&positive(row.path("closePrice"));if(row.hasNonNull("stockCode"))valid&=symbol.equals(row.path("stockCode").asText());if(row.hasNonNull("market"))valid&=market.equals(row.path("market").asText());}}catch(RuntimeException malformed){valid=false;}
         boolean complete=valid&&fullRadar&&body.path("lookbackComplete").asBoolean(true)&&dailyDates.containsAll(sessionDates)&&body.path("dividends").isArray()&&body.path("indicators").isArray()&&!body.path("indicators").isEmpty();if("台股".equals(market))complete&=body.path("book").path("available").asBoolean()&&body.path("book").path("levels").size()==5&&positive(body.path("nav").path("nav"));
         return new SourceQuality(!known?"NONE":complete?"COMPLETE":"PARTIAL",valid?"VERIFIED":"UNAVAILABLE");
@@ -330,12 +330,17 @@ public final class SrppReportExtraCaptureAdapter implements SrppReportExtraCaptu
 
     private static final LocalDate LISTING_009826 = LocalDate.of(2026, 8, 3);
     private static final LocalDate FIRST_BUILD_009826 = LocalDate.of(2026, 11, 2);
-    private static final LocalDate LAST_BUILD_009826 = LocalDate.of(2027, 6, 30);
 
     /** D-143 build ceiling only. Keep dataComplete=false and never claim a full radar or a verified annual MA. */
-    private static boolean verifiedListingHistory(JsonNode body, LocalDate date, Instant at) {
+    private static boolean verifiedListingHistory(JsonNode body, LocalDate date, Instant at, JsonNode model) {
         if (!"台股".equals(body.path("market").textValue()) || !"009826".equals(body.path("symbol").textValue())
-                || date.isBefore(FIRST_BUILD_009826) || date.isAfter(LAST_BUILD_009826)) return false;
+                || date.isBefore(FIRST_BUILD_009826)) return false;
+        var cadence = SrppSatelliteBuildPolicy.parse(SrppSatelliteBuildPolicy.cadence(model));
+        if (cadence.isEmpty()) return false;
+        JsonNode lots = cadence.get().policy009826();
+        String[] window = lots.path("window").textValue().split(" to ");
+        if (!FIRST_BUILD_009826.toString().equals(window[0]) || !window[0].equals(lots.path("earliest_buy_date").textValue())
+                || date.isAfter(LocalDate.parse(window[1]))) return false;
         JsonNode q = body.path("quote"), radar = body.path("radar"), stock = radar.path("stock");
         try {
             return BooleanNode.FALSE.equals(stock.path("dataComplete"))

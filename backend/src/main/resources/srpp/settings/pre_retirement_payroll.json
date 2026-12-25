@@ -3,7 +3,7 @@
   "calculation_version": "2.2.0",
   "currency": "TWD",
   "as_of_date": "2026-08-27",
-  "retirement_date": "2027-06-30",
+  "retirement_date": "2028-06-30",
   "payday_day_of_month": 15,
   "payday_convention": "Monthly 15th cash paydate. The final month earns contractual monthly salary times inclusive employment days divided by actual calendar days; earned final wages remain payable on the 15th even after retirement. Future employer settlement dates and bonus eligibility are planning assumptions.",
   "employee_profile": {

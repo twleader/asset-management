@@ -457,9 +457,34 @@ public final class SrppReportModuleCalculator {
         return "REBALANCE_BEAR_WINDOW".equals(mode) ? "BEAR" : mode;
     }
 
-    static boolean preRetirementFloor(LocalDate date, JsonNode rotation, JsonNode source) {
-        if (date.isAfter(LocalDate.parse(rotation.path("active_end").asText("2028-06-30")))) return false;
-        if (!date.isAfter(LocalDate.parse(rotation.path("pre_retirement_end").asText("2027-06-30")))) return true;
+    enum RotationPhase { PRE_RETIREMENT, TRANSITION, ORDINARY }
+
+    /** D-141 and D-236 use the same cutoffs from the frozen policy, including for historical replays. */
+    static RotationPhase rotationPhase(LocalDate date, JsonNode model) {
+        JsonNode policy = model.at("/execution_policy_overrides/rotation_equity_floor_d141");
+        String retirement = model.path("retirement_start_date").textValue();
+        LocalDate retired, end;
+        if (!policy.has("pre_retirement_end") && !policy.has("active_end") && "2027-06-30".equals(retirement)) {
+            retired = LocalDate.of(2027, 6, 30);
+            end = LocalDate.of(2028, 6, 30);
+        } else {
+            try {
+                retired = LocalDate.parse(policy.path("pre_retirement_end").asText());
+                end = LocalDate.parse(policy.path("active_end").asText());
+            } catch (DateTimeException invalid) {
+                throw new Gap("EQUITY_FLOOR_POLICY_INVALID");
+            }
+            if (!retired.isBefore(end) || !retired.toString().equals(retirement)
+                    || !end.toString().equals(model.at("/execution_policy/retirement_transition_policy/conditional_extension_end").textValue()))
+                throw new Gap("EQUITY_FLOOR_POLICY_INVALID");
+        }
+        if (!date.isAfter(retired)) return RotationPhase.PRE_RETIREMENT;
+        return date.isAfter(end) ? RotationPhase.ORDINARY : RotationPhase.TRANSITION;
+    }
+
+    static boolean preRetirementFloor(LocalDate date, JsonNode model, JsonNode source) {
+        RotationPhase phase = rotationPhase(date, model);
+        if (phase != RotationPhase.TRANSITION) return phase == RotationPhase.PRE_RETIREMENT;
         if (!source.path("rotationCompleted").isBoolean())
             throw new Gap("RECONCILED_ROTATION_COMPLETION_STATE_UNAVAILABLE");
         return !source.path("rotationCompleted").asBoolean();
@@ -509,7 +534,7 @@ public final class SrppReportModuleCalculator {
         } else {
             m.fact("bearBondCapacity",null,ZERO,"TWD");
             try {
-                boolean early = preRetirementFloor(f.facts().date(),rotation,source);
+                boolean early = preRetirementFloor(f.facts().date(),model,source);
                 BigDecimal ratio = required(early ? rotation.get("pre_retirement_rotation_equity_floor")
                         : dynamic.get("normal_equity_floor"));
                 equity = classifiedValue(f,"STOCK");
