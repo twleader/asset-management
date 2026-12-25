@@ -1,6 +1,6 @@
 # [t705] 移除銀行與券商設定的關鍵字欄位
 
-> **狀態：** 進行中
+> **狀態：** 已完成
 > **相依：** t702
 > **對應需求：** Requirement 11，Task 705 修訂段落
 
@@ -17,7 +17,7 @@
 - [x] 705.3 `BankSettingsView.vue` 與 `BrokerSettingsView.vue` 移除關鍵字欄、表單項、`splitKeywords`、送出的 `keywords` 與只供它使用的樣式。顯示名稱欄改用 `min-width`，讓表格仍填滿寬度。
 - [x] 705.4 測試：以 Testcontainers 的 PostgreSQL 驗證 changeset 移除兩欄、保留其他資料、可重跑，rollback 後內容與下表相同。另驗證新增與更新銀行、券商仍可用，回應 JSON 沒有 `keywords`，且請求帶有舊的 `keywords` 時不會失敗。
 - [x] 705.5 `db/schema.sql` 移除兩欄的定義，部署後以 `scripts/tests/schema-sql-drift-test.sh` 確認一致。
-- [ ] 705.6 部署 business-services 與 frontend。
+- [x] 705.6 部署 business-services 與 frontend。
 
 rollback 內容：
 
@@ -55,3 +55,5 @@ bash scripts/tests/schema-sql-drift-test.sh   # 部署後執行
 - 新增 `InstitutionKeywordsMigrationPostgresTest`（3 案，含實際執行 rollback 並逐列比對 12 列）與 `InstitutionControllerWebMvcTest`（4 案）。
 - 完整測試 common 4、backend 4526，失敗 0。前端 build 通過。
 - 規格與架構審查皆第 1 輪通過，由 Codex gpt-6.1-sol／high 執行。
+
+**部署（2026-12-25 22:26）**：merge `b2de8a5c`。正式資料庫兩欄已移除，8 家銀行與 4 家券商的代碼、名稱、啟用狀態雜湊與部署前相同，`schema-sql-drift-test.sh` 通過，設定 API 回應沒有 `keywords`。登入後的設定頁畫面未在瀏覽器驗證。
