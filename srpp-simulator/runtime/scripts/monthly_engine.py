@@ -346,6 +346,8 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
         upper *= target[ledger.bucket]/np.asarray(m.TARGET_WEIGHTS)[ledger.bucket]
     high_group = ledger.high_group
     global_group = np.array([c in {"009826","VT","VOO"} for c in ledger.codes])
+    # A later core purchase must not bypass the combined D-220 limit.
+    bridge_groups = ((ledger.bridge_0050_mask, ledger.bridge_0050_cap),) if ledger.bridge_enabled else ()
     codes = ledger.codes + ["TWD_term_deposits", "demand_deposits_and_cash"]
     groups = {c: ("cash_like" if c.startswith(("TWD_", "demand_")) else "funds" if c=="24B2" else "bonds" if c in bond_codes else "high_dividend" if c in high_codes else "market_growth") for c in codes}
     raw_income = np.zeros((n, len(codes)))
@@ -578,7 +580,7 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
         values=voo_bridge_proxy.cap_direct_voo_purchase(ledger,original_values,values,before.sum(axis=1)+reserve,deduct_costs)
         values, funded_cash, fees = funded_rebalance(original_values, values, before[:,2], protected,
             before.sum(axis=1)+reserve, ledger.weights,
-            ((high_group, ledger.high_cap), (global_group, GLOBAL_GROUP_CAP), (ledger.bucket == 0, .60)), deduct_costs,
+            ((high_group, ledger.high_cap), (global_group, GLOBAL_GROUP_CAP), (ledger.bucket == 0, .60)) + bridge_groups, deduct_costs,
             sell_tax_rates=transaction_tax_rates(ledger.codes, ledger.us, start))
         # The caller books the actual fees once after measuring the net legs.
         assets[:, 2] = funded_cash + fees
@@ -729,7 +731,7 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
             values, cash_after, commission = funded_rebalance(original_values, values, assets[:, 2],
                 protected, assets.sum(axis=1) + reserve, caps,
                 ((high_group, ledger.high_cap), (global_group, np.where(low, .50, GLOBAL_GROUP_CAP)),
-                 (ledger.bucket == 0, np.where(low, .70, .60))), deduct_costs)
+                 (ledger.bucket == 0, np.where(low, .70, .60))) + bridge_groups, deduct_costs)
             assets[:, 2] = cash_after
             apply_positions(values)
             labor_routes["BULL_HIGH_BONDS"] += int(bull.sum())
@@ -859,7 +861,7 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
             if enable_voo_bridge or enable_voo_fx_wait_proxy:
                 old_cost,old_turn=ledger.costs.copy(),ledger.turnover.copy()
                 voo_bridge_proxy.step(ledger,assets,reserve,end-dt.timedelta(days=1),drawdown,bull_signal,probability,living_floor,deduct_costs,
-                    tax_cover=lambda tax:tax_budget.cover(tax,start.year))
+                    tax_cover=lambda tax:tax_budget.cover(tax,start.year), tw_bear_window_active=bear_signal)
                 all_trade_cost+=ledger.costs-old_cost;all_turnover+=ledger.turnover-old_turn
                 apply_positions(ledger.values.copy())
             bond_eligible = np.array([c in {"00865B", "00719B", "00697B"} for c in ledger.codes])
@@ -959,6 +961,10 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
                         tw50_cap=upper[ledger.codes.index("0050")],pair_ratio=(1,1) if tsmc_waiver_active else (4,1))
                     proposed=voo_bridge_proxy.cap_direct_voo_purchase(ledger,values,values+allocations,total-costs,deduct_costs,applicable_cap=.42)
                     allocations=np.maximum(proposed-values,0)
+                    if ledger.bridge_enabled:
+                        j = ledger.codes.index("0050")
+                        room = voo_bridge_proxy.combined_room_0050(ledger, values, total-costs, 0.)
+                        allocations[:, j] = np.minimum(allocations[:, j], room)
                     bought = allocations.sum(axis=1)
                     scale = np.divide(bought, principal, out=np.zeros(n), where=principal > 0)
                     sale *= scale

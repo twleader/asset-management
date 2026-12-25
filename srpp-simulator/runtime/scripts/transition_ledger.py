@@ -168,6 +168,8 @@ class TransitionLedger:
         bridge = self.values[:, [self.codes.index(c) for c in voo_bridge_proxy.ALIASES]].sum(axis=1) if self.bridge_enabled and self.codes[column]=="VOO" else 0
         room = np.maximum((target * total - self.values[:, column] - bridge - (self.bridge_cash+self.bridge_pending if self.bridge_enabled and self.codes[column]=="VOO" else 0)) / (1 + target * commission), 0)
         room = np.minimum(room, np.maximum((.60 * total - assets[:, 0]) / (1 + .60 * commission), 0))
+        if self.bridge_enabled and self.codes[column] == "0050":
+            room = np.minimum(room, voo_bridge_proxy.combined_room_0050(self, self.values, total, commission))
         if self.codes[column] in {"VOO", "009826", "VT"}:
             global_mask = np.array([c in {"VOO", "009826", "VT"} for c in self.codes])
             cap = float(self.inputs["execution_policy_overrides"]["global_equity_wrapper_policy_d141"]["global_equity_group_cap"])
