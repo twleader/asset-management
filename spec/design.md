@@ -65,7 +65,7 @@ com.steven.assets/
 - `PriceQueryService`: 對 `external-materials-service` 寫入 Redis 的 live 行情做唯讀。`getLive` 保留原始 live 語意（Redis first、miss 才 fallback 最近完成日），供警示／技術指標與交易雷達規則引擎；`getDisplayPrice`／`getAllDisplayPrices` 則是公開報價與估值的防線：以可注入 `Clock` 與市場日曆解析 `DisplaySession(phase,targetTradingDate)`，開盤中回當日 Redis（`LIVE`）；盤後／盤前／非交易日的台股只回 target date 且 `close_source` 命中信任清單的列（盤後 `VERIFIED_CLOSE`，其餘 `PREVIOUS_CLOSE`），否則回空價 placeholder（`CLOSE_PENDING`），不得向前跳過缺檔拿更舊收盤冒充。`StockPriceService` 的 prices／price／live-assets、Trading Radar 使用者可見價與歷史圖最新完成格一律走此 gate
 - `HistoricalDataService`: 歷史股價與匯率資料管理；歷史回補範圍以 `stock` 主檔（含曾持有 / 觀察清單 / 警示）為主，並聯集歷史快照中的持股代號
 - `StockMasterService`: `stock` 主檔（被觀察 / 持有 / 警示標的的聯集）的唯一寫入入口。台股的名稱寫入只能由 `resolveName` 的 trusted resolver 發起，順序是已驗證的唯讀富邦 quote → 交易所 exact code/name → Yahoo exact Taiwan ticker metadata；使用者 Asset／Alert payload 不能寫或覆寫台股 master，且這些 write path 不得外呼名稱 resolver。非台股仍可走既有手動命名 policy。新標的成功 commit 後（非台股大盤 0000）以**單執行緒佇列**背景呼叫 `HistoricalDataService.backfillSingleStock(code, market, now−10y)` 觸發 10 年歷史回補；rollback 不得送出回補。動機：`HistoricalBackfillService.startupBackfill` 只在服務啟動掃描主檔回補，兩次重啟之間新增的標的會落入即時價有、走勢圖歷史只有今日一格的空窗。repository 不保留任意 `(code,market,name)` conflict overwrite escape hatch；既有名稱更新不重複回補，回補本身 idempotent。
-- `InstitutionService`: 銀行、券商、存款類型、市場類型的 CRUD、停用管理、關鍵字比對邏輯
+- `InstitutionService`: 銀行、券商、存款類型、市場類型的 CRUD、停用管理
 
 **BFF 層**（`bff/` 模組）
 - Spring Cloud Gateway：所有 `/api/*` 路由至 Backend
@@ -1068,7 +1068,6 @@ twse_index_year_end_history  (TWSE 指數年末值；Task 97 起已不使用—�
 | id | Long | PK |
 | code | String | 識別代碼（唯一，如 `fubon`） |
 | displayName | String | 顯示名稱（如 `台北富邦銀行`） |
-| keywords | String | Excel 匯入比對關鍵字，逗號分隔（如 `富邦,Fubon`） |
 | active | Boolean | 是否啟用（軟刪除用） |
 
 #### Broker（新增）
@@ -1077,7 +1076,6 @@ twse_index_year_end_history  (TWSE 指數年末值；Task 97 起已不使用—�
 | id | Long | PK |
 | code | String | 識別代碼（唯一，如 `fubon`） |
 | displayName | String | 顯示名稱（如 `富邦證券`） |
-| keywords | String | Excel 匯入比對關鍵字，逗號分隔 |
 | active | Boolean | 是否啟用（軟刪除用） |
 
 #### DepositTypeEntity（新增）
@@ -2012,22 +2010,6 @@ bondShortValue = Σ(bond.currentValue where term=SHORT)
 bondMidValue   = Σ(bond.currentValue where term=MID)
 bondLongValue  = Σ(bond.currentValue where term=LONG)
 # 不變式：bondShortValue + bondMidValue + bondLongValue == bondValue
-```
-
-### Excel 匯入流程
-
-```
-1. 讀取 .xlsx 檔案
-2. 遍歷工作表（名稱格式：YYYYMMDD）
-3. 解析日期 → 建立 AssetSnapshot
-4. 偵測格式版本（新/舊）
-5. 從資料庫載入所有啟用中的 Bank（含 keywords）
-6. 解析銀行存款行（依資料庫 keywords 動態比對 Bank）
-7. 從資料庫載入所有啟用中的 Broker（含 keywords）
-8. 解析股票持倉（格式：代號+名稱 或 代號/名稱分欄，依資料庫 keywords 動態比對 Broker）
-9. 解析基金持倉
-10. 計算並寫入總額
-11. 若同日期已存在：一律覆蓋（`overwrite` 參數設計存在於 tasks/spec 但實際 Controller 未暴露，目前行為等同 overwrite=true）
 ```
 
 ### Live 行情 tradingDate 語意（盤外刷新防呆）
@@ -14676,3 +14658,9 @@ backend 新增 `ArticlePageFetchPort`、`OvernightEvidenceStorePort`，實作分
 部署時先停 external-materials-service，再啟動 business-services 完成轉換，最後啟動新版 external-materials-service，避免舊寫入端把 UTC 牆鐘當成台北時間。
 
 **還原舊備份。** v1.182.0 執行前的備份含舊欄位型別，線上還原會拒絕，須離線處理：停止 external-materials-service、bff、fubon-broker-service 與 business-services，以主機的 `pg_restore` 還原，啟動新版 business-services 完成轉換並核對欄位型別，再啟動其他服務。離線還原後的轉換時刻為當次啟動時間，因此先前的備份之後都只能離線還原，請在完成後立即建立一份新備份。
+
+## Task 705 移除銀行與券商的關鍵字
+
+`keywords` 只供已移除的 Excel 匯入比對使用（Task 702）。entity、`InstitutionDto`、`InstitutionService`、`DataInitializer` 與兩個設定頁一併移除，BFF 為透傳，不需修改。
+
+v1.183.0 以 `DROP COLUMN IF EXISTS` 移除 `bank.keywords` 與 `broker.keywords`。移除前 8 家銀行與 4 家券商的內容全為系統預設值，rollback 依 `code` 寫回。線上還原 v1.183.0 之前的備份會帶回此欄，它允許 null 且程式不讀取，不影響執行；備份中的 changeset 紀錄也會一併還原，下次啟動時再次移除。

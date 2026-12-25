@@ -791,8 +791,7 @@ CREATE TABLE public.bank (
     id bigint NOT NULL,
     active boolean NOT NULL,
     code character varying(50) NOT NULL,
-    display_name character varying(50) NOT NULL,
-    keywords character varying(200)
+    display_name character varying(50) NOT NULL
 );
 
 
@@ -899,8 +898,7 @@ CREATE TABLE public.broker (
     id bigint NOT NULL,
     active boolean NOT NULL,
     code character varying(50) NOT NULL,
-    display_name character varying(50) NOT NULL,
-    keywords character varying(200)
+    display_name character varying(50) NOT NULL
 );
 
 
