@@ -14676,3 +14676,9 @@ backend 新增 `ArticlePageFetchPort`、`OvernightEvidenceStorePort`，實作分
 `keywords` 只供已移除的 Excel 匯入比對使用（Task 702）。entity、`InstitutionDto`、`InstitutionService`、`DataInitializer` 與兩個設定頁一併移除，BFF 為透傳，不需修改。
 
 v1.183.0 以 `DROP COLUMN IF EXISTS` 移除 `bank.keywords` 與 `broker.keywords`。移除前 8 家銀行與 4 家券商的內容全為系統預設值，rollback 依 `code` 寫回。線上還原 v1.183.0 之前的備份會帶回此欄，它允許 null 且程式不讀取，不影響執行；備份中的 changeset 紀錄也會一併還原，下次啟動時再次移除。
+
+### Task 710　0050 暫代上限與轉回 VOO
+
+延續 Requirement 210。SRPP 的 execution_policy.voo_bridge_d220 為唯一設定來源。combined_cap_0050 為 0.18，require_tw_bear_window_0050 為 true。0050 一般上限與核心配置基準仍為 13%。資產端只同步核准的來源及衍生檔，既有業務 API 不產生 D-220 可執行數量。
+
+SRPP 在既有分半、含費資金、鎖定本金、VOO 剩餘配置及節奏之內，對 0050 再取含費後 18% 的較小餘額。分子含全部非替代持股與已承諾金額、替代市值和正式預留，去重後計一次。同輪 00881 費用計入分母。台股熊市須有同輪確認，缺證時 0050 不新增。月頻模擬單獨用既有熊市訊號作近似，普通補足與再平衡也要計入已持有的暫代部位。被動超限不觸發交易。轉回沿用獨立帳本、原賣出及買進條件、T+2 交割和分批限制，不把既有持股改列暫代。不新增 API、資料表、排程、交易或委託查詢。

@@ -12,6 +12,12 @@ ALIASES={'0050:BRIDGE':'0050','00881:BRIDGE':'00881'}
 
 def initialize(ledger,inputs,seed):
     n=ledger.n
+    if ledger.bridge_enabled:
+        policy = inputs['execution_policy']['voo_bridge_d220']
+        if policy.get('combined_cap_0050') != .18 or policy.get('require_tw_bear_window_0050') is not True:
+            raise ValueError('BRIDGE_0050_POLICY_UNVERIFIED')
+        ledger.bridge_0050_cap = float(policy['combined_cap_0050'])
+        ledger.bridge_0050_mask = np.isin(ledger.codes, ('0050', '0050:BRIDGE'))
     if (ledger.bridge_enabled or ledger.voo_fx_wait_proxy) and not all(k in inputs for k in ('runtime_bridge_spot_sell','runtime_bridge_history_low','runtime_bridge_history_high')):
         raise ValueError('BRIDGE_FX_SCENARIO_SOURCE_REQUIRED')
     ledger.bridge_rng=np.random.default_rng(np.random.SeedSequence([seed,219,1]))
@@ -86,7 +92,15 @@ def roll_fx_history(ledger):
     ledger.bridge_month_index+=1
 
 
-def step(ledger,assets,reserve,date,drawdown,bull,probability,required_cash,costs=True,tax_cover=None):
+def combined_room_0050(ledger, values, total, fee):
+    """Constrain additions only. Passive drift never creates a sale."""
+    occupied = values[:, ledger.bridge_0050_mask].sum(axis=1)
+    cap = ledger.bridge_0050_cap
+    return np.maximum(total * cap - occupied, 0) / (1 + cap * fee)
+
+
+def step(ledger,assets,reserve,date,drawdown,bull,probability,required_cash,costs=True,tax_cover=None,
+         *, tw_bear_window_active=None):
     if not ledger.bridge_enabled:
         if ledger.voo_fx_wait_proxy:roll_fx_history(ledger)
         return
@@ -151,12 +165,21 @@ def step(ledger,assets,reserve,date,drawdown,bull,probability,required_cash,cost
     budget=np.minimum.reduce((gap,np.maximum(ledger.bridge_locked-ledger.bridge_spent.sum(axis=1),0),available/(1+fee+slip),cap,ledger.cadence.voo_budget(ledger.nominal_prices[:,voo])/ledger.price_level))
     budget=np.where(can_build,budget,0)
     bridge_fill=np.zeros(n)
-    for k,j in enumerate(js):
+    # Work out 00881 first so its actual lot fees reduce the 0050 denominator.
+    # Each still owns exactly its original half. Never reuse an unfilled half.
+    for k in reversed(range(len(js))):
+        j = js[k]
         base=ALIASES[ledger.codes[j]]
         ordinary=ledger.codes.index(base)
         combined_limit=total*float(ledger.core_caps[base])/100+ledger.bridge_locked/2
         combined_room=np.maximum(combined_limit-ledger.values[:,ordinary]-ledger.values[:,j],0)/(1+(fee+slip)*float(ledger.core_caps[base])/100)
         value=np.minimum.reduce((budget/2,np.maximum(ledger.bridge_locked/2-ledger.bridge_spent[:,k],0),combined_room))
+        if base == '0050':
+            bear = np.asarray(tw_bear_window_active)
+            if bear.dtype != np.bool_ or bear.shape != (n,):
+                bear = np.zeros(n, dtype=bool)
+            room = combined_room_0050(ledger, ledger.values, assets.sum(axis=1)+reserve, fee+slip)
+            value = np.where(bear, np.minimum(value, room), 0.)
         price=ledger.nominal_prices[:,j]/ledger.price_level
         units=np.floor(value/np.maximum(price,1e-20)/1000)*1000
         value=units*price;payment=value*(1+fee+slip)

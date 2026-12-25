@@ -3020,6 +3020,8 @@
       "voo_target_source": "detailed_target_allocation_2027.VOO",
       "core_targets_unchanged": true,
       "separate_temporary_symbol_capacity_authorized": true,
+      "combined_cap_0050": 0.18,
+      "require_tw_bear_window_0050": true,
       "portfolio_caps_and_funding_unchanged": true,
       "approved_wave_locked_budget": true,
       "use_shared_voo_monthly_and_weekly_cadence": true,
