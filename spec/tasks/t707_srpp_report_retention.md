@@ -36,7 +36,7 @@
   - 資料庫防線：UPDATE 被拒；未設定 `srpp.report_purge` 的 DELETE 被拒；已設定但日期在 10 天內的 DELETE 被拒；rollback 後恢復全面拒絕。
   - `FileSrppReportReferencedRuns`：正常彙整兩個 consumer，以及 707.2 列出的各種無法取得情形。
   - service：引用清單無法取得時不呼叫台股清理但仍清美股；一個市場失敗不影響另一個；取不到鎖會重試，次數用盡後仍清美股；不重疊執行。
-- [ ] 707.7 部署 business-services 與 bff。首輪清理完成後核對刪除數與保留項目，在非交易時段對三張表各執行一次 `VACUUM (FULL, ANALYZE)`，並重產 `db/schema.sql`。
+- [x] 707.7 部署 business-services 與 bff。首輪清理完成後核對刪除數與保留項目，在非交易時段對三張表各執行一次 `VACUUM (FULL, ANALYZE)`，並重產 `db/schema.sql`。
 
 不改 producer 頻率、報告內容與雜湊、GET API、OpenAPI、規則包來源清單內的檔案（含 `SrppReportRepository`、`SrppStrategyAccountCapture`、`SrppTwBearHistory`）、Drive 備份排除清單，也不改 SRPP 專案。
 
@@ -63,8 +63,13 @@ SELECT relname, pg_size_pretty(pg_total_relation_size(oid)) FROM pg_class WHERE 
 
 ## 完成報告
 
-707.1–707.6 已完成並通過部署前驗收。707.7 只能在合併並從 main 部署之後執行，`db/schema.sql` 也必須等 migration 套用到運行中 DB 後才能重產，兩者完成後另行提交回填。
+707.1–707.6 已完成並通過部署前驗收。707.7 於合併 `b302d7ea` 後完成。
 
 - 測試：backend 全部測試類別通過，0 失敗。其中 `BackupDatabaseSrppExclusionPostgresTest` 第一次因暫時測試 DB 的 SSL 連線中斷而有 3 個 error，重跑通過。新增測試 40 個。bff 1,273 個，0 失敗、10 個略過。
 - 規格審查第 3 輪 PASS。架構審查第 1 輪指出 port 引用 Repository 巢狀型別，改用 `SourceIdentity` 後第 2 輪 PASS。
 - 2026-12-25 23:27 唯讀試算：將刪 package 21,086 筆、base 10,543 筆、美股 package 10,914 筆，保留 11,810／5,905／4,202 筆。
+- 部署：2026-12-25 23:55 從 main 的映像重建 business-services 與 bff 容器，兩者 healthy，migration v1.184.0 套用成功，啟動後 0 ERROR。映像的 resources 與 main 逐檔一致。
+- 首輪清理：23:56–23:58 完成，刪除 package 21,086 筆、base 10,543 筆、美股 package 10,914 筆，與試算相同。保留 11,810／5,905／4,202 筆。
+- 保留核對：台股與美股各 10 個日期（2026-12-11～12-24），狀態檔引用的 14 個 package 全在，2026-11-26 每個 owner 的第一筆與 2026-12-16 開盤列都在，沒有找不到 base 的 package。
+- 空間：三張表執行 `VACUUM (FULL, ANALYZE)` 共 116 秒。package 60 GB → 23 GB，base 29 GB → 11 GB，美股 6.2 GB → 1.5 GB，整個資料庫 97 GB → 38 GB。
+- `db/schema.sql` 已重產，漂移檢查 PASS，135 張表。
