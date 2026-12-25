@@ -293,6 +293,31 @@ BEGIN RAISE EXCEPTION 'SETTLEMENT_RECEIPT_IMMUTABLE'; END $$;
 
 
 --
+-- Name: guard_srpp_report_retention(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.guard_srpp_report_retention() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE data_date date;
+BEGIN
+    IF TG_OP='UPDATE' THEN RAISE EXCEPTION '% is immutable; UPDATE is not allowed', TG_TABLE_NAME; END IF;
+    IF current_setting('srpp.report_purge', true) IS DISTINCT FROM 'on' THEN
+        RAISE EXCEPTION 'SRPP_REPORT_DELETE_REQUIRES_RETENTION';
+    END IF;
+    
+    IF TG_TABLE_NAME='srpp_us_report_package' THEN data_date := OLD.session_date;
+    ELSE data_date := OLD.trading_date;
+    END IF;
+    IF data_date >= (transaction_timestamp() AT TIME ZONE 'Asia/Taipei')::date - 10 THEN
+        RAISE EXCEPTION 'SRPP_REPORT_WITHIN_RETENTION';
+    END IF;
+    RETURN OLD;
+END;
+$$;
+
+
+--
 -- Name: guard_srpp_settings_run_update(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -7174,21 +7199,21 @@ CREATE TRIGGER trg_srpp_policy_registry_no_update BEFORE UPDATE ON public.srpp_p
 -- Name: srpp_report_calculation_base trg_srpp_report_base_no_update; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER trg_srpp_report_base_no_update BEFORE DELETE OR UPDATE ON public.srpp_report_calculation_base FOR EACH ROW EXECUTE FUNCTION public.reject_srpp_immutable_update();
+CREATE TRIGGER trg_srpp_report_base_no_update BEFORE DELETE OR UPDATE ON public.srpp_report_calculation_base FOR EACH ROW EXECUTE FUNCTION public.guard_srpp_report_retention();
 
 
 --
 -- Name: srpp_report_calculation_package trg_srpp_report_package_no_update; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER trg_srpp_report_package_no_update BEFORE DELETE OR UPDATE ON public.srpp_report_calculation_package FOR EACH ROW EXECUTE FUNCTION public.reject_srpp_immutable_update();
+CREATE TRIGGER trg_srpp_report_package_no_update BEFORE DELETE OR UPDATE ON public.srpp_report_calculation_package FOR EACH ROW EXECUTE FUNCTION public.guard_srpp_report_retention();
 
 
 --
 -- Name: srpp_us_report_package trg_srpp_us_report_immutable; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER trg_srpp_us_report_immutable BEFORE DELETE OR UPDATE ON public.srpp_us_report_package FOR EACH ROW EXECUTE FUNCTION public.reject_srpp_immutable_update();
+CREATE TRIGGER trg_srpp_us_report_immutable BEFORE DELETE OR UPDATE ON public.srpp_us_report_package FOR EACH ROW EXECUTE FUNCTION public.guard_srpp_report_retention();
 
 
 --
