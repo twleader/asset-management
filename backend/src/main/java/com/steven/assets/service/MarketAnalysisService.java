@@ -35,6 +35,7 @@ import com.steven.assets.repository.NewsHeadlineRepository;
 import com.steven.assets.repository.TwseIndexDailyHistoryRepository;
 import com.steven.assets.repository.TwseInstitutionalDailyRepository;
 import com.steven.assets.repository.UsIndexDailyHistoryRepository;
+import com.steven.assets.service.port.ArticlePageFetchPort;
 import com.steven.assets.service.port.MarketAnalysisAiPort;
 import com.steven.assets.service.srpp.settings.SrppSettingsAiFailure;
 import jakarta.annotation.PreDestroy;
@@ -46,9 +47,6 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -163,8 +161,6 @@ public class MarketAnalysisService {
             Pattern.compile("<time\\b[^>]*?datetime\\s*=\\s*[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
     /** 回抓原文時，僅掃前段（發布日 meta / JSON-LD 通常落在 &lt;head&gt;），限記憶體。 */
     private static final int MAX_ARTICLE_SCAN = 300_000;
-    /** 回抓原文的連線／讀取逾時（抓不到即降級保留模型日期，故取短值不拖慢 poller）。 */
-    private static final Duration NEWS_FETCH_TIMEOUT = Duration.ofSeconds(6);
 
     // ===== 新聞來源地區封鎖：只留台/美/日/星，剔除中港澳（Task 149.18 建立、149.19 納入日本）=====
     // 下列三份清單為後端 curated 技術白名單（封鎖政策，非使用者可自訂之業務分類，
@@ -219,6 +215,7 @@ public class MarketAnalysisService {
     private final LocalMarketAnalysisEngine localEngine;
     private final MarketAnalysisOvernightEvidence overnightEvidence;
     private final MarketAnalysisAiPort marketAi;
+    private final ArticlePageFetchPort articlePages;
 
     @Value("${anthropic.api-key:}")
     private String apiKey;
@@ -244,9 +241,6 @@ public class MarketAnalysisService {
 
     /** 長生命週期共用 client（OkHttp 設計為可共享、執行緒安全）；lazy 建立，容器關閉時 close。 */
     private volatile AnthropicClient anthropicClient;
-
-    /** 回抓新聞原文發布日用的共用 HttpClient（JDK，執行緒安全）；lazy 建立，JVM 關閉自動回收、無需顯式 close。 */
-    private volatile HttpClient httpClient;
 
     // ===== 對外查詢 =====
 
@@ -1538,27 +1532,13 @@ public class MarketAnalysisService {
 
     /**
      * 回抓新聞原文、擷取其真實發布日；任何失敗（逾時／非 2xx／解析不到）一律回 null（由呼叫端降級保留模型日期）。
-     * 短 UA {@code Mozilla/5.0}（長 Chrome UA 易被 WAF 擋）、短逾時、跟隨轉址。
      */
     private LocalDate fetchPublishedDate(String url) {
-        try {
-            HttpRequest req = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(NEWS_FETCH_TIMEOUT)
-                    .header("User-Agent", "Mozilla/5.0")
-                    .header("Accept", "text/html,application/xhtml+xml")
-                    .GET()
-                    .build();
-            HttpResponse<String> resp = httpClient().send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (resp.statusCode() / 100 != 2) return null;
-            String body = resp.body();
-            if (body != null && body.length() > MAX_ARTICLE_SCAN) {
-                body = body.substring(0, MAX_ARTICLE_SCAN);
-            }
-            return extractPublishedDate(body);
-        } catch (Exception e) {
-            log.debug("今日股市分析：回抓新聞發布日失敗（url={}）: {}", url, e.getMessage());
-            return null;
+        String body = articlePages.fetch(url).orElse(null);
+        if (body != null && body.length() > MAX_ARTICLE_SCAN) {
+            body = body.substring(0, MAX_ARTICLE_SCAN);
         }
+        return extractPublishedDate(body);
     }
 
     /** 依序試 JSON-LD {@code datePublished} → {@code meta[article:published_time]} → {@code meta[datePublished]} → {@code meta[name=date]} → {@code <time datetime>}，取首個可解析為精確日期者。 */
@@ -1595,24 +1575,6 @@ public class MarketAnalysisService {
                 Pattern.CASE_INSENSITIVE).matcher(html);
         if (contentFirst.find()) return contentFirst.group(1);
         return null;
-    }
-
-    /** lazy 建立並重用單一 JDK HttpClient（跟隨轉址、短連線逾時）。 */
-    private HttpClient httpClient() {
-        HttpClient c = httpClient;
-        if (c == null) {
-            synchronized (this) {
-                c = httpClient;
-                if (c == null) {
-                    c = HttpClient.newBuilder()
-                            .connectTimeout(NEWS_FETCH_TIMEOUT)
-                            .followRedirects(HttpClient.Redirect.NORMAL)
-                            .build();
-                    httpClient = c;
-                }
-            }
-        }
-        return c;
     }
 
     private String normalizeBias(String bias) {

@@ -15,6 +15,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -31,6 +32,8 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class CommodityPriceBffController {
 
+    private static final ZoneId TAIPEI = ZoneId.of("Asia/Taipei");
+
     private final WebClient businessServicesClient;
 
     private static final ParameterizedTypeReference<Map<String, List<Map<String, Object>>>> SERIES_MAP =
@@ -41,7 +44,7 @@ public class CommodityPriceBffController {
 
     /**
      * GET /api/bff/commodity-price
-     * 開頁載入：先 trigger refresh 補最新收盤（失敗不擋主流程），再回傳近 10 年三序列。
+     * 開頁載入：先 trigger refresh 補最新收盤（失敗不擋主流程），再回傳近 10 年三序列與統計摘要。
      */
     @GetMapping
     public Mono<ResponseEntity<Map<String, Object>>> getHistory() {
@@ -64,6 +67,7 @@ public class CommodityPriceBffController {
                 .map(series -> {
                     Map<String, Object> body = new HashMap<>();
                     body.put("series", series);
+                    body.put("summary", CommodityPriceSummary.of(series, LocalDate.now(TAIPEI)));
                     return ResponseEntity.ok(body);
                 }));
     }

@@ -35,7 +35,7 @@ class DashboardBffControllerTest {
         ResponseEntity<DashboardSummaryDto> response = controller.getSummary().block();
 
         assertThat(response).isNotNull();
-        assertThat(response.getBody().getStockPrices()).containsExactly(
+        assertThat(response.getBody().stockPrices()).containsExactly(
                 Map.ofEntries(
                         Map.entry("stockCode", "2330"), Map.entry("stockName", "台積電"), Map.entry("market", "台股"),
                         Map.entry("price", 1200), Map.entry("previousClose", 1190), Map.entry("priceChange", 10),
@@ -81,8 +81,8 @@ class DashboardBffControllerTest {
         ResponseEntity<DashboardSummaryDto> response = controller.getSummary().block();
 
         assertThat(response).isNotNull();
-        assertThat(response.getBody().getStockPrices()).isEmpty();
-        assertThat(response.getBody().getLatestSnapshotDetail()).isEmpty();
+        assertThat(response.getBody().stockPrices()).isEmpty();
+        assertThat(response.getBody().latestSnapshotDetail()).isEmpty();
         assertThat(requests).containsExactlyInAnyOrder("/api/snapshots", "/api/snapshots/history",
                 "/api/market-data/market-status", "/api/market-data/live-assets");
     }

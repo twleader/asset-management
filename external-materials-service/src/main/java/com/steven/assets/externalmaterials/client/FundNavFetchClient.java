@@ -2,6 +2,8 @@ package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.model.marketdata.FundMarketData.NavResult;
+import com.steven.assets.externalmaterials.service.port.FundNavSourcePort;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -28,7 +30,7 @@ import java.util.Optional;
  */
 @Slf4j
 @Component
-public class FundNavFetchClient {
+public class FundNavFetchClient implements FundNavSourcePort {
 
     private static final String UA =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -45,12 +47,11 @@ public class FundNavFetchClient {
 
     private final ObjectMapper mapper = new ObjectMapper();
 
-    public record NavResult(LocalDate navDate, BigDecimal nav, String currency) {}
-
     /**
      * 抓單支基金的最新淨值。預設查最近 14 天範圍，取 tableList[0]（最新）。
      * 找不到回 Optional.empty。
      */
+    @Override
     public Optional<NavResult> fetchLatest(String site, String fcOrg, String fcFund, String fcClass) {
         LocalDate today = LocalDate.now();
         LocalDate from = today.minusDays(14);
@@ -62,6 +63,7 @@ public class FundNavFetchClient {
     /**
      * 抓日期區間。回傳依 navTxnDate 由新到舊排序。
      */
+    @Override
     public Optional<java.util.List<NavResult>> fetchRange(String site, String fcOrg, String fcFund,
                                                           String fcClass, LocalDate from, LocalDate to) {
         try {
@@ -113,7 +115,7 @@ public class FundNavFetchClient {
                 }
             }
             // 由新到舊（FundClear 已是降序但保險再排）
-            out.sort((a, b) -> b.navDate.compareTo(a.navDate));
+            out.sort((a, b) -> b.navDate().compareTo(a.navDate()));
             return Optional.of(out);
         } catch (Exception e) {
             log.warn("FundClear NAV 抓取失敗 site={} org={} fund={} class={}: {}",

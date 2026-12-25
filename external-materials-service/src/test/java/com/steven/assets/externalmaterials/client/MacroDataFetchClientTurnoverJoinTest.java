@@ -2,6 +2,7 @@ package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.model.marketdata.IndexDayData.DailyOhlc;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -48,25 +49,25 @@ class MacroDataFetchClientTurnoverJoinTest {
                 MacroDataFetchClient.parseTwseTurnoverJson(turnoverRoot);
 
         JsonNode ohlcRoot = MAPPER.readTree(OHLC_JSON);
-        List<MacroDataFetchClient.DailyOhlc> rows =
+        List<DailyOhlc> rows =
                 MacroDataFetchClient.parseTwseMonthlyOhlcJson(ohlcRoot, turnovers);
 
         assertThat(rows).hasSize(3);
 
-        MacroDataFetchClient.DailyOhlc day1 = rows.get(0);
+        DailyOhlc day1 = rows.get(0);
         assertThat(day1.tradingDate()).isEqualTo(LocalDate.of(2026, 7, 1));
         assertThat(day1.close()).isEqualByComparingTo(new BigDecimal("47018.99"));
         assertThat(day1.volume()).isEqualTo(14683404939L);
         assertThat(day1.value()).isEqualByComparingTo(new BigDecimal("1367817795171"));
 
-        MacroDataFetchClient.DailyOhlc day2 = rows.get(1);
+        DailyOhlc day2 = rows.get(1);
         assertThat(day2.tradingDate()).isEqualTo(LocalDate.of(2026, 7, 2));
         assertThat(day2.close()).isEqualByComparingTo(new BigDecimal("46744.16"));
         assertThat(day2.volume()).isEqualTo(11740053658L);
         assertThat(day2.value()).isEqualByComparingTo(new BigDecimal("1083583417368"));
 
         // 第三日 FMTQIK 查無對應：量欄 null，但 OHLC 仍完整保留（不得因缺量而整列消失）
-        MacroDataFetchClient.DailyOhlc day3 = rows.get(2);
+        DailyOhlc day3 = rows.get(2);
         assertThat(day3.tradingDate()).isEqualTo(LocalDate.of(2026, 7, 3));
         assertThat(day3.open()).isEqualByComparingTo(new BigDecimal("46750.00"));
         assertThat(day3.high()).isEqualByComparingTo(new BigDecimal("46820.00"));
@@ -84,16 +85,16 @@ class MacroDataFetchClientTurnoverJoinTest {
     @Test
     void fmtqikTotalFailure_stillReturnsAllOhlcRowsWithNullVolume() throws Exception {
         JsonNode ohlcRoot = MAPPER.readTree(OHLC_JSON);
-        List<MacroDataFetchClient.DailyOhlc> rows =
+        List<DailyOhlc> rows =
                 MacroDataFetchClient.parseTwseMonthlyOhlcJson(ohlcRoot, Collections.emptyMap());
 
         assertThat(rows).hasSize(3);
-        assertThat(rows).extracting(MacroDataFetchClient.DailyOhlc::tradingDate)
+        assertThat(rows).extracting(DailyOhlc::tradingDate)
                 .containsExactly(
                         LocalDate.of(2026, 7, 1),
                         LocalDate.of(2026, 7, 2),
                         LocalDate.of(2026, 7, 3));
-        assertThat(rows).extracting(MacroDataFetchClient.DailyOhlc::close)
+        assertThat(rows).extracting(DailyOhlc::close)
                 .containsExactly(
                         new BigDecimal("47018.99"),
                         new BigDecimal("46744.16"),

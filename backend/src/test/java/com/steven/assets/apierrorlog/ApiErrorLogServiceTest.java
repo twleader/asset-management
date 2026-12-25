@@ -151,8 +151,8 @@ class ApiErrorLogServiceTest {
         List<ApiErrorLogOperationCatalog.Operation> expected = expectedCatalog();
 
         assertThat(service.operations("ALL")).containsExactlyElementsOf(expected);
-        assertThat(service.operations(ApiErrorLogOperationCatalog.OPEN_API)).containsExactlyElementsOf(expected.subList(0, 27));
-        assertThat(service.operations(ApiErrorLogOperationCatalog.FUBON_API)).containsExactlyElementsOf(expected.subList(27, 44));
+        assertThat(service.operations(ApiErrorLogOperationCatalog.OPEN_API)).containsExactlyElementsOf(expected.subList(0, 28));
+        assertThat(service.operations(ApiErrorLogOperationCatalog.FUBON_API)).containsExactlyElementsOf(expected.subList(28, 45));
     }
 
     @Test void operations_json_has_exactly_five_fields_and_list_detail_do_not_expose_api_url() throws Exception {
@@ -230,6 +230,7 @@ class ApiErrorLogServiceTest {
                 operation("OPEN_API", "OPEN_SRPP_REPORT_CALCULATIONS", "SRPP 不可變報告計算包", "GET /api/public/srpp/report-calculations", 240),
                 operation("OPEN_API", "OPEN_SRPP_US_REPORT_CALCULATIONS", "SRPP 美股不可變報告計算包", "GET /api/public/srpp/us-report-calculations", 242),
                 operation("OPEN_API", "OPEN_SRPP_AI_FLOW_EVENTS", "AI 判斷流程紀錄", "POST /api/srpp/ai-flow/events", 250),
+                operation("OPEN_API", "OPEN_SRPP_INVESTMENT_REPORTS", "SRPP 投資報告歸檔", "POST /api/srpp/investment-reports", 260),
                 operation("FUBON_API", "FUBON_PORTFOLIO_READ", "庫存與未實現損益", "POST /internal/portfolio/read", 10),
                 operation("FUBON_API", "FUBON_TW_QUOTES_INVENTORY", "庫存同步台股報價", "POST /internal/market-data/tw-quotes", 20),
                 operation("FUBON_API", "FUBON_FILLED_TRADES_READ", "已成交交易查詢", "POST /internal/trades/read", 30),

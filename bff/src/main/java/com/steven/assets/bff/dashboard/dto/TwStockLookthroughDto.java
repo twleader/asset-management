@@ -1,7 +1,5 @@
 package com.steven.assets.bff.dashboard.dto;
 
-import lombok.Data;
-
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -16,35 +14,23 @@ import java.util.List;
  *
  * percent 為佔台股總值（totalTwStockValue）的百分比，前端直接顯示。
  */
-@Data
-public class TwStockLookthroughDto {
+public record TwStockLookthroughDto(
+        String snapshotDate,
+        BigDecimal totalTwStockValue,
+        List<Item> items,
+        Others others,
+        /** ETF 抓不到成分股 → 該 ETF 整筆退回以代號自身計入，並列入此清單供前端顯示降級註記 */
+        List<DegradedEtf> degradedEtfs) {
 
-    private String snapshotDate;
-    private BigDecimal totalTwStockValue;
-    private List<Item> items;
-    private Others others;
-    /** ETF 抓不到成分股 → 該 ETF 整筆退回以代號自身計入，並列入此清單供前端顯示降級註記 */
-    private List<DegradedEtf> degradedEtfs;
-
-    @Data
-    public static class Item {
-        private String stockCode;
-        private String stockName;
-        private BigDecimal value;
-        private BigDecimal percent;
+    public TwStockLookthroughDto {
+        items = ImmutableCopies.list(items);
+        degradedEtfs = ImmutableCopies.list(degradedEtfs);
     }
 
-    @Data
-    public static class Others {
-        private BigDecimal value;
-        private BigDecimal percent;
-        /** 落在「其它」的個股代號數量 */
-        private int constituentCount;
-    }
+    public record Item(String stockCode, String stockName, BigDecimal value, BigDecimal percent) {}
 
-    @Data
-    public static class DegradedEtf {
-        private String code;
-        private String message;
-    }
+    /** constituentCount：落在「其它」的個股代號數量 */
+    public record Others(BigDecimal value, BigDecimal percent, int constituentCount) {}
+
+    public record DegradedEtf(String code, String message) {}
 }

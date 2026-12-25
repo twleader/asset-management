@@ -2,6 +2,7 @@ package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.model.marketdata.IndexDayData.DailyOhlc;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -21,7 +22,7 @@ class MacroDataFetchClientTpexTest {
         JsonNode ohlc = JSON.readTree("""
                 {"stat":"ok","tables":[{"fields":["說明"],"data":[]},{"fields":["日期","開市","最高","最低","收市","漲/跌"],"data":[["2026/07/01","250.1","252.0","249.0","251.5","1.4"]]}]}
                 """);
-        List<MacroDataFetchClient.DailyOhlc> rows = MacroDataFetchClient.parseTpexMonthlyOhlc(ohlc, YearMonth.of(2026, 7));
+        List<DailyOhlc> rows = MacroDataFetchClient.parseTpexMonthlyOhlc(ohlc, YearMonth.of(2026, 7));
 
         assertThat(rows).singleElement().satisfies(row -> {
             assertThat(row.tradingDate()).isEqualTo(LocalDate.of(2026, 7, 1));

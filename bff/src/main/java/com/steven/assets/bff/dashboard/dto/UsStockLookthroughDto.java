@@ -1,7 +1,5 @@
 package com.steven.assets.bff.dashboard.dto;
 
-import lombok.Data;
-
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -18,29 +16,20 @@ import java.util.List;
  * 與台股 TwStockLookthroughDto 的差異：美股不正規化（未揭露歸其它）、以代號聚合、無 degradedEtfs
  * 動態清單（改以 lookthroughEtfCount 觸發前端固定註記）。percent 為佔美股總值的百分比。
  */
-@Data
-public class UsStockLookthroughDto {
+public record UsStockLookthroughDto(
+        String snapshotDate,
+        BigDecimal totalUsStockValue,
+        List<Item> items,
+        Others others,
+        /** 成功穿透（取得前 10 大成分股）的美股 ETF 檔數；> 0 時前端顯示「僅前 10 大」固定註記 */
+        int lookthroughEtfCount) {
 
-    private String snapshotDate;
-    private BigDecimal totalUsStockValue;
-    private List<Item> items;
-    private Others others;
-    /** 成功穿透（取得前 10 大成分股）的美股 ETF 檔數；> 0 時前端顯示「僅前 10 大」固定註記 */
-    private int lookthroughEtfCount;
-
-    @Data
-    public static class Item {
-        private String stockCode;
-        private String stockName;
-        private BigDecimal value;
-        private BigDecimal percent;
+    public UsStockLookthroughDto {
+        items = ImmutableCopies.list(items);
     }
 
-    @Data
-    public static class Others {
-        private BigDecimal value;
-        private BigDecimal percent;
-        /** 落在「其它」的個股代號數量（不含 ETF 未揭露尾段） */
-        private int constituentCount;
-    }
+    public record Item(String stockCode, String stockName, BigDecimal value, BigDecimal percent) {}
+
+    /** constituentCount：落在「其它」的個股代號數量（不含 ETF 未揭露尾段） */
+    public record Others(BigDecimal value, BigDecimal percent, int constituentCount) {}
 }

@@ -40,7 +40,7 @@ class DashboardCrossMidnightLiveTest {
             assertTrueTuples(prices(response), tradingDate);
         }
         var summary = controller(instant, snapshotDate, tradingDate).getSummary().block().getBody();
-        assertTrueTuples(summary.getStockPrices(), tradingDate);
+        assertTrueTuples(summary.stockPrices(), tradingDate);
     }
 
     @Test
@@ -133,7 +133,7 @@ class DashboardCrossMidnightLiveTest {
         DashboardLookthroughService lookthrough = new DashboardLookthroughService(client);
         DashboardPanelService panels = new DashboardPanelService(client, enricher, lookthrough);
         var summary = new DashboardBffController(client, enricher, lookthrough, panels).getSummary().block().getBody();
-        assertThat(summary.getStockPrices()).isEmpty();
+        assertThat(summary.stockPrices()).isEmpty();
     }
 
     private static void assertTrueTuples(List<Map<String, Object>> rows, String date) {

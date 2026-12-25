@@ -1,8 +1,8 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.FundDividendFetchClient;
-import com.steven.assets.externalmaterials.client.FundDividendFetchClient.DividendRow;
+import com.steven.assets.externalmaterials.model.marketdata.FundMarketData.DividendRow;
 import com.steven.assets.externalmaterials.service.FundNavSourceQuery.FundMasterRow;
+import com.steven.assets.externalmaterials.service.port.FundDividendSourcePort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -19,7 +19,7 @@ import java.util.List;
 public class FundDividendBackfillService {
 
     private final FundNavSourceQuery source;
-    private final FundDividendFetchClient client;
+    private final FundDividendSourcePort client;
 
     public BackfillSummary backfillAll(int years) {
         var funds = source.findActiveFunds();

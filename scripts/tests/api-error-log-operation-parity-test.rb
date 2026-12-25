@@ -6,6 +6,8 @@
 # 種子列（`api_error_log` 對 (source, operation_key, operation_label) 有外鍵）。只比 key 會放過標籤錯誤，
 # 讓該路由的 5xx 被 ingest 靜默丟棄，所以這裡一律比對 (key, 標籤) 整組。
 
+require 'yaml'
+
 Encoding.default_external = Encoding::UTF_8
 Encoding.default_internal = Encoding::UTF_8
 
@@ -13,6 +15,8 @@ ROOT = File.expand_path('../..', __dir__)
 BFF_CATALOG = File.join(ROOT, 'bff/src/main/java/com/steven/assets/bff/apierrorlogs/OpenApiRouteCatalog.java')
 BACKEND_CATALOG = File.join(ROOT, 'backend/src/main/java/com/steven/assets/apierrorlog/ApiErrorLogOperationCatalog.java')
 CHANGELOG_MASTER = File.join(ROOT, 'backend/src/main/resources/db/changelog/db.changelog-master.yaml')
+OPENAPI_CONTRACTS = %w[docker-external-api.yaml ai-flow-observation-api.yaml]
+                    .map { |name| File.join(ROOT, 'docs/openapi', name) }
 RESOURCES = File.join(ROOT, 'backend/src/main/resources')
 
 def assert!(condition, message)
@@ -41,6 +45,19 @@ assert!(!bff.empty? && bff.length == catalog_source.scan(/Map\.entry\s*\(/).leng
         'BFF OpenApiRouteCatalog route 解析不完整')
 assert!(bff.map { |op| op[:key] }.uniq.length == bff.length, 'BFF OpenApiRouteCatalog operation key 重複')
 assert!(bff.map { |op| op[:route] }.uniq.length == bff.length, 'BFF OpenApiRouteCatalog route 重複')
+
+# BFF 路由集合須等於兩份 OpenAPI 契約的 method/path 聯集（Task 699）；少列會讓該路由的 5xx 無紀錄。
+contract_routes = OPENAPI_CONTRACTS.flat_map do |contract|
+  YAML.safe_load(File.read(contract), aliases: true).fetch('paths').flat_map do |path, item|
+    (item.keys & %w[get put post delete options head patch trace]).map { |method| "#{method.upcase} #{path}" }
+  end
+end
+assert!(contract_routes.uniq.length == contract_routes.length, 'OpenAPI 契約 method/path 重複')
+missing = contract_routes - bff.map { |op| op[:route] }
+assert!(missing.empty?, "BFF OpenApiRouteCatalog 缺 OpenAPI 路由：#{missing.join('、')}")
+extra = bff.map { |op| op[:route] } - contract_routes
+assert!(extra.empty?, "BFF OpenApiRouteCatalog 多出 OpenAPI 沒有的路由：#{extra.join('、')}")
+
 (identity_only + [batch]).each do |op|
   assert!(bff.include?(op), "BFF 缺少精確操作 #{op}")
 end

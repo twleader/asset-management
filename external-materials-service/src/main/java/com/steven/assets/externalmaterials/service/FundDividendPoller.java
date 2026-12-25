@@ -1,8 +1,8 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.FundDividendFetchClient;
-import com.steven.assets.externalmaterials.client.FundDividendFetchClient.DividendRow;
+import com.steven.assets.externalmaterials.model.marketdata.FundMarketData.DividendRow;
 import com.steven.assets.externalmaterials.service.FundNavSourceQuery.FundMasterRow;
+import com.steven.assets.externalmaterials.service.port.FundDividendSourcePort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -24,7 +24,7 @@ public class FundDividendPoller {
     private static final int MONTHS_BACK = 13;
 
     private final FundNavSourceQuery source;
-    private final FundDividendFetchClient client;
+    private final FundDividendSourcePort client;
 
     @Scheduled(cron = "0 5 9 * * *", zone = "Asia/Taipei")
     public void scheduledRefreshAll() {

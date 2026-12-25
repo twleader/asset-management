@@ -1,5 +1,6 @@
 package com.steven.assets.externalmaterials.service;
 
+import com.steven.assets.externalmaterials.service.port.TyphoonNoticeSourcePort;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -14,7 +15,8 @@ class TwTyphoonClosureServiceKnownStateTest {
     void successfulEmptyLoadIsKnownButFailedReloadFailsClosed() {
         TwMarketClosureQuery store = mock(TwMarketClosureQuery.class);
         TwTyphoonClosureService service = new TwTyphoonClosureService(
-                store, mock(StockSourceQuery.class), mock(IntradayTickStore.class));
+                store, mock(StockSourceQuery.class), mock(IntradayTickStore.class),
+                mock(TyphoonNoticeSourcePort.class));
         when(store.findAll()).thenReturn(Map.of());
 
         service.loadFromDb();

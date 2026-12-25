@@ -2,10 +2,9 @@ package com.steven.assets.service;
 
 import com.steven.assets.service.port.TechnicalHistoryBackfillPort;
 import com.steven.assets.dto.TradingRadarTechnicalBackfillJobDto;
+import com.steven.assets.security.AdminRequiredException;
 import com.steven.assets.security.CurrentUserContext;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -51,6 +50,6 @@ public class TradingRadarTechnicalBackfillService {
 
     private void requireAdmin() {
         if (!currentUser.hasUser() || !currentUser.isAdmin())
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "管理者權限不足");
+            throw new AdminRequiredException("管理者權限不足");
     }
 }

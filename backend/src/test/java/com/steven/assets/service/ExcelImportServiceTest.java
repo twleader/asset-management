@@ -7,8 +7,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.mock.web.MockMultipartFile;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.time.LocalDate;
 import java.util.Optional;
@@ -29,6 +29,7 @@ class ExcelImportServiceTest {
     @Mock private InstitutionService institutionService;
     @Mock private com.steven.assets.repository.RealizedGainRepository gainRepo;
     @Mock private com.steven.assets.repository.AssetSnapshotRepository snapshotRepo;
+    @Mock private com.steven.assets.security.TenantGuard tenantGuard;
 
     @InjectMocks
     private ExcelImportService service;
@@ -100,8 +101,7 @@ class ExcelImportServiceTest {
         try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
             workbook.createSheet("20260821").createRow(0);
             workbook.write(bytes);
-            var result = service.importExcel(new MockMultipartFile("file", "snapshot.xlsx",
-                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes.toByteArray()));
+            var result = service.importExcel(new ByteArrayInputStream(bytes.toByteArray()));
 
             assertThat(result.errors()).isEmpty();
             assertThat(result.snapshotsImported()).isEqualTo(1);
@@ -110,6 +110,34 @@ class ExcelImportServiceTest {
         verify(assetService).updateSnapshot(org.mockito.ArgumentMatchers.eq(42L), org.mockito.ArgumentMatchers.any());
         verify(assetService, never()).deleteSnapshot(42L);
         verify(assetService, never()).createSnapshot(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void realizedGainsAreImportedFromAPlainInputStreamWithTheFirstSheetFallback() throws Exception {
+        when(tenantGuard.requireCurrentUserId()).thenReturn(7L);
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("損益");
+            sheet.createRow(0).createCell(0).setCellValue("股票名稱");
+            var row = sheet.createRow(1);
+            row.createCell(0).setCellValue("台積電");
+            row.createCell(1).setCellValue("2330");
+            var date = row.createCell(2);
+            date.setCellValue(LocalDate.of(2026, 8, 21));
+            var style = workbook.createCellStyle();
+            style.setDataFormat(workbook.createDataFormat().getFormat("yyyy/mm/dd"));
+            date.setCellStyle(style);
+            row.createCell(5).setCellValue(1200);
+            row.createCell(6).setCellValue(1000);
+            workbook.write(bytes);
+
+            var result = service.importRealizedGainsFromFile(new ByteArrayInputStream(bytes.toByteArray()));
+
+            assertThat(result.errors()).isEmpty();
+            assertThat(result.gainsImported()).isEqualTo(1);
+        }
+        verify(gainRepo).deleteByOwnerUserId(7L);
+        verify(assetService).createRealizedGain(org.mockito.ArgumentMatchers.argThat(gain ->
+                "2330".equals(gain.assetCode()) && LocalDate.of(2026, 8, 21).equals(gain.tradeDate())));
     }
 
     // ---- Helpers (reflective invocation) ----

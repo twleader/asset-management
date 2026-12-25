@@ -1,6 +1,7 @@
 package com.steven.assets.externalmaterials.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.service.port.TxNightReportSourcePort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jsoup.Jsoup;
@@ -11,10 +12,7 @@ import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -37,31 +35,32 @@ public class TxNightSessionPoller {
     private static final LocalTime OPEN = LocalTime.of(9, 0);
     private static final String KEY_PREFIX = "market-analysis:overnight:v1:tx:";
     private static final DateTimeFormatter REPORT_DATE = DateTimeFormatter.ofPattern("uuuu/MM/dd");
-    private static final URI SOURCE = URI.create(
-            "https://www.taifex.com.tw/cht/3/futDailyMarketExcel?marketCode=1&commodity_id=TX");
     private static final Pattern MONTH = Pattern.compile("[0-9]{4}(0[1-9]|1[0-2])");
     private static final Pattern NIGHT_HEADER = Pattern.compile(
             "([0-9]{4}/[0-9]{2}/[0-9]{2})\\s+15:00\\s*[~～]\\s*次日05:00\\s*盤後交易時段行情表");
     private static final Pattern PERCENT = Pattern.compile("([▲△▼▽+-]?)([0-9]+(?:\\.[0-9]+)?)%");
-    private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
-    private static final HttpRequest REQUEST = HttpRequest.newBuilder(SOURCE).timeout(Duration.ofSeconds(8)).build();
 
     private final MarketCalendar calendar;
     private final StringRedisTemplate redis;
     private final ObjectMapper mapper;
+    private final TxNightReportSourcePort reportSource;
 
     @Scheduled(cron = "0 */5 5-8 * * MON-FRI", zone = "Asia/Taipei")
     public void capture() {
-        ZonedDateTime start = ZonedDateTime.now(TAIPEI);
+        capture(Clock.system(TAIPEI));
+    }
+
+    void capture(Clock clock) {
+        ZonedDateTime start = ZonedDateTime.now(clock);
         if (start.toLocalTime().isBefore(NIGHT_CLOSE.plusMinutes(5))) return;
         LocalDate date = start.toLocalDate();
         try {
             String key = KEY_PREFIX + date;
             if (!calendar.isTwTradingDayKnown(date).orElse(false) || Boolean.TRUE.equals(redis.hasKey(key))) return;
-            HttpResponse<String> response = HTTP.send(REQUEST, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() != 200) return;
-            Optional<NightQuote> parsed = parseReport(response.body(), date);
-            Instant observed = Instant.now();
+            Optional<String> report = reportSource.fetchReport();
+            if (report.isEmpty()) return;
+            Optional<NightQuote> parsed = parseReport(report.get(), date);
+            Instant observed = clock.instant();
             if (parsed.isEmpty() || !observed.isBefore(date.atTime(OPEN).atZone(TAIPEI).toInstant())) return;
             NightQuote quote = parsed.get();
             redis.opsForValue().setIfAbsent(key, mapper.writeValueAsString(Map.of(

@@ -1619,15 +1619,9 @@ function scheduleSaveOrder() {
 // ── 信託基金圖（資料來自 detail.funds，不參與盤中輪詢） ─────────────
 const fundFilteredHoldings = computed(() => fundsPayload.value?.snapshot?.funds ?? [])
 
-const fundSummary = computed(() => {
-  const funds = fundFilteredHoldings.value
-  const totalValue = funds.reduce((s, f) => s + Number(f.currentValue || 0), 0)
-  const totalCost  = funds.reduce((s, f) => s + Number(f.investmentAmount || 0), 0)
-  const totalDividend = funds.reduce((s, f) => s + Number(f.estimatedDividend || 0), 0)
-  const profit     = totalValue - totalCost
-  const profitRate = totalCost > 0 ? profit / totalCost : 0
-  return { totalValue, totalCost, totalDividend, profit, profitRate }
-})
+// 合計由 BFF 計算（Task 699）；載入前顯示 0
+const EMPTY_FUND_SUMMARY = { totalValue: 0, totalCost: 0, totalDividend: 0, profit: 0, profitRate: 0 }
+const fundSummary = computed(() => fundsPayload.value?.fundSummary ?? EMPTY_FUND_SUMMARY)
 
 const fundBarOption = computed(() => {
   const funds = fundFilteredHoldings.value

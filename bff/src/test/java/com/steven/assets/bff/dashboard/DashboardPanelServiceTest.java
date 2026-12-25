@@ -93,17 +93,17 @@ class DashboardPanelServiceTest {
         assertNoChildren(tw);
         assertNoChildren(us);
         var taiwan = (com.steven.assets.bff.dashboard.dto.TwStockLookthroughDto) tw.data().get("twLookthrough");
-        assertThat(taiwan.getTotalTwStockValue()).isEqualByComparingTo("1500");
+        assertThat(taiwan.totalTwStockValue()).isEqualByComparingTo("1500");
         // Only 50% is disclosed: the Taiwan rule normalizes that 50% to the whole ETF value.
-        assertThat(taiwan.getItems()).extracting(item -> item.getValue())
+        assertThat(taiwan.items()).extracting(item -> item.value())
                 .containsExactly(new BigDecimal("1100.00"), new BigDecimal("400.00"));
-        assertThat(taiwan.getDegradedEtfs()).isEmpty();
+        assertThat(taiwan.degradedEtfs()).isEmpty();
         var unitedStates = (com.steven.assets.bff.dashboard.dto.UsStockLookthroughDto) us.data().get("usLookthrough");
-        assertThat(unitedStates.getTotalUsStockValue()).isEqualByComparingTo("1500");
-        assertThat(unitedStates.getItems()).extracting(item -> item.getValue())
+        assertThat(unitedStates.totalUsStockValue()).isEqualByComparingTo("1500");
+        assertThat(unitedStates.items()).extracting(item -> item.value())
                 .containsExactly(new BigDecimal("900.00"), new BigDecimal("240.00"));
-        assertThat(unitedStates.getOthers().getValue()).isEqualByComparingTo("360");
-        assertThat(unitedStates.getLookthroughEtfCount()).isEqualTo(1);
+        assertThat(unitedStates.others().value()).isEqualByComparingTo("360");
+        assertThat(unitedStates.lookthroughEtfCount()).isEqualTo(1);
         assertThat(h.paths()).doesNotContain("/api/snapshots/history", "/api/market-data/live-assets");
     }
 
@@ -113,7 +113,8 @@ class DashboardPanelServiceTest {
         Harness h = new Harness();
         DashboardPanelResponse result = (panel.equals("deposits") ? h.service.deposits(ID) : h.service.funds(ID)).block();
         assertThat(result.panel()).isEqualTo(panel);
-        assertThat(result.data()).containsOnlyKeys("snapshot");
+        assertThat(result.data()).containsOnlyKeys(panel.equals("funds")
+                ? new String[]{"snapshot", "fundSummary"} : new String[]{"snapshot"});
         Map<String, Object> snapshot = snapshot(result);
         assertThat((List<?>) snapshot.get(panel)).hasSize(1);
         assertThat(snapshot).doesNotContainKeys("stocks", panel.equals("deposits") ? "funds" : "deposits");
@@ -492,11 +493,11 @@ class DashboardPanelServiceTest {
     void legacyLookthroughKeepsItsFallbackWhileNewPanelRejectsThatSameFailure() {
         Harness h = new Harness(request -> request.url().getPath().equals("/api/market-data/etf-holdings") ? failure(503) : null);
         var legacyTw = h.controller().getTwStockLookthrough(ID).block().getBody();
-        assertThat(legacyTw.getTotalTwStockValue()).isEqualByComparingTo("1500");
-        assertThat(legacyTw.getDegradedEtfs()).hasSize(1);
+        assertThat(legacyTw.totalTwStockValue()).isEqualByComparingTo("1500");
+        assertThat(legacyTw.degradedEtfs()).hasSize(1);
         var legacyUs = h.controller().getUsStockLookthrough(ID).block().getBody();
-        assertThat(legacyUs.getTotalUsStockValue()).isEqualByComparingTo("1500");
-        assertThat(legacyUs.getLookthroughEtfCount()).isZero();
+        assertThat(legacyUs.totalUsStockValue()).isEqualByComparingTo("1500");
+        assertThat(legacyUs.lookthroughEtfCount()).isZero();
         assertStatus(h.service.allocation(ID, "twStock"), 502);
         assertStatus(h.service.allocation(ID, "usStock"), 502);
     }
@@ -507,10 +508,10 @@ class DashboardPanelServiceTest {
         var snapshot = h.controller().getSnapshot(ID).block().getBody();
         assertThat(snapshot).containsKeys("stocks", "funds", "deposits", "mergedStocks");
         var summary = h.controller().getSummary().block().getBody();
-        assertThat(summary.getSnapshots()).hasSize(1);
-        assertThat(summary.getHistory()).hasSize(3);
-        assertThat(summary.getLatestSnapshotDetail()).containsKeys("stocks", "funds", "deposits");
-        assertThat(summary.getMergedStocks()).hasSize(4);
+        assertThat(summary.snapshots()).hasSize(1);
+        assertThat(summary.history()).hasSize(3);
+        assertThat(summary.latestSnapshotDetail()).containsKeys("stocks", "funds", "deposits");
+        assertThat(summary.mergedStocks()).hasSize(4);
         assertThat(h.controller().getHoldingsClassified(ID).block().getBody()).hasSize(1);
         h.controller().enrichDividendRates().block();
         h.controller().updateStockOrder(ID, List.of(Map.of("stockCode", "0050", "displayOrder", 0))).block();
@@ -523,7 +524,7 @@ class DashboardPanelServiceTest {
             assertThat(request.url().getPath()).isEqualTo("/api/snapshots/15/stock-order");
         });
         Harness unavailable = new Harness(request -> failure(503));
-        assertThat(unavailable.controller().getSummary().block().getBody().getSnapshots()).isEmpty();
+        assertThat(unavailable.controller().getSummary().block().getBody().snapshots()).isEmpty();
         assertThat(unavailable.controller().getHoldingsClassified(ID).block().getBody()).isEmpty();
     }
 

@@ -14649,3 +14649,13 @@ external-materials-service 新增 UsLiveQuoteFetcher，由 PriceFetchClient.getS
 美股盤中輪詢改為每分鐘一次。收盤後由 Redis 寫入的列仍標為 `NASDAQ_REDIS_CLOSE`。這個既有標籤代表經時效檢查的盤末 Redis 快照，不表示該筆成交來自 Nasdaq，下游估值只認此標籤，因此不改名。
 
 UsTacticalPlanEvidence 的主要行情由只接受 `NASDAQ` 改為接受 `NASDAQ` 與 `CNBC`，primaryFeedIds 記錄實際來源。SRPP 的對應檢查同步調整。部署範圍為 external-materials-service、business-services、bff 與 frontend。
+
+### Task 699 全庫架構符規修正
+
+backend 新增 `ArticlePageFetchPort`、`OvernightEvidenceStorePort`，實作分別在 `integration/news` 與 `integration/marketdata`。external-materials 新增 `TxNightReportSourcePort`、`TyphoonNoticeSourcePort`、`FundNavSourcePort`、`FundDividendSourcePort`、`TwseIndexSourcePort`，由 `client` 套件實作，結果 record 置於 `model/marketdata`。原 URL、逾時、Redis key、TTL 與錯誤降級不變。
+
+`GET /api/bff/commodity-price` 增加 `summary.latest` 與 `summary.ranges`，`GET /api/bff/dashboard/panels/funds/{snapshotId}` 的 data 增加 `fundSummary`。兩者皆為請求時計算的衍生值，不入庫，既有欄位不變。
+
+`POST /api/srpp/investment-reports` 加入 BFF 路由目錄與 backend 操作目錄，由 v1.181.0 增加 `api_error_log_operation` 種子列，不改表結構。沒有新端點，9090 契約與 Swagger 不變。
+
+草稿試算與 SSE 即時合計仍在前端計算，累計轉單季公式仍為兩份，`TradingRadarService` 的請求狀態判斷未改。這些屬已知缺口，不是新增的具名例外。

@@ -9,9 +9,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Service;
-import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -34,12 +34,13 @@ public class ExcelImportService {
 
     public record ImportResult(int snapshotsImported, int gainsImported, List<String> errors) {}
 
-    public ImportResult importExcel(MultipartFile file) throws IOException {
+    /** 上傳串流由呼叫端開啟並關閉。 */
+    public ImportResult importExcel(InputStream input) throws IOException {
         List<String> errors = new ArrayList<>();
         int snapshotsImported = 0;
         int gainsImported = 0;
 
-        try (Workbook wb = new XSSFWorkbook(file.getInputStream())) {
+        try (Workbook wb = new XSSFWorkbook(input)) {
             // Import date snapshots
             for (int i = 0; i < wb.getNumberOfSheets(); i++) {
                 Sheet sheet = wb.getSheetAt(i);
@@ -211,12 +212,12 @@ public class ExcelImportService {
 
     /**
      * 從獨立 Excel 檔案匯入已實現損益。
-     * 支援含「已實現損益」工作表的檔案，或直接以第一個工作表作為資料來源。
+     * 支援含「已實現損益」工作表的檔案，或直接以第一個工作表作為資料來源。上傳串流由呼叫端開啟並關閉。
      */
-    public ImportResult importRealizedGainsFromFile(MultipartFile file) throws IOException {
+    public ImportResult importRealizedGainsFromFile(InputStream input) throws IOException {
         List<String> errors = new ArrayList<>();
         int gainsImported = 0;
-        try (Workbook wb = new XSSFWorkbook(file.getInputStream())) {
+        try (Workbook wb = new XSSFWorkbook(input)) {
             Sheet gainSheet = wb.getSheet("已實現損益");
             if (gainSheet == null && wb.getNumberOfSheets() > 0) {
                 gainSheet = wb.getSheetAt(0);

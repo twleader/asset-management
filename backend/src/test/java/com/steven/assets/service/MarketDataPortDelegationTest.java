@@ -130,9 +130,9 @@ class MarketDataPortDelegationTest {
         var remote = mock(TechnicalHistoryBackfillPort.class);
         var service = new TradingRadarTechnicalBackfillService(owner, remote);
         org.assertj.core.api.Assertions.assertThatThrownBy(service::start)
-                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+                .isInstanceOf(com.steven.assets.security.AdminRequiredException.class).hasMessage("管理者權限不足");
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.get("fixture-job"))
-                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+                .isInstanceOf(com.steven.assets.security.AdminRequiredException.class).hasMessage("管理者權限不足");
         verifyNoInteractions(remote);
     }
 

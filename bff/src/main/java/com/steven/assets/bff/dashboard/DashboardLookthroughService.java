@@ -91,10 +91,8 @@ public class DashboardLookthroughService {
                 if (holdings == null || holdings.isEmpty()) {
                     // 退回以 ETF 自身計入
                     mergeInto(agg, ef.etfName(), ef.etfCode(), cv);
-                    TwStockLookthroughDto.DegradedEtf d = new TwStockLookthroughDto.DegradedEtf();
-                    d.setCode(ef.etfCode());
-                    d.setMessage(ef.message() != null ? ef.message() : "查無成分股資料");
-                    degraded.add(d);
+                    degraded.add(new TwStockLookthroughDto.DegradedEtf(
+                            ef.etfCode(), ef.message() != null ? ef.message() : "查無成分股資料"));
                     continue;
                 }
                 // 先加總已揭露成分股權重，再依比例把整筆 ETF 市值正規化分配給成分股。
@@ -133,29 +131,20 @@ public class DashboardLookthroughService {
             for (int i = 0; i < sorted.size(); i++) {
                 Aggregate a = sorted.get(i);
                 if (i < 10) {
-                    TwStockLookthroughDto.Item item = new TwStockLookthroughDto.Item();
-                    item.setStockCode(a.code);
-                    item.setStockName(a.name);
-                    item.setValue(a.value.setScale(2, RoundingMode.HALF_UP));
-                    item.setPercent(pct(a.value, totalFinal));
-                    items.add(item);
+                    items.add(new TwStockLookthroughDto.Item(a.code, a.name,
+                            a.value.setScale(2, RoundingMode.HALF_UP), pct(a.value, totalFinal)));
                 } else {
                     others = others.add(a.value);
                     othersCount++;
                 }
             }
-            TwStockLookthroughDto.Others othersDto = new TwStockLookthroughDto.Others();
-            othersDto.setValue(others.setScale(2, RoundingMode.HALF_UP));
-            othersDto.setPercent(pct(others, totalFinal));
-            othersDto.setConstituentCount(othersCount);
-
-            TwStockLookthroughDto dto = new TwStockLookthroughDto();
-            dto.setSnapshotDate(SnapshotEnricher.asString(detail.get("snapshotDate")));
-            dto.setTotalTwStockValue(totalFinal.setScale(2, RoundingMode.HALF_UP));
-            dto.setItems(items);
-            dto.setOthers(othersDto);
-            dto.setDegradedEtfs(degraded);
-            return dto;
+            return new TwStockLookthroughDto(
+                    SnapshotEnricher.asString(detail.get("snapshotDate")),
+                    totalFinal.setScale(2, RoundingMode.HALF_UP),
+                    items,
+                    new TwStockLookthroughDto.Others(others.setScale(2, RoundingMode.HALF_UP),
+                            pct(others, totalFinal), othersCount),
+                    degraded);
         });
     }
 
@@ -224,29 +213,20 @@ public class DashboardLookthroughService {
             for (int i = 0; i < sorted.size(); i++) {
                 Aggregate a = sorted.get(i);
                 if (i < 10) {
-                    UsStockLookthroughDto.Item item = new UsStockLookthroughDto.Item();
-                    item.setStockCode(a.code);
-                    item.setStockName(a.name);
-                    item.setValue(a.value.setScale(2, RoundingMode.HALF_UP));
-                    item.setPercent(pct(a.value, totalFinal));
-                    items.add(item);
+                    items.add(new UsStockLookthroughDto.Item(a.code, a.name,
+                            a.value.setScale(2, RoundingMode.HALF_UP), pct(a.value, totalFinal)));
                 } else {
                     othersValue = othersValue.add(a.value);
                     othersCount++;
                 }
             }
-            UsStockLookthroughDto.Others othersDto = new UsStockLookthroughDto.Others();
-            othersDto.setValue(othersValue.setScale(2, RoundingMode.HALF_UP));
-            othersDto.setPercent(pct(othersValue, totalFinal));
-            othersDto.setConstituentCount(othersCount);
-
-            UsStockLookthroughDto dto = new UsStockLookthroughDto();
-            dto.setSnapshotDate(SnapshotEnricher.asString(detail.get("snapshotDate")));
-            dto.setTotalUsStockValue(totalFinal.setScale(2, RoundingMode.HALF_UP));
-            dto.setItems(items);
-            dto.setOthers(othersDto);
-            dto.setLookthroughEtfCount(etfCount);
-            return dto;
+            return new UsStockLookthroughDto(
+                    SnapshotEnricher.asString(detail.get("snapshotDate")),
+                    totalFinal.setScale(2, RoundingMode.HALF_UP),
+                    items,
+                    new UsStockLookthroughDto.Others(othersValue.setScale(2, RoundingMode.HALF_UP),
+                            pct(othersValue, totalFinal), othersCount),
+                    etfCount);
         });
     }
 

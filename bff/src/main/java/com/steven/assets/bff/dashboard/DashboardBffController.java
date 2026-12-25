@@ -141,17 +141,10 @@ public class DashboardBffController {
                     // 與歷年資產共用最新快照身份與 bounded 日期閘門。
                     panelService.overlayHistory(history, liveAssets);
 
-                    DashboardSummaryDto dto = new DashboardSummaryDto();
-                    dto.setSnapshots(snapshots);
-                    dto.setHistory(history);
-                    dto.setStockPrices(Collections.emptyList());
-                    dto.setMarketStatus(marketStatus);
-                    dto.setLiveAssets(liveAssets);
-
                     if (snapshots.isEmpty()) {
-                        dto.setLatestSnapshotDetail(Collections.emptyMap());
-                        dto.setMergedStocks(Collections.emptyList());
-                        return Mono.just(ResponseEntity.ok(dto));
+                        return Mono.just(ResponseEntity.ok(new DashboardSummaryDto(
+                                snapshots, history, Collections.emptyMap(), Collections.emptyList(),
+                                marketStatus, Collections.emptyList(), liveAssets)));
                     }
 
                     Object latestId = snapshots.get(0).get("id");
@@ -162,15 +155,13 @@ public class DashboardBffController {
                             .onErrorReturn(Collections.emptyMap())
                             .flatMap(detail -> {
                                 enricher.enrichInvestmentCostOriginal(detail);
-                                dto.setLatestSnapshotDetail(detail);
                                 return enricher.fetchSnapshotCloseData(detail)
-                                        .map(cd -> {
-                                            // 與 panels 共用身份／日期閘門，保留真正市場報價 tuple。
-                                            dto.setStockPrices(panelService.prices(detail, liveAssets, cd));
-                                            dto.setMergedStocks(
-                                                    enricher.buildMergedStocks(detail, cd.closeMap(), false, true));
-                                            return ResponseEntity.ok(dto);
-                                        });
+                                        // 與 panels 共用身份／日期閘門，保留真正市場報價 tuple。
+                                        .map(cd -> ResponseEntity.ok(new DashboardSummaryDto(
+                                                snapshots, history, detail,
+                                                panelService.prices(detail, liveAssets, cd), marketStatus,
+                                                enricher.buildMergedStocks(detail, cd.closeMap(), false, true),
+                                                liveAssets)));
                             });
                 });
     }

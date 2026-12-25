@@ -2,9 +2,11 @@ package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.model.marketdata.IndexDayData.DailyOhlc;
 import com.steven.assets.externalmaterials.model.marketdata.IndexDayData.DayQuote;
 import com.steven.assets.externalmaterials.service.port.IndexChartSourcePort;
 import com.steven.assets.externalmaterials.service.port.IndexIntradaySourcePort;
+import com.steven.assets.externalmaterials.service.port.TwseIndexSourcePort;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URI;
@@ -33,7 +35,7 @@ import org.springframework.stereotype.Component;
  */
 @Slf4j
 @Component
-public class MacroDataFetchClient implements IndexIntradaySourcePort, IndexChartSourcePort {
+public class MacroDataFetchClient implements IndexIntradaySourcePort, IndexChartSourcePort, TwseIndexSourcePort {
 
     private static final ZoneId TAIPEI = ZoneId.of("Asia/Taipei");
 
@@ -211,14 +213,6 @@ public class MacroDataFetchClient implements IndexIntradaySourcePort, IndexChart
         return Map.of("growth", growth, "gdpUsd", gdpUsd);
     }
 
-    /**
-     * 大盤/指數每日 OHLC ＋成交量（從 MI_5MINS_HIST 月報拆出 OHLC，FMTQIK 月報拆出成交量）。
-     * volume=成交股數(股)；value=成交金額(元)，僅 TWSE 有 turnover；TPEX 與其餘 code-keyed 指數的 value 恆 null。
-     */
-    public record DailyOhlc(LocalDate tradingDate,
-                             BigDecimal open, BigDecimal high, BigDecimal low, BigDecimal close,
-                             Long volume, BigDecimal value) {}
-
     /** FMTQIK 單日成交股數／成交金額（供 fetchTwseMonthlyDaily 併抓 join 用）。套件內可見，供測試直接建構。 */
     record Turnover(Long volume, BigDecimal value) {}
 
@@ -363,6 +357,7 @@ public class MacroDataFetchClient implements IndexIntradaySourcePort, IndexChart
      *               data: [["民國年/月/日","12,345.67",...], ...] }
      * FMTQIK 該月失敗或該日查無時，量欄留 null，OHLC 仍照原樣回傳——不得因此整月略過。
      */
+    @Override
     public List<DailyOhlc> fetchTwseMonthlyDaily(int year, int month) {
         try {
             String date = String.format("%04d%02d01", year, month);

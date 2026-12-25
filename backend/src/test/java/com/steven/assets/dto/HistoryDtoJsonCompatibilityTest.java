@@ -91,6 +91,9 @@ class HistoryDtoJsonCompatibilityTest {
         if (row instanceof ExchangeRateHistory) {
             assertThat(projectedJson.has("sourceCapture")).isFalse();
             ((com.fasterxml.jackson.databind.node.ObjectNode) originalJson).remove("sourceCapture");
+            // Task 685 keeps every single-currency API unchanged: quote_basis is internal as well.
+            assertThat(projectedJson.has("quoteBasis")).isFalse();
+            ((com.fasterxml.jackson.databind.node.ObjectNode) originalJson).remove("quoteBasis");
         }
         assertThat(projectedJson).isEqualTo(originalJson);
     }
