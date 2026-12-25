@@ -194,17 +194,17 @@ public class DataInitializer implements ApplicationRunner {
     }
 
     private void seedBanks() {
-        record BankSeed(String code, String displayName, String keywords) {}
+        record BankSeed(String code, String displayName) {}
 
         List<BankSeed> seeds = List.of(
-            new BankSeed("fubon",    "台北富邦銀行", "富邦,北富,Fubon"),
-            new BankSeed("cathay",   "國泰世華銀行", "國泰,Cathay"),
-            new BankSeed("taishin",  "台新銀行",     "台新,Richart,Taishin"),
-            new BankSeed("huanan",   "華南銀行",     "華南,Hua Nan"),
-            new BankSeed("line",     "Line Bank",    "Line,LINE"),
-            new BankSeed("yuanta",   "元大銀行",     "元大,Yuanta"),
-            new BankSeed("sinopac",  "永豐銀行",     "永豐,SinoPac"),
-            new BankSeed("dbs",      "星展銀行",     "星展,DBS")
+            new BankSeed("fubon",    "台北富邦銀行"),
+            new BankSeed("cathay",   "國泰世華銀行"),
+            new BankSeed("taishin",  "台新銀行"),
+            new BankSeed("huanan",   "華南銀行"),
+            new BankSeed("line",     "Line Bank"),
+            new BankSeed("yuanta",   "元大銀行"),
+            new BankSeed("sinopac",  "永豐銀行"),
+            new BankSeed("dbs",      "星展銀行")
         );
 
         for (BankSeed s : seeds) {
@@ -212,7 +212,6 @@ public class DataInitializer implements ApplicationRunner {
                 bankRepo.save(Bank.builder()
                         .code(s.code())
                         .displayName(s.displayName())
-                        .keywords(s.keywords())
                         .active(true)
                         .build());
                 log.info("初始化銀行資料: {}", s.displayName());
@@ -221,13 +220,13 @@ public class DataInitializer implements ApplicationRunner {
     }
 
     private void seedBrokers() {
-        record BrokerSeed(String code, String displayName, String keywords) {}
+        record BrokerSeed(String code, String displayName) {}
 
         List<BrokerSeed> seeds = List.of(
-            new BrokerSeed("fubon",  "富邦證券", "富邦"),
-            new BrokerSeed("cathay", "國泰證券", "國泰"),
-            new BrokerSeed("yuanta", "元大證券", "元大,Yuanta"),
-            new BrokerSeed("huanan", "華南證券", "華南")
+            new BrokerSeed("fubon",  "富邦證券"),
+            new BrokerSeed("cathay", "國泰證券"),
+            new BrokerSeed("yuanta", "元大證券"),
+            new BrokerSeed("huanan", "華南證券")
         );
 
         for (BrokerSeed s : seeds) {
@@ -235,7 +234,6 @@ public class DataInitializer implements ApplicationRunner {
                 brokerRepo.save(BrokerEntity.builder()
                         .code(s.code())
                         .displayName(s.displayName())
-                        .keywords(s.keywords())
                         .active(true)
                         .build());
                 log.info("初始化券商資料: {}", s.displayName());

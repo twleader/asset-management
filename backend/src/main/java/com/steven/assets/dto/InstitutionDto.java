@@ -13,19 +13,16 @@ public class InstitutionDto {
             Long id,
             String code,
             String displayName,
-            String keywords,
             Boolean active
     ) {}
 
     public record CreateBankRequest(
             @NotBlank String code,
-            @NotBlank String displayName,
-            String keywords
+            @NotBlank String displayName
     ) {}
 
     public record UpdateBankRequest(
-            @NotBlank String displayName,
-            String keywords
+            @NotBlank String displayName
     ) {}
 
     // ===== Broker =====
@@ -34,19 +31,16 @@ public class InstitutionDto {
             Long id,
             String code,
             String displayName,
-            String keywords,
             Boolean active
     ) {}
 
     public record CreateBrokerRequest(
             @NotBlank String code,
-            @NotBlank String displayName,
-            String keywords
+            @NotBlank String displayName
     ) {}
 
     public record UpdateBrokerRequest(
-            @NotBlank String displayName,
-            String keywords
+            @NotBlank String displayName
     ) {}
 
     // ===== DepositType =====

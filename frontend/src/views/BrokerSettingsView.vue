@@ -8,16 +8,7 @@
     <el-card>
       <el-table :data="brokers" size="small" stripe>
         <el-table-column prop="code" label="識別代碼" width="120" />
-        <el-table-column prop="displayName" label="顯示名稱" width="160" />
-        <el-table-column prop="keywords" label="Excel 關鍵字" min-width="200">
-          <template #default="{ row }">
-            <el-space wrap>
-              <el-tag v-for="kw in splitKeywords(row.keywords)" :key="kw" size="small" type="info">
-                {{ kw }}
-              </el-tag>
-            </el-space>
-          </template>
-        </el-table-column>
+        <el-table-column prop="displayName" label="顯示名稱" min-width="160" />
         <el-table-column label="狀態" width="90" align="center">
           <template #default="{ row }">
             <el-tag :type="row.active ? 'success' : 'danger'" size="small">
@@ -48,10 +39,6 @@
         <el-form-item label="顯示名稱" prop="displayName">
           <el-input v-model="form.displayName" placeholder="如 富邦證券" />
         </el-form-item>
-        <el-form-item label="Excel 關鍵字">
-          <el-input v-model="form.keywords" placeholder="逗號分隔，如 富邦,Fubon" />
-          <div class="form-hint">匯入 Excel 時，欄位內容含有任一關鍵字即視為此券商</div>
-        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
@@ -73,14 +60,11 @@ const dialogVisible = ref(false)
 const editing = ref(null)
 const formRef = ref()
 
-const form = reactive({ code: '', displayName: '', keywords: '' })
+const form = reactive({ code: '', displayName: '' })
 const rules = {
   code:        [{ required: true, message: '請輸入識別代碼' }],
   displayName: [{ required: true, message: '請輸入顯示名稱' }]
 }
-
-const splitKeywords = (kw) =>
-  kw ? kw.split(',').map(s => s.trim()).filter(Boolean) : []
 
 async function load() {
   loading.value = true
@@ -93,11 +77,9 @@ function openDialog(broker = null) {
   if (broker) {
     form.code = broker.code
     form.displayName = broker.displayName
-    form.keywords = broker.keywords || ''
   } else {
     form.code = ''
     form.displayName = ''
-    form.keywords = ''
   }
   dialogVisible.value = true
 }
@@ -108,15 +90,13 @@ async function save() {
   try {
     if (editing.value) {
       await bffApi.brokerSettings.update(editing.value.id, {
-        displayName: form.displayName,
-        keywords: form.keywords
+        displayName: form.displayName
       })
       ElMessage.success('已更新')
     } else {
       await bffApi.brokerSettings.create({
         code: form.code,
-        displayName: form.displayName,
-        keywords: form.keywords
+        displayName: form.displayName
       })
       ElMessage.success('已新增')
     }
@@ -141,5 +121,4 @@ onMounted(load)
 <style scoped>
 .page-header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
 .page-header h2 { margin: 0; flex: 1; }
-.form-hint { font-size: 12px; color: #94a3b8; margin-top: 4px; }
 </style>

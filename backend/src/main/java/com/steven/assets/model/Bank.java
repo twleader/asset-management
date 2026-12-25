@@ -30,10 +30,6 @@ public class Bank {
     @Column(nullable = false, length = 50)
     private String displayName;
 
-    /** Excel 匯入比對關鍵字，逗號分隔（如 富邦,北富,Fubon） */
-    @Column(length = 200)
-    private String keywords;
-
     /** 是否啟用（false = 軟刪除，停用後不出現於下拉選單） */
     @Column(nullable = false)
     @Builder.Default

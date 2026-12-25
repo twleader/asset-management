@@ -80,7 +80,6 @@ public class InstitutionService {
         Bank bank = Bank.builder()
                 .code(req.code())
                 .displayName(req.displayName())
-                .keywords(req.keywords())
                 .active(true)
                 .build();
         return toBankResponse(bankRepo.save(bank));
@@ -91,7 +90,6 @@ public class InstitutionService {
         Bank bank = bankRepo.findById(id)
                 .orElseThrow(() -> new java.util.NoSuchElementException("找不到銀行 ID: " + id));
         bank.setDisplayName(req.displayName());
-        bank.setKeywords(req.keywords());
         return toBankResponse(bankRepo.save(bank));
     }
 
@@ -127,7 +125,6 @@ public class InstitutionService {
         BrokerEntity broker = BrokerEntity.builder()
                 .code(req.code())
                 .displayName(req.displayName())
-                .keywords(req.keywords())
                 .active(true)
                 .build();
         return toBrokerResponse(brokerRepo.save(broker));
@@ -138,7 +135,6 @@ public class InstitutionService {
         BrokerEntity broker = brokerRepo.findById(id)
                 .orElseThrow(() -> new java.util.NoSuchElementException("找不到券商 ID: " + id));
         broker.setDisplayName(req.displayName());
-        broker.setKeywords(req.keywords());
         return toBrokerResponse(brokerRepo.save(broker));
     }
 
@@ -551,11 +547,11 @@ public class InstitutionService {
     // ===================== Helpers =====================
 
     private InstitutionDto.BankResponse toBankResponse(Bank b) {
-        return new InstitutionDto.BankResponse(b.getId(), b.getCode(), b.getDisplayName(), b.getKeywords(), b.getActive());
+        return new InstitutionDto.BankResponse(b.getId(), b.getCode(), b.getDisplayName(), b.getActive());
     }
 
     private InstitutionDto.BrokerResponse toBrokerResponse(BrokerEntity b) {
-        return new InstitutionDto.BrokerResponse(b.getId(), b.getCode(), b.getDisplayName(), b.getKeywords(), b.getActive());
+        return new InstitutionDto.BrokerResponse(b.getId(), b.getCode(), b.getDisplayName(), b.getActive());
     }
 
     private InstitutionDto.DepositTypeResponse toDepositTypeResponse(DepositTypeEntity d) {
