@@ -12,7 +12,7 @@ import com.steven.assets.repository.StockPriceHistoryRepository;
 import com.steven.assets.repository.StockRepository;
 import com.steven.assets.repository.TwseIndexDailyHistoryRepository;
 import com.steven.assets.repository.UsIndexDailyHistoryRepository;
-import com.steven.assets.security.CurrentUserContext;
+import com.steven.assets.security.CurrentRequestUser;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -97,7 +97,7 @@ class TradingRadarStockWeeklyWiringTest {
     @Mock private FundamentalAnalysisService fundamentalAnalysisService;
     @Mock private EtfNavHistoryRepository etfNavHistoryRepo;
     @Mock private TradingRadarSnapshotStore snapshotStore;
-    @Mock private CurrentUserContext currentUserContext;
+    @Mock private CurrentRequestUser currentRequestUser;
     @Mock private DividendEventEvidenceRepository dividendEventEvidenceRepository;
     @Mock private TreasuryYieldService treasuryYieldService;
     @Mock private TradingRadarSettingsClassificationResolver settingsClassificationResolver;
@@ -472,7 +472,7 @@ class TradingRadarStockWeeklyWiringTest {
                 assetClassifier, twseRepo, usIndexDailyHistoryRepo, priceHistoryRepo, dividendHistoryRepo,
                 priceQueryService, taiexDisplayPriceService, snapshotRepo, alertRepo, stockRepo,
                 marketDataService, marketContextService, fundamentalAnalysisService, etfNavHistoryRepo,
-                snapshotStore, currentUserContext, dividendEventEvidenceRepository, treasuryYieldService,
+                snapshotStore, currentRequestUser, dividendEventEvidenceRepository, treasuryYieldService,
                 null, null, null, null, resolver, null);
     }
 
@@ -501,7 +501,7 @@ class TradingRadarStockWeeklyWiringTest {
                 fundamentalAnalysisService,
                 etfNavHistoryRepo,
                 snapshotStore,
-                currentUserContext,
+                currentRequestUser,
                 dividendEventEvidenceRepository,
                 treasuryYieldService);
     }
@@ -531,7 +531,7 @@ class TradingRadarStockWeeklyWiringTest {
                 fundamentalAnalysisService,
                 etfNavHistoryRepo,
                 snapshotStore,
-                currentUserContext,
+                currentRequestUser,
                 dividendEventEvidenceRepository,
                 treasuryYieldService,
                 null,

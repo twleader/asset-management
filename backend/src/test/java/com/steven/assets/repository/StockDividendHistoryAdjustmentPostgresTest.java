@@ -14,8 +14,8 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -114,6 +114,6 @@ class StockDividendHistoryAdjustmentPostgresTest {
                 .canonicalDate(canonical == null ? null : LocalDate.parse(canonical))
                 .exDividendDate(cash).exRightsDate(rights == null ? null : LocalDate.parse(rights))
                 .eventStatus(status).resolutionStatus("UNRESOLVED")
-                .updatedAt(LocalDateTime.of(2026, 1, 1, 0, 0)).build();
+                .updatedAt(Instant.parse("2025-12-31T16:00:00Z")).build();
     }
 }

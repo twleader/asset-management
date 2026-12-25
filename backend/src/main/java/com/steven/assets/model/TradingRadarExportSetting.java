@@ -7,7 +7,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.Filter;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /**
  * 交易雷達排程匯出的輸出資料夾與上次執行狀態（Requirement 48 追加 / Task 231）。一使用者一列。
@@ -50,7 +50,7 @@ public class TradingRadarExportSetting {
 
     /** 上次執行時間 */
     @Column(name = "last_run_at")
-    private LocalDateTime lastRunAt;
+    private Instant lastRunAt;
 
     /** 上次執行結果（「成功：/path」「當日尚無快照，未產檔」或「失敗：訊息」） */
     @Column(name = "last_run_status", length = 500)
@@ -75,7 +75,7 @@ public class TradingRadarExportSetting {
 
     /** 上次 Drive 上傳的<b>判斷</b>時間（含成功／失敗／跳過，非僅成功）。 */
     @Column(name = "gdrive_last_run_at")
-    private LocalDateTime gdriveLastRunAt;
+    private Instant gdriveLastRunAt;
 
     /**
      * 上次 Drive 上傳結果。<b>與 {@link #lastRunStatus} 刻意分離、不得併入</b>：
@@ -85,7 +85,7 @@ public class TradingRadarExportSetting {
     private String gdriveLastStatus;
 
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
 
     // ── 發布到 Blog（Requirement 102 / Task 366，changeset v1.112.0）─────────────
     // 與上方 gdrive_* 五欄語意平行但彼此獨立：本機／Drive／Blog 三個輸出通道各自成敗，
@@ -112,7 +112,7 @@ public class TradingRadarExportSetting {
 
     /** 上次 Blog 發布的<b>判斷</b>時間（含成功／失敗，不含「查無快照未執行」）。 */
     @Column(name = "blog_last_run_at")
-    private LocalDateTime blogLastRunAt;
+    private Instant blogLastRunAt;
 
     /**
      * 上次 Blog 發布結果。<b>與 {@link #lastRunStatus}／{@link #gdriveLastStatus} 刻意分離、

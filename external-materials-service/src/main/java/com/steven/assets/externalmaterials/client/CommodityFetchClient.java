@@ -2,6 +2,9 @@ package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.model.marketdata.CommodityData.CommodityBar;
+import com.steven.assets.externalmaterials.model.marketdata.CommodityData.LiveQuote;
+import com.steven.assets.externalmaterials.service.port.CommodityPriceSourcePort;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -14,6 +17,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+
+import static com.steven.assets.externalmaterials.model.marketdata.CommodityData.SYMBOLS;
 
 /**
  * 原物料（油價／金價）每日收盤價抓取：Yahoo Finance chart API。
@@ -34,52 +39,14 @@ import java.util.Optional;
  */
 @Slf4j
 @Component
-public class CommodityFetchClient {
+public class CommodityFetchClient implements CommodityPriceSourcePort {
 
     public static final String PROVIDER = "YAHOO_FINANCE_CHART";
-
-    /** commodity_code → Yahoo symbol。新增標的只改這裡。 */
-    public static final Map<String, String> SYMBOLS = Map.of(
-            "WTI", "CL=F",
-            "BRENT", "BZ=F",
-            "GOLD", "GC=F");
 
     /** 期貨掛牌於紐約（NYMEX／COMEX），epoch 換算與日期歸屬皆以此時區為準。 */
     private static final ZoneId NY = ZoneId.of("America/New_York");
 
     private final ObjectMapper mapper = new ObjectMapper();
-
-    /** 單日收盤價與實際抓取 provenance。 */
-    public record CommodityBar(
-            LocalDate priceDate,
-            BigDecimal closePrice,
-            String provider,
-            String sourceUrl,
-            Instant sourceAvailableAt,
-            Instant fetchedAt) {
-
-        /** Compatibility constructor for isolated tests/callers that intentionally lack provenance. */
-        public CommodityBar(LocalDate priceDate, BigDecimal closePrice) {
-            this(priceDate, closePrice, null, null, null, null);
-        }
-    }
-
-    /**
-     * 輕量即時報價（Requirement 77）：{@code range=1d&interval=1d} 的 {@code meta} 區塊。
-     * {@code quoteTime} 一律取來源自帶的 {@code meta.regularMarketTime}，不得由呼叫端另行填入
-     * 抓取當下的時刻——這是「盤中最後成交價 vs 交易所結算價」語意成立的前提（見 Task 337 背景段）。
-     */
-    public record LiveQuote(
-            String commodityCode,
-            BigDecimal price,
-            BigDecimal sourcePreviousClose,
-            BigDecimal dayHigh,
-            BigDecimal dayLow,
-            LocalDate sessionDate,
-            Instant quoteTime,
-            String provider,
-            String sourceUrl) {
-    }
 
     /**
      * 抓單一標的的輕量即時報價（{@code range=1d&interval=1d}，1,164 bytes 量級），供每分鐘 tick
@@ -87,6 +54,7 @@ public class CommodityFetchClient {
      * 吃掉半個週期）。{@code regularMarketPrice} 缺或 &lt;= 0、{@code regularMarketTime} 缺、
      * 或找不到任何非 null close 的 bar 一律回空，不得以任何方式補值。
      */
+    @Override
     public Optional<LiveQuote> fetchLiveQuote(String code) {
         String symbol = SYMBOLS.get(code);
         if (symbol == null) {
@@ -173,6 +141,7 @@ public class CommodityFetchClient {
      * 抓指定標的 {@code [start, end]} 區間的每日收盤價（含頭尾）。
      * 未知 code、HTTP 失敗、Yahoo 無資料一律回空 List。
      */
+    @Override
     public List<CommodityBar> fetchRange(String code, LocalDate start, LocalDate end) {
         String symbol = SYMBOLS.get(code);
         if (symbol == null) {

@@ -11,7 +11,7 @@ import com.steven.assets.service.export.BlogContentRenderer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 
@@ -177,14 +177,14 @@ public class BlogPublishService {
 
     private PublishResult succeedAndRecord(TradingRadarExportSetting setting, String postUrl) {
         String status = "成功：" + postUrl;
-        setting.setBlogLastRunAt(LocalDateTime.now(TAIPEI));
+        setting.setBlogLastRunAt(Instant.now());
         setting.setBlogLastStatus(truncate(status));
         settingRepo.save(setting);
         return new PublishResult(true, status, postUrl);
     }
 
     private PublishResult recordFailure(TradingRadarExportSetting setting, String message) {
-        setting.setBlogLastRunAt(LocalDateTime.now(TAIPEI));
+        setting.setBlogLastRunAt(Instant.now());
         setting.setBlogLastStatus(truncate(message));
         settingRepo.save(setting);
         return new PublishResult(false, message, null);

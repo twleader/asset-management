@@ -1,6 +1,6 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.EtfNavFetchClient.EtfNav;
+import com.steven.assets.externalmaterials.model.marketdata.EtfNavData.EtfNav;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.PreparedStatementSetter;

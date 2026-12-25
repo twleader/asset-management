@@ -2,7 +2,7 @@ package com.steven.assets.externalmaterials.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.steven.assets.externalmaterials.client.StockFundamentalFetchClient;
+import com.steven.assets.externalmaterials.model.marketdata.StockFundamentalData;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -166,7 +166,7 @@ public class FundamentalObservationStore {
         // EPS／ROE／營收三項刻意不受影響：本任務不寫 stock_financial_quarter 的新 provider，
         // 那三項的 provider 分組維持原狀。
         boolean valuation = valuationByProvider.entrySet().stream()
-                .filter(entry -> !StockFundamentalFetchClient.SEC_DERIVED.equals(entry.getKey()))
+                .filter(entry -> !StockFundamentalData.SEC_DERIVED.equals(entry.getKey()))
                 .map(Map.Entry::getValue)
                 .noneMatch(rows -> {
             List<ValuationCoverage> sorted = rows.stream()
@@ -259,7 +259,7 @@ public class FundamentalObservationStore {
         jdbc.query("SELECT DISTINCT stock_code FROM stock_financial_quarter "
                         + "WHERE market=? AND provider=? ORDER BY 1",
                 (ResultSet rs) -> { codes.add(rs.getString(1)); },
-                US_MARKET, StockFundamentalFetchClient.SEC_EDGAR);
+                US_MARKET, StockFundamentalData.SEC_EDGAR);
         return codes;
     }
 
@@ -288,7 +288,7 @@ public class FundamentalObservationStore {
                 rs.getInt(1), rs.getInt(2), rs.getBigDecimal(3),
                 (Long) rs.getObject(4), (Long) rs.getObject(5),
                 instant(rs, 6), parseUrls(rs.getString(7))),
-                code, US_MARKET, StockFundamentalFetchClient.SEC_EDGAR);
+                code, US_MARKET, StockFundamentalData.SEC_EDGAR);
     }
 
     /** 該美股標的已落地的 {@code SEC_DERIVED} 交易日集合（判斷缺口用）。 */
@@ -298,7 +298,7 @@ public class FundamentalObservationStore {
         jdbc.query("SELECT DISTINCT trading_date FROM stock_valuation_daily "
                         + "WHERE stock_code=? AND market=? AND provider=?",
                 (ResultSet rs) -> { dates.add(rs.getObject(1, LocalDate.class)); },
-                code, US_MARKET, StockFundamentalFetchClient.SEC_DERIVED);
+                code, US_MARKET, StockFundamentalData.SEC_DERIVED);
         return dates;
     }
 
@@ -310,7 +310,7 @@ public class FundamentalObservationStore {
                 ps -> {
                     ps.setString(1, code);
                     ps.setString(2, US_MARKET);
-                    ps.setString(3, StockFundamentalFetchClient.SEC_DERIVED);
+                    ps.setString(3, StockFundamentalData.SEC_DERIVED);
                 },
                 rs -> rs.next() ? rs.getObject(1, LocalDate.class) : null);
     }
@@ -330,7 +330,7 @@ public class FundamentalObservationStore {
         if (code == null || code.isBlank()) return 0;
         return jdbc.update("DELETE FROM stock_valuation_daily "
                         + "WHERE stock_code=? AND market=? AND provider=?",
-                code, US_MARKET, StockFundamentalFetchClient.SEC_DERIVED);
+                code, US_MARKET, StockFundamentalData.SEC_DERIVED);
     }
 
     /**
@@ -375,17 +375,17 @@ public class FundamentalObservationStore {
         return nz(count) > 0;
     }
 
-    public WriteCount append(StockFundamentalFetchClient.Bundle bundle) {
+    public WriteCount append(StockFundamentalData.Bundle bundle) {
         int valuations = 0;
         int financials = 0;
         int revenues = 0;
-        for (StockFundamentalFetchClient.Valuation row : safe(bundle.valuations())) {
+        for (StockFundamentalData.Valuation row : safe(bundle.valuations())) {
             valuations += appendValuation(row);
         }
-        for (StockFundamentalFetchClient.Financial row : safe(bundle.financials())) {
+        for (StockFundamentalData.Financial row : safe(bundle.financials())) {
             financials += appendFinancial(row);
         }
-        for (StockFundamentalFetchClient.Revenue row : safe(bundle.revenues())) {
+        for (StockFundamentalData.Revenue row : safe(bundle.revenues())) {
             revenues += appendRevenue(row);
         }
         return new WriteCount(valuations, financials, revenues, 0);
@@ -431,7 +431,7 @@ public class FundamentalObservationStore {
                 provider, urls, Timestamp.from(sourceAvailableAt), basis);
     }
 
-    private int appendValuation(StockFundamentalFetchClient.Valuation row) {
+    private int appendValuation(StockFundamentalData.Valuation row) {
         if (row.stockCode() == null || row.market() == null || row.tradingDate() == null
                 || row.sourceAvailableAt() == null) return 0;
         ValuationLatest latest = jdbc.query("""
@@ -458,7 +458,7 @@ public class FundamentalObservationStore {
                 Timestamp.from(row.sourceAvailableAt()), row.availabilityBasis());
     }
 
-    private int appendFinancial(StockFundamentalFetchClient.Financial row) {
+    private int appendFinancial(StockFundamentalData.Financial row) {
         if (row.stockCode() == null || row.market() == null || row.fiscalYear() <= 0
                 || row.fiscalQuarter() < 1 || row.fiscalQuarter() > 4
                 || row.sourceAvailableAt() == null) return 0;
@@ -487,7 +487,7 @@ public class FundamentalObservationStore {
                 Timestamp.from(row.sourceAvailableAt()), row.availabilityBasis());
     }
 
-    private int appendRevenue(StockFundamentalFetchClient.Revenue row) {
+    private int appendRevenue(StockFundamentalData.Revenue row) {
         if (row.stockCode() == null || row.market() == null || row.revenueYear() <= 0
                 || row.revenueMonth() < 1 || row.revenueMonth() > 12
                 || row.sourceAvailableAt() == null) return 0;
@@ -547,7 +547,7 @@ public class FundamentalObservationStore {
 
     private record ValuationLatest(BigDecimal pe, BigDecimal pb, BigDecimal yield, Boolean loss,
                                    String urls, Instant available, String basis) {
-        boolean same(StockFundamentalFetchClient.Valuation row, String json) {
+        boolean same(StockFundamentalData.Valuation row, String json) {
             return decimalEquals(pe, row.peRatio()) && decimalEquals(pb, row.pbRatio())
                     && decimalEquals(yield, row.dividendYieldPct()) && Objects.equals(loss, row.peLossFlag())
                     && jsonEquals(urls, json) && availabilityEquals(available, row.sourceAvailableAt(), basis)
@@ -557,7 +557,7 @@ public class FundamentalObservationStore {
 
     private record FinancialLatest(BigDecimal eps, Long income, Long equity, String urls,
                                    Instant available, String basis) {
-        boolean same(StockFundamentalFetchClient.Financial row, String json) {
+        boolean same(StockFundamentalData.Financial row, String json) {
             return decimalEquals(eps, row.cumulativeEps())
                     && Objects.equals(income, row.cumulativeNetIncomeParent())
                     && Objects.equals(equity, row.equityParent()) && jsonEquals(urls, json)
@@ -568,7 +568,7 @@ public class FundamentalObservationStore {
 
     private record RevenueLatest(String industry, Long revenue, Long prior, BigDecimal yoy, String urls,
                                  Instant available, String basis) {
-        boolean same(StockFundamentalFetchClient.Revenue row, String json) {
+        boolean same(StockFundamentalData.Revenue row, String json) {
             return Objects.equals(industry, row.industryName()) && Objects.equals(revenue, row.revenue())
                     && Objects.equals(prior, row.priorYearRevenue()) && decimalEquals(yoy, row.revenueYoyPct())
                     && jsonEquals(urls, json) && availabilityEquals(available, row.sourceAvailableAt(), basis)

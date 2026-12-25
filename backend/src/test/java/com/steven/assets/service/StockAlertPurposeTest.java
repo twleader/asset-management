@@ -25,7 +25,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -188,8 +188,8 @@ class StockAlertPurposeTest {
     void singleAndGroupTriggersStoreCurrentPurposeAsImmutableSnapshot() throws Exception {
         when(indicatorService.computeAll(any(), any())).thenReturn(TechnicalIndicatorService.FullIndicators.EMPTY);
         StockAlert single = alert(3L, null, "BUY");
-        invokePrivate("recordTrigger", new Class<?>[]{StockAlert.class, LocalDateTime.class, BigDecimal.class},
-                single, LocalDateTime.of(2026, 10, 18, 10, 0), BigDecimal.TEN);
+        invokePrivate("recordTrigger", new Class<?>[]{StockAlert.class, Instant.class, BigDecimal.class},
+                single, Instant.parse("2026-10-18T02:00:00Z"), BigDecimal.TEN);
         ArgumentCaptor<StockAlertTrigger> singleTrigger = ArgumentCaptor.forClass(StockAlertTrigger.class);
         verify(triggerRepo).save(singleTrigger.capture());
         assertEquals("BUY", singleTrigger.getValue().getPurpose());
@@ -198,11 +198,44 @@ class StockAlertPurposeTest {
                 .stockCode("2330").market("台股").purpose("SELL").build();
         StockAlert member = alert(5L, 4L, "SELL");
         invokePrivate("recordGroupTrigger",
-                new Class<?>[]{StockAlertGroup.class, List.class, LocalDateTime.class, BigDecimal.class},
-                group, List.of(member), LocalDateTime.of(2026, 10, 18, 10, 5), BigDecimal.valueOf(11));
+                new Class<?>[]{StockAlertGroup.class, List.class, Instant.class, BigDecimal.class},
+                group, List.of(member), Instant.parse("2026-10-18T02:05:00Z"), BigDecimal.valueOf(11));
         ArgumentCaptor<StockAlertTrigger> groupTrigger = ArgumentCaptor.forClass(StockAlertTrigger.class);
         verify(triggerRepo, org.mockito.Mockito.times(2)).save(groupTrigger.capture());
         assertEquals("SELL", groupTrigger.getAllValues().getLast().getPurpose());
+    }
+
+    @Test
+    void offSessionTriggerUsesLastTradingDayCloseInMarketZone() throws Exception {
+        when(marketDataService.isTradingDay(any(), any())).thenReturn(false);
+        when(historyRepo.findMaxTradingDate("VOO", "美股"))
+                .thenReturn(Optional.of(java.time.LocalDate.of(2026, 7, 15)), Optional.of(java.time.LocalDate.of(2026, 1, 15)));
+        Method method = StockAlertService.class.getDeclaredMethod("computeTriggeredAt", String.class, String.class);
+        method.setAccessible(true);
+
+        assertEquals(Instant.parse("2026-07-15T20:00:00Z"), method.invoke(service, "美股", "VOO"));
+        assertEquals(Instant.parse("2026-01-15T21:00:00Z"), method.invoke(service, "美股", "VOO"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"台股", "美股", "英股"})
+    void cooldownIs24HoursInEveryMarket(String market) throws Exception {
+        PriceQueryService.LivePrice live = org.mockito.Mockito.mock(PriceQueryService.LivePrice.class);
+        when(live.price()).thenReturn(BigDecimal.TEN);
+        when(priceQuery.getLive("X", market)).thenReturn(Optional.of(live));
+        when(marketDataService.isTradingDay(any(), any())).thenReturn(true);
+        when(indicatorService.computeAll(any(), any())).thenReturn(TechnicalIndicatorService.FullIndicators.EMPTY);
+        StockAlert alert = alert(6L, null, "BUY");
+        alert.setStockCode("X");
+        alert.setMarket(market);
+
+        alert.setLastTriggeredAt(Instant.now().minusSeconds(24 * 3600 - 60));
+        invokePrivate("evaluate", new Class<?>[]{StockAlert.class}, alert);
+        verify(triggerRepo, never()).save(any(StockAlertTrigger.class));
+
+        alert.setLastTriggeredAt(Instant.now().minusSeconds(24 * 3600 + 60));
+        invokePrivate("evaluate", new Class<?>[]{StockAlert.class}, alert);
+        verify(triggerRepo).save(any(StockAlertTrigger.class));
     }
 
     private static StockAlertDto.Request request(String purpose) {

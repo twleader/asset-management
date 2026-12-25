@@ -3,6 +3,7 @@ package com.steven.assets.externalmaterials.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.steven.assets.externalmaterials.client.NewsFetchClient;
 import com.steven.assets.externalmaterials.client.TwseInfoFetchClient;
+import com.steven.assets.externalmaterials.service.port.GdriveUploader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

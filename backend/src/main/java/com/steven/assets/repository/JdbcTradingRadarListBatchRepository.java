@@ -191,6 +191,11 @@ public class JdbcTradingRadarListBatchRepository implements TradingRadarListBatc
                 .volume((Long) rs.getObject("volume")).closeSource(rs.getString("close_source")).build();
     }
 
+    private static Instant instant(ResultSet rs, String column) throws SQLException {
+        java.time.OffsetDateTime at = rs.getObject(column, java.time.OffsetDateTime.class);
+        return at == null ? null : at.toInstant();
+    }
+
     private StockDividendHistory dividend(ResultSet rs, int ignored) throws SQLException {
         return StockDividendHistory.builder().id(rs.getLong("id")).stockCode(rs.getString("stock_code"))
                 .market(rs.getString("market")).year((Integer) rs.getObject("year"))
@@ -201,7 +206,7 @@ public class JdbcTradingRadarListBatchRepository implements TradingRadarListBatc
                 .stockPaymentDate(rs.getObject("stock_payment_date", LocalDate.class)).fillDays((Integer) rs.getObject("fill_days"))
                 .previousClose(rs.getBigDecimal("previous_close")).source(rs.getString("source"))
                 .eventKey(rs.getString("event_key")).eventStatus(rs.getString("event_status"))
-                .updatedAt(rs.getObject("updated_at", java.time.LocalDateTime.class))
+                .updatedAt(instant(rs, "updated_at"))
                 .canonicalDate(rs.getObject("canonical_date", LocalDate.class))
                 .sourceSnapshotId(rs.getObject("source_snapshot_id", Long.class))
                 .resolutionStatus(rs.getString("resolution_status")).resolutionReason(rs.getString("resolution_reason")).build();

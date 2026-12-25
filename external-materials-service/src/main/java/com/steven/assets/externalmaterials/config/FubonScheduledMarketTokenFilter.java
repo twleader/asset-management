@@ -1,6 +1,6 @@
 package com.steven.assets.externalmaterials.config;
 
-import com.steven.assets.externalmaterials.client.FubonMarketConfigState;
+import com.steven.assets.externalmaterials.service.port.FubonInternalTokenPort;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,8 +14,6 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -31,12 +29,12 @@ public class FubonScheduledMarketTokenFilter extends OncePerRequestFilter {
             "/internal/market-data/intraday-candles/batch-read", "GET",
             "/internal/technical-indicators/history-backfill-jobs", "POST",
             "/internal/technical-indicators/history-backfill-jobs/{jobId}", "GET");
-    private final Supplier<FubonMarketConfigState> config;
+    private final Supplier<FubonInternalTokenPort> config;
     @Autowired
-    public FubonScheduledMarketTokenFilter(ObjectProvider<FubonMarketConfigState> config) {
+    public FubonScheduledMarketTokenFilter(ObjectProvider<FubonInternalTokenPort> config) {
         this.config = config::getIfAvailable;
     }
-    public FubonScheduledMarketTokenFilter(FubonMarketConfigState config) { this.config = () -> config; }
+    public FubonScheduledMarketTokenFilter(FubonInternalTokenPort config) { this.config = () -> config; }
 
     @Override protected boolean shouldNotFilter(HttpServletRequest request) {
         String raw = request.getRequestURI();
@@ -55,10 +53,11 @@ public class FubonScheduledMarketTokenFilter extends OncePerRequestFilter {
                         ? matches(pattern, request.getRequestURI()) : pattern.equals(request.getRequestURI()))
                 .findFirst().orElse(null);
         if (route == null || !request.getMethod().equals(ROUTES.get(route))) { reject(response, 404, "NOT_FOUND"); return; }
-        FubonMarketConfigState state = config.get();
+        FubonInternalTokenPort state = config.get();
         if (state == null) { reject(response, 503, "MISCONFIGURED"); return; }
-        var access = state.snapshot();
-        if (access.reason() != null) { reject(response, 503, access.reason()); return; }
+        var access = state.currentCheck();
+        String reason = access.unavailableReason();
+        if (reason != null) { reject(response, 503, reason); return; }
         String token = request.getHeader("X-Internal-Service-Token");
         if (token == null || token.isBlank()) { reject(response, 401, "UNAUTHORIZED"); return; }
         if (request.getHeaders("X-Internal-Service-Token").asIterator().hasNext()) {
@@ -66,7 +65,7 @@ public class FubonScheduledMarketTokenFilter extends OncePerRequestFilter {
             headers.nextElement();
             if (headers.hasMoreElements()) { reject(response, 403, "FORBIDDEN"); return; }
         }
-        if (!MessageDigest.isEqual(digest(access.token()), digest(token))) { reject(response, 403, "FORBIDDEN"); return; }
+        if (!access.matches(token)) { reject(response, 403, "FORBIDDEN"); return; }
         if (request.getContentLengthLong() > 0 || request.getHeader("Transfer-Encoding") != null
                 || request.getInputStream().read() != -1) { reject(response, 400, "INVALID_REQUEST"); return; }
         Set<String> allowed = switch (route) {
@@ -84,10 +83,6 @@ public class FubonScheduledMarketTokenFilter extends OncePerRequestFilter {
             reject(response, 400, "INVALID_REQUEST"); return;
         }
         chain.doFilter(request, response);
-    }
-    private static byte[] digest(String value) {
-        try { return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)); }
-        catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
     }
     private static boolean matches(String pattern, String path) {
         if (path == null) return false;

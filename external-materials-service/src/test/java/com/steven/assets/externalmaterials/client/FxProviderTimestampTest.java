@@ -1,6 +1,7 @@
 package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.model.marketdata.FxSpotQuote;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;

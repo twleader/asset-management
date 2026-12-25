@@ -2,12 +2,21 @@ package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.model.marketdata.PriceBarData.HistoricalBar;
+import com.steven.assets.externalmaterials.model.marketdata.PriceBarData.IntradayBar;
+import com.steven.assets.externalmaterials.model.marketdata.PriceBarData.KrIntradayQuote;
+import com.steven.assets.externalmaterials.model.marketdata.PriceBarData.TickBar;
 import com.steven.assets.externalmaterials.model.marketdata.PriceData.PriceResult;
 import com.steven.assets.externalmaterials.model.marketdata.PriceData.TwQuoteBatchSummary;
 import com.steven.assets.externalmaterials.model.marketdata.PriceData.TwQuoteClassification;
 import com.steven.assets.externalmaterials.model.marketdata.PriceData.TwSessionReference;
 import com.steven.assets.externalmaterials.service.MarketClock;
+import com.steven.assets.externalmaterials.service.port.ClosingPriceSourcePort;
+import com.steven.assets.externalmaterials.service.port.HistoricalPriceSourcePort;
+import com.steven.assets.externalmaterials.service.port.IntradayBarSourcePort;
+import com.steven.assets.externalmaterials.service.port.KrPriceSourcePort;
 import com.steven.assets.externalmaterials.service.port.LivePriceFetchPort;
+import com.steven.assets.externalmaterials.service.port.TwSessionReferenceSourcePort;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.CookieManager;
@@ -58,7 +67,7 @@ import org.springframework.stereotype.Component;
  */
 @Slf4j
 @Component
-public class PriceFetchClient implements LivePriceFetchPort {
+public class PriceFetchClient implements LivePriceFetchPort, HistoricalPriceSourcePort, ClosingPriceSourcePort, IntradayBarSourcePort, TwSessionReferenceSourcePort, KrPriceSourcePort {
 
     private static final String UA =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -168,6 +177,7 @@ public class PriceFetchClient implements LivePriceFetchPort {
      * bounded external self-heal used by the non-public intraday-session path, never by a Task372
      * public quote request; {@code y} is deliberately not a live-price fallback.
      */
+    @Override
     public Optional<TwSessionReference> fetchTwSessionReference(String stockCode, LocalDate expectedDate) {
         if (stockCode == null || !TW_STOCK_CODE.matcher(stockCode).matches()
                 || "0000".equals(stockCode) || expectedDate == null) return Optional.empty();
@@ -251,6 +261,7 @@ public class PriceFetchClient implements LivePriceFetchPort {
      * 從 FinMind USStockPrice 取得美股當日收盤資訊（盤後 1-2 小時發佈）。
      * 用於 16:02 ET Redis dump 之後 18:00 ET 的權威性校正。
      */
+    @Override
     public Optional<PriceResult> getUsClosingPriceFromFinMind(String stockCode, LocalDate startDate) {
         try {
             String url = "https://api.finmindtrade.com/api/v4/data"
@@ -276,6 +287,7 @@ public class PriceFetchClient implements LivePriceFetchPort {
         }
     }
 
+    @Override
     public Optional<PriceResult> getTwClosingPriceFromFinMind(String stockCode, LocalDate expectedDate) {
         try {
             String url = "https://api.finmindtrade.com/api/v4/data"
@@ -955,16 +967,10 @@ public class PriceFetchClient implements LivePriceFetchPort {
     //  歷史收盤價 range 抓取（10 年回補 / 缺口補齊用）
     // ═══════════════════════════════════════════════════════════════════════
 
-    public record HistoricalBar(
-            LocalDate tradingDate,
-            BigDecimal open, BigDecimal high, BigDecimal low, BigDecimal close,
-            Long volume,
-            String resolvedCode  // FinMind 部分 ETF 需後綴 (00642U/L/R/B)，回傳實際抓到的 code 供 log
-    ) {}
-
     /**
      * FinMind TaiwanStockPrice 拉指定日期區間。部分特殊 ETF 需後綴 (U/L/R/B)，依序嘗試。
      */
+    @Override
     public List<HistoricalBar> fetchTwHistoricalRange(String stockCode, LocalDate start, LocalDate end) {
         List<String> candidates = new java.util.ArrayList<>();
         candidates.add(stockCode);
@@ -1037,6 +1043,7 @@ public class PriceFetchClient implements LivePriceFetchPort {
     /**
      * Yahoo Finance chart API 拉美股指定日期區間（用 curl 子程序，避開 Yahoo 對 Java HTTP/2 fingerprint 的封鎖）。
      */
+    @Override
     public List<HistoricalBar> fetchUsHistoricalRange(String stockCode, LocalDate start, LocalDate end) {
         try {
             long period1 = start.atStartOfDay(java.time.ZoneId.of("America/New_York")).toEpochSecond();
@@ -1095,6 +1102,7 @@ public class PriceFetchClient implements LivePriceFetchPort {
      * Yahoo Finance chart API 拉英股（LSE 掛牌 UCITS ETF，如 CSPX.L）指定日期區間。
      * 時區為 Europe/London；其餘行為與 fetchUsHistoricalRange 一致。
      */
+    @Override
     public List<HistoricalBar> fetchUkHistoricalRange(String stockCode, LocalDate start, LocalDate end) {
         try {
             java.time.ZoneId zone = java.time.ZoneId.of("Europe/London");
@@ -1140,6 +1148,7 @@ public class PriceFetchClient implements LivePriceFetchPort {
      * 時區為 Asia/Seoul、symbol 加 {@code .KS} 後綴（幣別 KRW）；其餘行為與 fetchUsHistoricalRange 一致。
      * 供公開資訊爬蟲的韓股快照（category=kr-market）取用。
      */
+    @Override
     public List<HistoricalBar> fetchKrHistoricalRange(String stockCode, LocalDate start, LocalDate end) {
         try {
             java.time.ZoneId zone = java.time.ZoneId.of("Asia/Seoul");
@@ -1181,20 +1190,6 @@ public class PriceFetchClient implements LivePriceFetchPort {
     }
 
     /**
-     * 韓股盤中報價（Task 193）：現價＋當日開盤價＋對前一交易日收盤漲跌%（單位為百分點），
-     * 另附資料所屬 KST 交易日供呼叫端做交易日閘門。缺料欄位為 null（逐項 graceful）。
-     */
-    public record KrIntradayQuote(
-            String symbol,
-            String name,
-            BigDecimal price,
-            BigDecimal open,
-            BigDecimal prevClose,
-            BigDecimal changePct,
-            LocalDate sessionDate
-    ) {}
-
-    /**
      * Yahoo Finance chart API 取韓股（KRX）盤中即時報價，供公開資訊爬蟲的韓股盤中快照
      * （{@code category=kr-intraday}，Task 193）取用。
      *
@@ -1213,6 +1208,7 @@ public class PriceFetchClient implements LivePriceFetchPort {
      * ⚠️ {@code regularMarketTime} <b>只可取日期</b>——實測 KOSPI 回 18:05 KST（落在 15:30 收盤後），
      * 拿它判「現在是否盤中」會誤判；「是否盤中」應由呼叫端以本地時鐘判定。
      */
+    @Override
     public Optional<KrIntradayQuote> fetchKrIntradayQuote(String yahooSymbol) {
         try {
             String url = "https://query2.finance.yahoo.com/v8/finance/chart/"
@@ -1252,15 +1248,7 @@ public class PriceFetchClient implements LivePriceFetchPort {
         }
     }
 
-    /** 盤中 5 分鐘 K 線：Yahoo Finance chart API range=Nd / interval=5m，用於警示觸發補抓精確時點。 */
-    public record IntradayBar(
-            String time,        // ISO LocalDateTime（exchangeTimezone 當地時區）
-            BigDecimal open,
-            BigDecimal high,
-            BigDecimal low,
-            BigDecimal close
-    ) {}
-
+    @Override
     public List<IntradayBar> fetchIntraday5m(String stockCode, String market, int daysBack) {
         if ("台股".equals(market)) {
             // 台股 Yahoo ticker 後綴依掛牌市場：上市（TSE）`.TW`、上櫃（TPEx，含債券 ETF 00xxxB）`.TWO`。
@@ -1308,13 +1296,7 @@ public class PriceFetchClient implements LivePriceFetchPort {
         }
     }
 
-    /**
-     * FinMind TaiwanStockKBar 5 分鐘 K 線：盤後抓當日完整資料覆寫 Redis tick LIST 用。
-     * 回傳 (time, close)；time 為 ISO LocalDateTime（"YYYY-MM-DDTHH:mm:ss"，UTC+8 wall clock）。
-     * 用 close 而非 OHLC 是因為「當日」分時走勢 series 只畫一條 price 線。
-     */
-    public record TickBar(String time, BigDecimal price) {}
-
+    @Override
     public List<TickBar> fetchTwKBar5m(String stockCode, LocalDate date) {
         try {
             String url = "https://api.finmindtrade.com/api/v4/data"

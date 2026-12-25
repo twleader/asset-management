@@ -16,7 +16,7 @@ import com.steven.assets.repository.StockPriceHistoryRepository;
 import com.steven.assets.repository.StockRepository;
 import com.steven.assets.repository.TwseIndexDailyHistoryRepository;
 import com.steven.assets.repository.UsIndexDailyHistoryRepository;
-import com.steven.assets.security.CurrentUserContext;
+import com.steven.assets.security.CurrentRequestUser;
 import com.steven.assets.service.srpp.report.VooCompletedEvidenceTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -87,7 +87,7 @@ class TradingRadarUsStockEngineTest {
     @Mock private FundamentalAnalysisService fundamentalAnalysisService;
     @Mock private EtfNavHistoryRepository etfNavHistoryRepo;
     @Mock private TradingRadarSnapshotStore snapshotStore;
-    @Mock private CurrentUserContext currentUserContext;
+    @Mock private CurrentRequestUser currentRequestUser;
     @Mock private DividendEventEvidenceRepository dividendEventEvidenceRepository;
     @Mock private TreasuryYieldService treasuryYieldService;
 
@@ -122,7 +122,7 @@ class TradingRadarUsStockEngineTest {
                 fundamentalAnalysisService,
                 etfNavHistoryRepo,
                 snapshotStore,
-                currentUserContext,
+                currentRequestUser,
                 dividendEventEvidenceRepository,
                 treasuryYieldService,
                 null,
@@ -163,7 +163,7 @@ class TradingRadarUsStockEngineTest {
             assertFalse(Set.of("BUY_CANDIDATE", "ADD_CANDIDATE").contains(detail.stock().action()));
             verify(adjustedPriceService).adjustVerifiedUs(snapshot);
         }
-        Mockito.verifyNoInteractions(priceHistoryRepo, dividendHistoryRepo, currentUserContext);
+        Mockito.verifyNoInteractions(priceHistoryRepo, dividendHistoryRepo, currentRequestUser);
         verify(priceQueryService, times(2)).getEtfNav("AVGO", "美股");
         Mockito.verifyNoMoreInteractions(priceQueryService);
         verify(marketContextService, never()).resolveDecisionSessions(anyString(), any());
@@ -216,7 +216,7 @@ class TradingRadarUsStockEngineTest {
         assertNotNull(detail.stock().weeklyIndicators().ma20());
         verify(snapshotRepo).findLatestWithStocksByOwnerUserId(7L);
         verify(adjustedPriceService).adjustVerifiedVoo(fixture);
-        Mockito.verifyNoInteractions(priceHistoryRepo, dividendHistoryRepo, priceQueryService, currentUserContext);
+        Mockito.verifyNoInteractions(priceHistoryRepo, dividendHistoryRepo, priceQueryService, currentRequestUser);
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                 () -> service.getCompletedVooDetailForOwner(8L, fixture));
         verify(alertRepo).findDistinctStockCodeMarketByOwnerUserId(8L);

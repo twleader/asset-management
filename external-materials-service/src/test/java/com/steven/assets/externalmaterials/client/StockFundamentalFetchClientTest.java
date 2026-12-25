@@ -2,6 +2,7 @@ package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.model.marketdata.StockFundamentalData;
 import com.steven.assets.externalmaterials.service.MarketDataFetchService;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -124,7 +125,7 @@ class StockFundamentalFetchClientTest {
 
         assertEquals(1, bundle.valuations().size());
         assertEquals("台股", bundle.valuations().get(0).market());
-        assertEquals(StockFundamentalFetchClient.YAHOO, bundle.valuations().get(0).provider());
+        assertEquals(StockFundamentalData.YAHOO, bundle.valuations().get(0).provider());
         assertEquals(List.of(url), bundle.valuations().get(0).sourceUrls());
         assertTrue(bundle.valuations().get(0).sourceUrls().stream().noneMatch(v -> v.contains("crumb=")));
         assertEquals(1, bundle.attempts());
@@ -166,7 +167,7 @@ class StockFundamentalFetchClientTest {
         assertEquals(1, bundle.successes());
         assertEquals(1, bundle.valuations().size());
         assertEquals("美股", bundle.valuations().get(0).market());
-        assertEquals(StockFundamentalFetchClient.YAHOO, bundle.valuations().get(0).provider());
+        assertEquals(StockFundamentalData.YAHOO, bundle.valuations().get(0).provider());
         verify(marketData, never()).getYahooValuation("AAPL.TW");
         verify(marketData, never()).getYahooValuation("AAPL.TWO");
     }
@@ -264,7 +265,7 @@ class StockFundamentalFetchClientTest {
                 }}}
                 """);
 
-        List<StockFundamentalFetchClient.Financial> financials =
+        List<StockFundamentalData.Financial> financials =
                 StockFundamentalFetchClient.parseCompanyFacts(root, "TESTCO", "https://data.sec.gov/test.json");
 
         var q2 = financials.stream()
@@ -275,7 +276,7 @@ class StockFundamentalFetchClientTest {
                 "淨利同樣必須取累計值 21 億，不得取單季 11 億");
         assertEquals(50_000_000_000L, q2.equityParent());
         assertEquals("美股", q2.market());
-        assertEquals(StockFundamentalFetchClient.SEC_EDGAR, q2.provider());
+        assertEquals(StockFundamentalData.SEC_EDGAR, q2.provider());
 
         var q1 = financials.stream()
                 .filter(f -> f.fiscalYear() == 2025 && f.fiscalQuarter() == 1).findFirst().orElseThrow();
@@ -313,7 +314,7 @@ class StockFundamentalFetchClientTest {
                 }}}
                 """);
 
-        List<StockFundamentalFetchClient.Financial> financials =
+        List<StockFundamentalData.Financial> financials =
                 StockFundamentalFetchClient.parseCompanyFacts(root, "MSFTTEST", "https://data.sec.gov/test.json");
 
         long q1Rows = financials.stream()
@@ -345,7 +346,7 @@ class StockFundamentalFetchClientTest {
                 }}}
                 """);
 
-        List<StockFundamentalFetchClient.Financial> financials =
+        List<StockFundamentalData.Financial> financials =
                 StockFundamentalFetchClient.parseCompanyFacts(root, "SOLOTEST", "https://data.sec.gov/test.json");
 
         var q1 = financials.stream()
@@ -376,7 +377,7 @@ class StockFundamentalFetchClientTest {
                 }}}
                 """);
 
-        List<StockFundamentalFetchClient.Financial> financials =
+        List<StockFundamentalData.Financial> financials =
                 StockFundamentalFetchClient.parseCompanyFacts(root, "AMZNTTM", "https://data.sec.gov/test.json");
 
         assertTrue(financials.isEmpty(),
@@ -411,7 +412,7 @@ class StockFundamentalFetchClientTest {
                 }}}
                 """);
 
-        List<StockFundamentalFetchClient.Financial> financials =
+        List<StockFundamentalData.Financial> financials =
                 StockFundamentalFetchClient.parseCompanyFacts(root, "AMZNQ1TTM", "https://data.sec.gov/test.json");
 
         var q2 = financials.stream()
@@ -450,7 +451,7 @@ class StockFundamentalFetchClientTest {
                 }}}
                 """);
 
-        List<StockFundamentalFetchClient.Financial> financials =
+        List<StockFundamentalData.Financial> financials =
                 StockFundamentalFetchClient.parseCompanyFacts(root, "EQTEST", "https://data.sec.gov/test.json");
 
         var q1 = financials.stream()
@@ -497,7 +498,7 @@ class StockFundamentalFetchClientTest {
                 }}}
                 """);
 
-        List<StockFundamentalFetchClient.Financial> financials =
+        List<StockFundamentalData.Financial> financials =
                 StockFundamentalFetchClient.parseCompanyFacts(root, "FIRSTFILED", "https://data.sec.gov/test.json");
 
         var q1 = financials.stream()
@@ -530,7 +531,7 @@ class StockFundamentalFetchClientTest {
                 }}}
                 """);
 
-        List<StockFundamentalFetchClient.Financial> financials =
+        List<StockFundamentalData.Financial> financials =
                 StockFundamentalFetchClient.parseCompanyFacts(root, "CLOSETIME", "https://data.sec.gov/test.json");
 
         Instant usClose = LocalDate.of(2025, 4, 25).atTime(16, 0)

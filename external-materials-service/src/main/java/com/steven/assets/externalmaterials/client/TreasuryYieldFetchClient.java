@@ -2,6 +2,9 @@ package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.model.marketdata.TreasuryCurveData.CurveBatch;
+import com.steven.assets.externalmaterials.model.marketdata.TreasuryCurveData.TenorQuote;
+import com.steven.assets.externalmaterials.service.port.TreasuryYieldSourcePort;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -50,7 +53,7 @@ import org.xml.sax.InputSource;
  */
 @Slf4j
 @Component
-public class TreasuryYieldFetchClient {
+public class TreasuryYieldFetchClient implements TreasuryYieldSourcePort {
 
     public static final String PROVIDER_OFFICIAL = "US_TREASURY";
     public static final String PROVIDER_YAHOO = "YAHOO_PROXY";
@@ -91,6 +94,7 @@ public class TreasuryYieldFetchClient {
     }
 
     /** 抓指定年度；回傳的每一筆都是不可變、單一 provider 的 curve batch。 */
+    @Override
     public List<CurveBatch> fetchYear(int year) {
         int currentYear = LocalDate.now(clock.withZone(NEW_YORK)).getYear();
         if (year < 1990 || year > currentYear) {
@@ -385,17 +389,6 @@ public class TreasuryYieldFetchClient {
         return YAHOO_CHART_BASE + symbol.replace("^", "%5E")
                 + "?period1=" + period1 + "&period2=" + period2 + "&interval=1d&events=history";
     }
-
-    /** 完整 curve batch；tenors 與其內 record 均 immutable。 */
-    public record CurveBatch(LocalDate curveDate, String provider, String sourceUrl,
-                             Instant availableAt, String availabilityBasis, Instant fetchedAt,
-                             boolean complete, String contentHash, List<TenorQuote> tenors) {
-        public CurveBatch {
-            tenors = tenors == null ? List.of() : List.copyOf(tenors);
-        }
-    }
-
-    public record TenorQuote(String tenor, BigDecimal yieldPercent, String sourceUrl) {}
 
     @FunctionalInterface
     interface TextTransport {

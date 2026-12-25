@@ -1,5 +1,6 @@
 package com.steven.assets.service;
 
+import com.steven.assets.util.MarketZones;
 import com.steven.assets.dto.TradingCalendarExportDto;
 import com.steven.assets.model.TradingCalendarExportSchedule;
 import com.steven.assets.repository.TradingCalendarExportScheduleRepository;
@@ -14,8 +15,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -100,7 +101,7 @@ public class TradingCalendarExportScheduleService {
         s.setGdriveSubpath(drive.subpath());
         // 刻意不碰 gdriveLastRunAt／gdriveLastStatus：那是執行結果，不是使用者設定。
         // 啟用當下的自檢結果同樣不寫那兩欄（Task 247.3.4），只走當次回應。
-        s.setUpdatedAt(LocalDateTime.now(TW_ZONE));
+        s.setUpdatedAt(Instant.now());
         return toResponse(settingRepo.save(s), drive.selfCheckWarning());
     }
 
@@ -191,12 +192,12 @@ public class TradingCalendarExportScheduleService {
             s.setLastRunStatus(truncate("失敗：" + e.getMessage(), STATUS_MAX));
             log.warn("交易日曆排程匯出失敗 owner={}：{}", s.getOwnerUserId(), e.getMessage(), e);
             if (s.isGdriveEnabled()) {
-                s.setGdriveLastRunAt(LocalDateTime.now(TW_ZONE));
+                s.setGdriveLastRunAt(Instant.now());
                 s.setGdriveLastStatus(gdrive.skipped("本輪未產生本機檔案"));
             }
         } finally {
             s.setLastRunDate(today);
-            s.setLastRunAt(LocalDateTime.now(TW_ZONE));
+            s.setLastRunAt(Instant.now());
             settingRepo.save(s);
         }
     }
@@ -231,7 +232,7 @@ public class TradingCalendarExportScheduleService {
         }
         String gdriveStatus = TradingCalendarExportService.aggregateStatus(
                 results, TradingCalendarExportDto.RunResponse::gdriveStatus, GDRIVE_STATUS_MAX);
-        setting.setGdriveLastRunAt(LocalDateTime.now(TW_ZONE));
+        setting.setGdriveLastRunAt(Instant.now());
         setting.setGdriveLastStatus(gdriveStatus);
         return new TradingCalendarExportDto.RangeRunResponse(local.years(), results, local.localStatus(), gdriveStatus);
     }
@@ -265,7 +266,7 @@ public class TradingCalendarExportScheduleService {
                 .runHour(s.getRunHour())
                 .runMinute(s.getRunMinute())
                 .outputSubpath(s.getOutputSubpath())
-                .lastRunAt(s.getLastRunAt() == null ? null : s.getLastRunAt().format(TS_FMT))
+                .lastRunAt(s.getLastRunAt() == null ? null : MarketZones.toTaipei(s.getLastRunAt()).format(TS_FMT))
                 .lastRunStatus(s.getLastRunStatus())
                 .baseDir(baseDir)
                 // 讀取一律不驗證 Drive 子路徑：DB 值可能被繞過 API 直改，若讀取也擲例外，設定頁會 500
@@ -273,7 +274,7 @@ public class TradingCalendarExportScheduleService {
                 .gdriveEnabled(s.isGdriveEnabled())
                 .gdriveSubpath(s.getGdriveSubpath())
                 .gdriveRemote(gdrive.remoteName())
-                .gdriveLastRunAt(s.getGdriveLastRunAt() == null ? null : s.getGdriveLastRunAt().format(TS_FMT))
+                .gdriveLastRunAt(s.getGdriveLastRunAt() == null ? null : MarketZones.toTaipei(s.getGdriveLastRunAt()).format(TS_FMT))
                 .gdriveLastStatus(s.getGdriveLastStatus())
                 .gdriveSelfCheckWarning(gdriveSelfCheckWarning)
                 .build();

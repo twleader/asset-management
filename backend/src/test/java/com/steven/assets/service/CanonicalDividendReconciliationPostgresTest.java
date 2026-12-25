@@ -28,7 +28,7 @@ class CanonicalDividendReconciliationPostgresTest {
         jdbc.execute("CREATE TABLE stock_dividend_snapshot(id BIGSERIAL PRIMARY KEY,stock_code TEXT,market TEXT,provider TEXT,scope_from DATE,scope_to DATE,content_hash TEXT,normalizer_version INT,amount_basis TEXT,date_groups_complete BOOLEAN)");
         jdbc.execute("CREATE TABLE stock_dividend_fetch_observation(id BIGSERIAL PRIMARY KEY,snapshot_id BIGINT,status TEXT,complete BOOLEAN,observed_at TIMESTAMPTZ,source_available_at TIMESTAMPTZ,scope_from DATE,scope_to DATE)");
         jdbc.execute("CREATE TABLE stock_dividend_snapshot_event(id BIGSERIAL PRIMARY KEY,snapshot_id BIGINT,year INT,ex_dividend_date DATE,ex_rights_date DATE,cash_dividend NUMERIC(30,18),stock_dividend NUMERIC(30,18),cash_payment_date DATE,stock_payment_date DATE,upstream_component_id TEXT,source_available_at TIMESTAMPTZ)");
-        jdbc.execute("CREATE TABLE stock_dividend_history(id BIGSERIAL PRIMARY KEY,stock_code TEXT,market TEXT,year INT,cash_dividend NUMERIC(30,18),stock_dividend NUMERIC(30,18),ex_dividend_date DATE,ex_rights_date DATE,cash_payment_date DATE,stock_payment_date DATE,source TEXT,event_key TEXT,event_status TEXT,updated_at TIMESTAMP DEFAULT NOW(),canonical_date DATE,source_snapshot_id BIGINT,resolution_status TEXT DEFAULT 'LEGACY',resolution_reason TEXT,yield_pct NUMERIC,previous_close NUMERIC,fill_days INT)");
+        jdbc.execute("CREATE TABLE stock_dividend_history(id BIGSERIAL PRIMARY KEY,stock_code TEXT,market TEXT,year INT,cash_dividend NUMERIC(30,18),stock_dividend NUMERIC(30,18),ex_dividend_date DATE,ex_rights_date DATE,cash_payment_date DATE,stock_payment_date DATE,source TEXT,event_key TEXT,event_status TEXT,updated_at TIMESTAMPTZ DEFAULT NOW(),canonical_date DATE,source_snapshot_id BIGINT,resolution_status TEXT DEFAULT 'LEGACY',resolution_reason TEXT,yield_pct NUMERIC,previous_close NUMERIC,fill_days INT)");
         jdbc.execute("CREATE UNIQUE INDEX canonical_active ON stock_dividend_history(stock_code,market,canonical_date) WHERE event_status='ACTIVE' AND canonical_date IS NOT NULL");
     }
     void evidence(int id,String code,String amount){
@@ -148,6 +148,13 @@ class CanonicalDividendReconciliationPostgresTest {
         tx.execute(status->{service.apply("2330","台股",token);org.mockito.Mockito.verifyNoInteractions(enrichment);return null;});
         org.mockito.Mockito.verify(enrichment,org.mockito.Mockito.times(1)).enrich("2330","台股",CLOCK.instant());
         apply(token);org.mockito.Mockito.verifyNoMoreInteractions(enrichment);
+    }
+    @Test void updatedAtKeepsTaipeiWallClockTextThatPlanTokenHashes(){
+        legacy("6");
+        for(String[] pair:new String[][]{{"2026-07-15T13:35:12.123456Z","2026-07-15 21:35:12.123456"},{"2026-07-15T13:35:00Z","2026-07-15 21:35:00"},{"2026-07-15T13:35:12.120Z","2026-07-15 21:35:12.12"}}){
+            jdbc.update("UPDATE stock_dividend_history SET updated_at=?::timestamptz",pair[0]);
+            assertThat(repository.load(new Key("2330","台股"),CLOCK.instant()).current()).first().satisfies(row->assertThat(row.updatedAt()).isEqualTo(pair[1]));
+        }
     }
     @Test void completeFutureAbsenceCreatesCancellationTombstoneWhichRemainsCancelledAfterDate(){
         var date=LocalDate.of(2026,12,1);var key=new Key("AAPL","美股");

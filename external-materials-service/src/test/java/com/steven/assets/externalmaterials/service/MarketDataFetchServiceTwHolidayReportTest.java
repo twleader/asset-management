@@ -1,5 +1,6 @@
 package com.steven.assets.externalmaterials.service;
 
+import com.steven.assets.externalmaterials.service.port.MarketDataTransportPort;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -10,7 +11,7 @@ import static org.mockito.Mockito.mock;
 class MarketDataFetchServiceTwHolidayReportTest {
 
     private final MarketDataFetchService service = new MarketDataFetchService(
-            mock(StockSourceQuery.class), mock(TwTyphoonClosureService.class), "");
+            mock(StockSourceQuery.class), mock(TwTyphoonClosureService.class), mock(MarketDataTransportPort.class));
 
     @Test
     void parsesGregorianRowsForRequestedHistoricalYearAndSkipsTradingMarkers() {

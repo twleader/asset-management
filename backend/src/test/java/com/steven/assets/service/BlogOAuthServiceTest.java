@@ -18,8 +18,6 @@ import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,7 +40,6 @@ import static org.mockito.Mockito.when;
 @MockitoSettings(strictness = Strictness.LENIENT)
 class BlogOAuthServiceTest {
 
-    private static final ZoneId TAIPEI = ZoneId.of("Asia/Taipei");
     private static final String OLD_DESTINATION = "https://twleader." + "blogspot.com/";
 
     @Mock private BlogPublishCredentialRepository credentialRepo;
@@ -228,7 +225,7 @@ class BlogOAuthServiceTest {
     void accessToken未到期時不觸發任何HTTP呼叫() {
         BlogPublishCredential cred = BlogPublishCredential.builder()
                 .id(1L).refreshToken("RT1").accessToken("AT-old")
-                .accessTokenExpiresAt(LocalDateTime.now(TAIPEI).plusMinutes(30))
+                .accessTokenExpiresAt(Instant.now().plusSeconds(1800))
                 .needsReconnect(false)
                 .build();
         when(credentialRepo.findById(1L)).thenReturn(Optional.of(cred));
@@ -243,7 +240,7 @@ class BlogOAuthServiceTest {
     void 到期時觸發refresh且保留原refreshToken() {
         BlogPublishCredential cred = BlogPublishCredential.builder()
                 .id(1L).refreshToken("RT-original").accessToken("AT-old")
-                .accessTokenExpiresAt(LocalDateTime.now(TAIPEI).minusSeconds(1))
+                .accessTokenExpiresAt(Instant.now().minusSeconds(1))
                 .needsReconnect(false)
                 .build();
         when(credentialRepo.findById(1L)).thenReturn(Optional.of(cred));
@@ -262,7 +259,7 @@ class BlogOAuthServiceTest {
     void invalidGrant回應觸發needsReconnect並擲例外() {
         BlogPublishCredential cred = BlogPublishCredential.builder()
                 .id(1L).refreshToken("RT1")
-                .accessTokenExpiresAt(LocalDateTime.now(TAIPEI).minusSeconds(1))
+                .accessTokenExpiresAt(Instant.now().minusSeconds(1))
                 .needsReconnect(false)
                 .build();
         when(credentialRepo.findById(1L)).thenReturn(Optional.of(cred));
@@ -279,7 +276,7 @@ class BlogOAuthServiceTest {
     void 一般網路例外時refreshToken與needsReconnect皆維持原值() {
         BlogPublishCredential cred = BlogPublishCredential.builder()
                 .id(1L).refreshToken("RT1")
-                .accessTokenExpiresAt(LocalDateTime.now(TAIPEI).minusSeconds(1))
+                .accessTokenExpiresAt(Instant.now().minusSeconds(1))
                 .needsReconnect(false)
                 .build();
         when(credentialRepo.findById(1L)).thenReturn(Optional.of(cred));

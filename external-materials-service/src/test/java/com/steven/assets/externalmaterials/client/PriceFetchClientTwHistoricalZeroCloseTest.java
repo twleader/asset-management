@@ -2,7 +2,7 @@ package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.steven.assets.externalmaterials.client.PriceFetchClient.HistoricalBar;
+import com.steven.assets.externalmaterials.model.marketdata.PriceBarData.HistoricalBar;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;

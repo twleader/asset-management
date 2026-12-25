@@ -2,6 +2,7 @@ package com.steven.assets.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.common.finance.StandaloneQuarter;
 import com.steven.assets.dto.TradingRadarDto;
 import com.steven.assets.model.News;
 import com.steven.assets.repository.FundamentalAnalysisBatchRepository;
@@ -752,14 +753,7 @@ public class FundamentalAnalysisService {
                 .filter(r -> r.year() == row.year() && r.quarter() == row.quarter() - 1)
                 .findFirst().orElse(null);
         BigDecimal previousCumulative = previous == null ? null : value.apply(previous);
-        return standaloneValue(row.quarter(), cumulative, previousCumulative);
-    }
-
-    static BigDecimal standaloneValue(int quarter, BigDecimal cumulative, BigDecimal previousCumulative) {
-        if (cumulative == null) return null;
-        if (quarter == 1) return cumulative;
-        if (quarter < 1 || quarter > 4 || previousCumulative == null) return null;
-        return cumulative.subtract(previousCumulative);
+        return StandaloneQuarter.value(row.quarter(), cumulative, previousCumulative);
     }
 
     static BigDecimal epsYoyPct(List<BigDecimal> standaloneDesc) {

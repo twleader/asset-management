@@ -2,7 +2,7 @@ package com.steven.assets.externalmaterials.service;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.steven.assets.externalmaterials.client.EtfNavFetchClient.EtfNav;
+import com.steven.assets.externalmaterials.model.marketdata.EtfNavData.EtfNav;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;

@@ -1,6 +1,7 @@
 package com.steven.assets.externalmaterials.service;
 
 import com.steven.assets.externalmaterials.client.CommodityFetchClient;
+import com.steven.assets.externalmaterials.model.marketdata.CommodityData;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -64,14 +65,14 @@ class CommodityPricePollerSettlementTest {
         LocalDate since = LocalDate.of(2026, 8, 9);
         LocalDate today = LocalDate.of(2026, 8, 14);
         Instant fetchedAt = Instant.parse("2026-08-14T21:05:00Z");
-        List<CommodityFetchClient.CommodityBar> bars = List.of(
+        List<CommodityData.CommodityBar> bars = List.of(
                 bar(LocalDate.of(2026, 8, 10), "82.13", fetchedAt),
                 bar(LocalDate.of(2026, 8, 11), "83.20", fetchedAt),
                 bar(LocalDate.of(2026, 8, 12), "83.27", fetchedAt),
                 bar(LocalDate.of(2026, 8, 13), "81.25", fetchedAt),
                 bar(LocalDate.of(2026, 8, 14), "82.40", fetchedAt));
         when(fetchClient.fetchRange(CODE, since, today)).thenReturn(bars);
-        when(fetchClient.fetchLiveQuote(CODE)).thenReturn(Optional.of(new CommodityFetchClient.LiveQuote(
+        when(fetchClient.fetchLiveQuote(CODE)).thenReturn(Optional.of(new CommodityData.LiveQuote(
                 CODE, new BigDecimal("82.4000"), new BigDecimal("81.2500"),
                 new BigDecimal("82.9900"), new BigDecimal("80.7100"),
                 LocalDate.of(2026, 8, 14), Instant.parse("2026-08-14T20:59:59Z"),
@@ -79,7 +80,7 @@ class CommodityPricePollerSettlementTest {
 
         poller.applyClosingSettlement(CODE, since, today);
 
-        for (CommodityFetchClient.CommodityBar bar : bars) {
+        for (CommodityData.CommodityBar bar : bars) {
             verify(store).upsertCommodityPrice(CODE, bar.priceDate(), bar.closePrice(),
                     bar.provider(), bar.sourceUrl(), bar.sourceAvailableAt(), bar.fetchedAt());
         }
@@ -90,11 +91,11 @@ class CommodityPricePollerSettlementTest {
         LocalDate since = LocalDate.of(2026, 8, 9);
         LocalDate today = LocalDate.of(2026, 8, 14);
         Instant fetchedAt = Instant.parse("2026-08-14T21:05:00Z");
-        List<CommodityFetchClient.CommodityBar> bars = List.of(
+        List<CommodityData.CommodityBar> bars = List.of(
                 bar(LocalDate.of(2026, 8, 14), "82.40", fetchedAt));
         when(fetchClient.fetchRange(CODE, since, today)).thenReturn(bars);
         Instant sourceQuoteTime = Instant.parse("2026-08-14T20:59:59Z");
-        when(fetchClient.fetchLiveQuote(CODE)).thenReturn(Optional.of(new CommodityFetchClient.LiveQuote(
+        when(fetchClient.fetchLiveQuote(CODE)).thenReturn(Optional.of(new CommodityData.LiveQuote(
                 CODE, new BigDecimal("82.4000"), new BigDecimal("81.2500"),
                 new BigDecimal("82.9900"), new BigDecimal("80.7100"),
                 LocalDate.of(2026, 8, 14), sourceQuoteTime,
@@ -112,8 +113,8 @@ class CommodityPricePollerSettlementTest {
         assertThat(quoteTimeCaptor.getValue()).isNotEqualTo(Instant.parse("2026-08-14T21:05:03Z"));
     }
 
-    private static CommodityFetchClient.CommodityBar bar(LocalDate date, String close, Instant fetchedAt) {
-        return new CommodityFetchClient.CommodityBar(
+    private static CommodityData.CommodityBar bar(LocalDate date, String close, Instant fetchedAt) {
+        return new CommodityData.CommodityBar(
                 date, new BigDecimal(close), CommodityFetchClient.PROVIDER,
                 "https://example", fetchedAt, fetchedAt);
     }

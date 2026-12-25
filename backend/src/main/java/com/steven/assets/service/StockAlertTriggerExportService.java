@@ -24,6 +24,7 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -247,7 +248,7 @@ public class StockAlertTriggerExportService {
             // 視窗起點＝今日台北日期 −(windowDays−1) 天的 00:00；無上界（未來時間不存在）
             LocalDateTime since = LocalDate.now(TW_ZONE).minusDays(windowDays - 1L).atStartOfDay();
             List<StockAlertTrigger> triggers =
-                    triggerRepo.findByOwnerAndCreatedAtAfter(ownerUserId, since);
+                    triggerRepo.findByOwnerAndCreatedAtAfter(ownerUserId, since.atZone(TW_ZONE).toInstant());
             // 一次組 payload，兩種格式共用——JSON 是對外契約，xlsx 由同一份 payload 攤出來
             ObjectNode payload = buildPayload(ownerUserId, since, triggers);
             // 兩種格式獨立產生，任一失敗仍保留另一份本機檔。
@@ -272,12 +273,12 @@ public class StockAlertTriggerExportService {
                         "alert_triggers_" + ownerUserId, data, xlsx, false, null);
             } catch (IOException | RuntimeException e) {
                 s.setOwnerUserId(ownerUserId);
-                s.setLastRunAt(LocalDateTime.now(TW_ZONE));
+                s.setLastRunAt(Instant.now());
                 s.setLastRunStatus(truncate("失敗：" + e.getMessage()));
                 // 本機失敗＝完全不上傳（絕不上傳前一次的舊檔）；已啟用 Drive 時仍寫狀態欄說明原因，
                 // 否則狀態欄會停在上一次的成功、顯示過期的好消息。
                 if (s.isGdriveEnabled()) {
-                    s.setGdriveLastRunAt(LocalDateTime.now(TW_ZONE));
+                    s.setGdriveLastRunAt(Instant.now());
                     s.setGdriveLastStatus(gdrive.skipped("本輪未產生本機檔案"));
                 }
                 settingRepo.save(s);
@@ -286,7 +287,7 @@ public class StockAlertTriggerExportService {
 
             Path file = dual.jsonFile();
             s.setOwnerUserId(ownerUserId);
-            s.setLastRunAt(LocalDateTime.now(TW_ZONE));
+            s.setLastRunAt(Instant.now());
             // 一律沿用共用元件算好、已截斷的字串：自組會在其中一份失敗時說謊，且無截斷會溢位欄位長度。
             s.setLastRunStatus(truncate(dual.localStatus() + "（" + triggers.size() + " 筆觸發）"));
             settingRepo.save(s);
@@ -349,11 +350,13 @@ public class StockAlertTriggerExportService {
             n.put("stockName", stockMasterService.resolveNameLocalOnly(t.getStockCode(), t.getMarket()));
             n.put("market", t.getMarket());
             n.put("condition", buildCondition(t));
-            // triggeredAt 是「該股市場」的牆鐘（美股紐約、英股倫敦），createdAt 才是台北牆鐘。
+            // 輸出契約：triggeredAt 是「該股市場」的當地時間（美股紐約、英股倫敦），createdAt 是台北時間。
             // 沒有 triggeredAtZone 這一欄，下游無法正確解讀 triggeredAt。
-            n.put("triggeredAt", t.getTriggeredAt() == null ? null : t.getTriggeredAt().toString());
+            n.put("triggeredAt", t.getTriggeredAt() == null ? null
+                    : MarketZones.toLocal(t.getMarket(), t.getTriggeredAt()).toString());
             n.put("triggeredAtZone", MarketZones.resolve(t.getMarket()).getId());
-            n.put("createdAt", t.getCreatedAt() == null ? null : t.getCreatedAt().toString());
+            n.put("createdAt", t.getCreatedAt() == null ? null
+                    : MarketZones.toTaipei(t.getCreatedAt()).toString());
             // 數值一律輸出為 JSON number；指標資料不足時輸出 null，不得以 0 或空字串充數。
             putDecimal(n, "price", t.getPrice());
             putDecimal(n, "monthlyMa", t.getMonthlyMa());
@@ -541,7 +544,7 @@ public class StockAlertTriggerExportService {
             }
         }
         settingRepo.findByOwnerUserId(ownerUserId).ifPresent(cur -> {
-            cur.setGdriveLastRunAt(LocalDateTime.now(TW_ZONE));
+            cur.setGdriveLastRunAt(Instant.now());
             cur.setGdriveLastStatus(upload.jsonStatus());
             settingRepo.save(cur);
         });
@@ -589,7 +592,7 @@ public class StockAlertTriggerExportService {
         s.setOwnerUserId(ownerUserId);
         s.setGdriveEnabled(drive.enabled());
         s.setGdriveSubpath(drive.subpath());
-        s.setUpdatedAt(LocalDateTime.now(TW_ZONE));
+        s.setUpdatedAt(Instant.now());
         settingRepo.save(s);
         return drive.selfCheckWarning();
     }
@@ -618,8 +621,8 @@ public class StockAlertTriggerExportService {
     }
 
     /** 時間欄格式化，與其他九個匯出頁一致。 */
-    public static String fmt(LocalDateTime t) {
-        return t == null ? null : t.format(TS_FMT);
+    public static String fmt(Instant t) {
+        return t == null ? null : MarketZones.toTaipei(t).format(TS_FMT);
     }
 
     private static String truncate(String s) {

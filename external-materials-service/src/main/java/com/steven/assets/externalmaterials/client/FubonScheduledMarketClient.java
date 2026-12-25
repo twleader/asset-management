@@ -3,6 +3,7 @@ package com.steven.assets.externalmaterials.client;
 import com.steven.assets.externalmaterials.model.marketdata.FubonMarketJson;
 import com.steven.assets.externalmaterials.service.ExternalApiErrorLogWriter;
 import com.steven.assets.externalmaterials.service.FubonIntradayTechnical;
+import com.steven.assets.externalmaterials.service.FubonIntradayTechnicalJson;
 import com.steven.assets.externalmaterials.service.FubonMarketDataPort;
 import com.steven.assets.externalmaterials.service.MarketClock;
 import java.io.IOException;

@@ -1,7 +1,7 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.EtfNavFetchClient;
-import com.steven.assets.externalmaterials.client.EtfNavFetchClient.EtfNav;
+import com.steven.assets.externalmaterials.model.marketdata.EtfNavData.EtfNav;
+import com.steven.assets.externalmaterials.service.port.EtfNavSourcePort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -35,7 +35,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class EtfNavPoller {
 
-    private final EtfNavFetchClient client;
+    private final EtfNavSourcePort client;
     private final MarketDataFetchService marketDataFetchService;
     private final EtfNavCacheWriter writer;
     private final StockSourceQuery source;

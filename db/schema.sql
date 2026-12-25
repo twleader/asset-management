@@ -559,8 +559,8 @@ CREATE TABLE public.app_user (
     picture character varying(512),
     role character varying(20) DEFAULT 'USER'::character varying NOT NULL,
     status character varying(20) DEFAULT 'PENDING'::character varying NOT NULL,
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 
@@ -680,12 +680,12 @@ CREATE TABLE public.asset_transaction_export_schedule (
     run_minute integer DEFAULT 0 NOT NULL,
     output_subpath character varying(255) DEFAULT 'input'::character varying NOT NULL,
     last_run_date date,
-    last_run_at timestamp without time zone,
+    last_run_at timestamp with time zone,
     last_run_status character varying(500),
-    updated_at timestamp without time zone,
+    updated_at timestamp with time zone,
     gdrive_enabled boolean DEFAULT false NOT NULL,
     gdrive_subpath character varying(512),
-    gdrive_last_run_at timestamp without time zone,
+    gdrive_last_run_at timestamp with time zone,
     gdrive_last_status character varying(512),
     name character varying(50),
     CONSTRAINT ck_at_export_schedule_hour CHECK (((run_hour >= 0) AND (run_hour <= 23))),
@@ -740,9 +740,9 @@ CREATE TABLE public.backup_record (
     folder character varying(20) NOT NULL,
     filename character varying(255) NOT NULL,
     size_bytes bigint DEFAULT 0 NOT NULL,
-    modified_at timestamp without time zone NOT NULL,
+    modified_at timestamp with time zone NOT NULL,
     auto_pre_restore boolean DEFAULT false NOT NULL,
-    created_at timestamp without time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 
@@ -774,7 +774,7 @@ CREATE TABLE public.backup_setting (
     manual_retention integer DEFAULT 5 NOT NULL,
     daily_retention integer DEFAULT 50 NOT NULL,
     weekly_retention integer DEFAULT 5 NOT NULL,
-    updated_at timestamp without time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
     backup_enabled boolean DEFAULT true NOT NULL,
     CONSTRAINT backup_setting_daily_range CHECK (((daily_retention >= 1) AND (daily_retention <= 999))),
     CONSTRAINT backup_setting_manual_range CHECK (((manual_retention >= 1) AND (manual_retention <= 999))),
@@ -855,11 +855,11 @@ CREATE TABLE public.blog_publish_credential (
     blog_url character varying(512) DEFAULT 'https://myrader.blogspot.com/'::character varying NOT NULL,
     account_label character varying(255),
     access_token character varying(2048),
-    access_token_expires_at timestamp without time zone,
+    access_token_expires_at timestamp with time zone,
     refresh_token character varying(2048),
     needs_reconnect boolean DEFAULT false NOT NULL,
-    connected_at timestamp without time zone,
-    updated_at timestamp without time zone,
+    connected_at timestamp with time zone,
+    updated_at timestamp with time zone,
     CONSTRAINT blog_publish_credential_id_check CHECK ((id = 1))
 );
 
@@ -1001,7 +1001,7 @@ CREATE TABLE public.broker_trade_report_import (
     facts_hash character varying(64) NOT NULL,
     canonical_facts text NOT NULL,
     transaction_id bigint,
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT broker_trade_report_import_facts_hash_check CHECK (((facts_hash)::text ~ '^[a-f0-9]{64}$'::text)),
     CONSTRAINT broker_trade_report_import_identity_hash_check CHECK (((identity_hash)::text ~ '^[a-f0-9]{64}$'::text))
 );
@@ -1031,7 +1031,7 @@ CREATE TABLE public.broker_trade_report_receipt (
     source_message_id character varying(200) NOT NULL,
     raw_sha256 character varying(64) NOT NULL,
     parser_version character varying(40) NOT NULL,
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT broker_trade_report_receipt_raw_sha256_check CHECK (((raw_sha256)::text ~ '^[a-f0-9]{64}$'::text))
 );
 
@@ -1073,12 +1073,12 @@ CREATE TABLE public.commodity_export_schedule (
     output_subpath character varying(255) DEFAULT 'input'::character varying NOT NULL,
     range_months integer,
     last_run_date date,
-    last_run_at timestamp without time zone,
+    last_run_at timestamp with time zone,
     last_run_status character varying(500),
-    updated_at timestamp without time zone,
+    updated_at timestamp with time zone,
     gdrive_enabled boolean DEFAULT false NOT NULL,
     gdrive_subpath character varying(512),
-    gdrive_last_run_at timestamp without time zone,
+    gdrive_last_run_at timestamp with time zone,
     gdrive_last_status character varying(512),
     name character varying(20),
     CONSTRAINT ck_commodity_export_schedule_hour CHECK (((run_hour >= 0) AND (run_hour <= 23))),
@@ -1145,10 +1145,10 @@ CREATE TABLE public.crawler_export_setting (
     id bigint NOT NULL,
     crawler_key character varying(64) NOT NULL,
     output_subpath character varying(512) NOT NULL,
-    updated_at timestamp without time zone,
+    updated_at timestamp with time zone,
     gdrive_enabled boolean DEFAULT false NOT NULL,
     gdrive_subpath character varying(512),
-    gdrive_last_run_at timestamp without time zone,
+    gdrive_last_run_at timestamp with time zone,
     gdrive_last_status character varying(512)
 );
 
@@ -1210,7 +1210,7 @@ CREATE TABLE public.crawler_schedule (
     run_hour integer NOT NULL,
     run_minute integer NOT NULL,
     enabled boolean DEFAULT true NOT NULL,
-    updated_at timestamp without time zone,
+    updated_at timestamp with time zone,
     CONSTRAINT ck_crawler_schedule_hour CHECK (((run_hour >= 0) AND (run_hour <= 23))),
     CONSTRAINT ck_crawler_schedule_minute CHECK (((run_minute >= 0) AND (run_minute <= 59)))
 );
@@ -1467,12 +1467,12 @@ CREATE TABLE public.exchange_rate_export_schedule (
     output_subpath character varying(255) DEFAULT 'input'::character varying NOT NULL,
     range_months integer,
     last_run_date date,
-    last_run_at timestamp without time zone,
+    last_run_at timestamp with time zone,
     last_run_status character varying(500),
-    updated_at timestamp without time zone,
+    updated_at timestamp with time zone,
     gdrive_enabled boolean DEFAULT false NOT NULL,
     gdrive_subpath character varying(512),
-    gdrive_last_run_at timestamp without time zone,
+    gdrive_last_run_at timestamp with time zone,
     gdrive_last_status character varying(512),
     name character varying(20),
     CONSTRAINT ck_exchange_rate_export_schedule_hour CHECK (((run_hour >= 0) AND (run_hour <= 23))),
@@ -1576,12 +1576,12 @@ CREATE TABLE public.export_schedule_setting (
     run_minute integer DEFAULT 0 NOT NULL,
     output_subpath character varying(255) DEFAULT 'input'::character varying NOT NULL,
     last_run_date date,
-    last_run_at timestamp without time zone,
+    last_run_at timestamp with time zone,
     last_run_status character varying(500),
-    updated_at timestamp without time zone,
+    updated_at timestamp with time zone,
     gdrive_enabled boolean DEFAULT false NOT NULL,
     gdrive_subpath character varying(512),
-    gdrive_last_run_at timestamp without time zone,
+    gdrive_last_run_at timestamp with time zone,
     gdrive_last_status character varying(512),
     name character varying(20),
     CONSTRAINT ck_export_schedule_hour CHECK (((run_hour >= 0) AND (run_hour <= 23))),
@@ -1654,11 +1654,11 @@ CREATE TABLE public.foreign_stock_daily_history (
 CREATE TABLE public.fubon_etf_holdings_snapshot (
     etf_stock_code character varying(20) NOT NULL,
     market character varying(10) DEFAULT '台股'::character varying NOT NULL,
-    fetched_at timestamp without time zone NOT NULL,
+    fetched_at timestamp with time zone NOT NULL,
     success boolean NOT NULL,
     reason character varying(50),
     raw_response_json jsonb,
-    updated_at timestamp without time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ck_fubon_etf_holdings_snapshot_market CHECK (((market)::text = '台股'::text))
 );
 
@@ -2053,7 +2053,7 @@ CREATE TABLE public.fund_dividend_history (
     amount numeric(20,6) NOT NULL,
     currency character varying(3),
     frequency character varying(20),
-    fetched_at timestamp without time zone NOT NULL
+    fetched_at timestamp with time zone NOT NULL
 );
 
 
@@ -2129,7 +2129,7 @@ CREATE TABLE public.fund_nav (
     nav_date date NOT NULL,
     nav numeric(20,6) NOT NULL,
     source character varying(20) NOT NULL,
-    fetched_at timestamp without time zone NOT NULL
+    fetched_at timestamp with time zone NOT NULL
 );
 
 
@@ -2157,16 +2157,16 @@ CREATE TABLE public.index_export_schedule (
     enabled boolean DEFAULT false NOT NULL,
     output_subpath character varying(255) DEFAULT 'input'::character varying NOT NULL,
     range_months integer,
-    updated_at timestamp without time zone,
+    updated_at timestamp with time zone,
     gdrive_enabled boolean DEFAULT false NOT NULL,
     gdrive_subpath character varying(512),
-    gdrive_last_run_at timestamp without time zone,
+    gdrive_last_run_at timestamp with time zone,
     gdrive_last_status character varying(512),
     name character varying(20),
     run_hour integer DEFAULT 8 NOT NULL,
     run_minute integer DEFAULT 0 NOT NULL,
     last_run_date date,
-    last_run_at timestamp without time zone,
+    last_run_at timestamp with time zone,
     last_run_status character varying(500),
     CONSTRAINT ck_index_export_schedule_hour CHECK (((run_hour >= 0) AND (run_hour <= 23))),
     CONSTRAINT ck_index_export_schedule_minute CHECK (((run_minute >= 0) AND (run_minute <= 59))),
@@ -2393,7 +2393,7 @@ CREATE TABLE public.market_analysis_send_time (
     id bigint NOT NULL,
     send_time time without time zone NOT NULL,
     active boolean DEFAULT true NOT NULL,
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 
@@ -2418,7 +2418,7 @@ ALTER TABLE public.market_analysis_send_time ALTER COLUMN id ADD GENERATED BY DE
 CREATE TABLE public.market_analysis_setting (
     id integer DEFAULT 1 NOT NULL,
     model character varying(64) DEFAULT 'claude-opus-5'::character varying NOT NULL,
-    updated_at timestamp without time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
     effort character varying(16) DEFAULT 'medium'::character varying NOT NULL,
     enabled boolean DEFAULT true NOT NULL,
     engine character varying(16) DEFAULT 'local'::character varying NOT NULL,
@@ -2498,8 +2498,8 @@ CREATE TABLE public.notification_recipient (
     id bigint NOT NULL,
     email character varying(255) NOT NULL,
     active boolean DEFAULT true NOT NULL,
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     owner_user_id bigint NOT NULL,
     receive_market_analysis boolean DEFAULT true NOT NULL,
     add_to_calendar boolean DEFAULT false NOT NULL,
@@ -2674,12 +2674,12 @@ CREATE TABLE public.realized_gain_export_schedule (
     run_minute integer DEFAULT 0 NOT NULL,
     output_subpath character varying(255) DEFAULT 'input'::character varying NOT NULL,
     last_run_date date,
-    last_run_at timestamp without time zone,
+    last_run_at timestamp with time zone,
     last_run_status character varying(500),
-    updated_at timestamp without time zone,
+    updated_at timestamp with time zone,
     gdrive_enabled boolean DEFAULT false NOT NULL,
     gdrive_subpath character varying(512),
-    gdrive_last_run_at timestamp without time zone,
+    gdrive_last_run_at timestamp with time zone,
     gdrive_last_status character varying(512),
     name character varying(20),
     CONSTRAINT ck_rg_export_schedule_hour CHECK (((run_hour >= 0) AND (run_hour <= 23))),
@@ -3262,9 +3262,9 @@ CREATE TABLE public.stock_alert (
     alert_type character varying(50) NOT NULL,
     threshold numeric(10,4) NOT NULL,
     active boolean DEFAULT true NOT NULL,
-    last_triggered_at timestamp without time zone,
-    created_at timestamp without time zone DEFAULT now() NOT NULL,
-    updated_at timestamp without time zone DEFAULT now() NOT NULL,
+    last_triggered_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
     last_triggered_price numeric(16,4),
     last_triggered_kd_value numeric(10,4),
     last_triggered_ma_value numeric(16,4),
@@ -3287,14 +3287,14 @@ CREATE TABLE public.stock_alert_export_setting (
     owner_user_id bigint NOT NULL,
     enabled boolean DEFAULT false NOT NULL,
     output_subpath character varying(512) DEFAULT 'input'::character varying NOT NULL,
-    last_run_at timestamp without time zone,
+    last_run_at timestamp with time zone,
     last_run_status character varying(512),
     gdrive_enabled boolean DEFAULT false NOT NULL,
     gdrive_subpath character varying(512),
-    gdrive_last_run_at timestamp without time zone,
+    gdrive_last_run_at timestamp with time zone,
     gdrive_last_status character varying(512),
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 
@@ -3328,13 +3328,13 @@ CREATE TABLE public.stock_alert_group (
     market character varying(20) NOT NULL,
     active boolean DEFAULT true NOT NULL,
     display_order integer DEFAULT 0 NOT NULL,
-    last_triggered_at timestamp without time zone,
+    last_triggered_at timestamp with time zone,
     last_triggered_price numeric(16,4),
     last_triggered_ma_value numeric(16,4),
     last_triggered_kd_value numeric(10,4),
     last_triggered_d_value numeric(10,4),
-    created_at timestamp without time zone DEFAULT now() NOT NULL,
-    updated_at timestamp without time zone DEFAULT now() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
     purpose character varying(16) DEFAULT 'UNSPECIFIED'::character varying NOT NULL,
     CONSTRAINT ck_stock_alert_group_purpose CHECK (((purpose)::text = ANY ((ARRAY['BUY'::character varying, 'SELL'::character varying, 'UNSPECIFIED'::character varying])::text[])))
 );
@@ -3437,14 +3437,14 @@ CREATE TABLE public.stock_alert_trigger (
     alert_id bigint,
     stock_code character varying(20) NOT NULL,
     market character varying(20) NOT NULL,
-    triggered_at timestamp without time zone NOT NULL,
+    triggered_at timestamp with time zone NOT NULL,
     price numeric(10,4),
     monthly_ma numeric(10,4),
     quarterly_ma numeric(10,4),
     annual_ma numeric(10,4),
     k_value numeric(10,4),
     d_value numeric(10,4),
-    created_at timestamp without time zone DEFAULT now() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
     group_id bigint,
     purpose character varying(16) DEFAULT 'UNSPECIFIED'::character varying NOT NULL,
     CONSTRAINT ck_sat_alert_xor_group CHECK (((alert_id IS NOT NULL) <> (group_id IS NOT NULL))),
@@ -3563,7 +3563,7 @@ CREATE TABLE public.stock_dividend_history (
     fill_days integer,
     previous_close numeric(15,4),
     source character varying(128),
-    updated_at timestamp without time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
     event_status character varying(16) DEFAULT 'ACTIVE'::character varying NOT NULL,
     event_key character varying(64),
     ex_rights_date date,
@@ -4037,12 +4037,12 @@ CREATE TABLE public.trading_calendar_export_schedule (
     format character varying(10) DEFAULT 'json'::character varying NOT NULL,
     output_subpath character varying(255) DEFAULT 'input'::character varying NOT NULL,
     last_run_date date,
-    last_run_at timestamp without time zone,
+    last_run_at timestamp with time zone,
     last_run_status character varying(500),
-    updated_at timestamp without time zone,
+    updated_at timestamp with time zone,
     gdrive_enabled boolean DEFAULT false NOT NULL,
     gdrive_subpath character varying(512),
-    gdrive_last_run_at timestamp without time zone,
+    gdrive_last_run_at timestamp with time zone,
     gdrive_last_status character varying(512),
     CONSTRAINT ck_tc_export_schedule_format CHECK (((format)::text = ANY ((ARRAY['json'::character varying, 'excel'::character varying])::text[]))),
     CONSTRAINT ck_tc_export_schedule_hour CHECK (((run_hour >= 0) AND (run_hour <= 23))),
@@ -4077,17 +4077,17 @@ CREATE TABLE public.trading_radar_export_setting (
     id bigint NOT NULL,
     owner_user_id bigint NOT NULL,
     output_subpath character varying(512) NOT NULL,
-    last_run_at timestamp without time zone,
+    last_run_at timestamp with time zone,
     last_run_status character varying(500),
-    updated_at timestamp without time zone,
+    updated_at timestamp with time zone,
     gdrive_enabled boolean DEFAULT false NOT NULL,
     gdrive_subpath character varying(512),
-    gdrive_last_run_at timestamp without time zone,
+    gdrive_last_run_at timestamp with time zone,
     gdrive_last_status character varying(512),
     blog_enabled boolean DEFAULT false NOT NULL,
     blog_last_post_id character varying(64),
     blog_last_post_url character varying(512),
-    blog_last_run_at timestamp without time zone,
+    blog_last_run_at timestamp with time zone,
     blog_last_status character varying(512)
 );
 
@@ -4136,7 +4136,7 @@ CREATE TABLE public.trading_radar_export_time (
     run_minute integer NOT NULL,
     enabled boolean DEFAULT true NOT NULL,
     last_run_date date,
-    updated_at timestamp without time zone,
+    updated_at timestamp with time zone,
     CONSTRAINT ck_tr_export_time_hour CHECK (((run_hour >= 0) AND (run_hour <= 23))),
     CONSTRAINT ck_tr_export_time_minute CHECK (((run_minute >= 0) AND (run_minute <= 59)))
 );
@@ -4213,8 +4213,8 @@ CREATE TABLE public.trading_radar_notification_setting (
     initialized boolean DEFAULT false NOT NULL,
     last_action character varying(50),
     last_counter_trend_state character varying(50),
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     rule_version character varying(30),
     action_policy_version character varying(40),
     technical_source_version character varying(40)

@@ -1,4 +1,4 @@
-package com.steven.assets.externalmaterials.client;
+package com.steven.assets.externalmaterials.model.marketdata;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnore;

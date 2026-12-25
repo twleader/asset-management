@@ -6,7 +6,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 
 public interface StockAlertTriggerRepository extends JpaRepository<StockAlertTrigger, Long> {
@@ -21,7 +21,7 @@ public interface StockAlertTriggerRepository extends JpaRepository<StockAlertTri
     @Query("SELECT t FROM StockAlertTrigger t WHERE t.market = :market " +
             "AND t.triggeredAt >= :start AND t.triggeredAt < :end ORDER BY t.triggeredAt ASC")
     List<StockAlertTrigger> findByMarketAndTriggeredAtInDay(@Param("market") String market,
-            @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+            @Param("start") Instant start, @Param("end") Instant end);
 
     /**
      * 觸發即時匯出用（Requirement 54 / Task 254、視窗語意由 Task 256 修正）：某 owner 自 {@code since}
@@ -29,9 +29,8 @@ public interface StockAlertTriggerRepository extends JpaRepository<StockAlertTri
      *
      * <p><b>刻意沒有上界</b>：未來時間不存在，多一個上界只是多一個會寫錯的參數。
      *
-     * <p><b>一律以 {@code createdAt} 篩選，不可用 {@code triggeredAt}。</b>{@code since} 是台北時刻，
-     * 只有 {@code createdAt} 與它同一個時鐘（{@code triggeredAt} 是<b>市場牆鐘</b>：美股紐約、英股倫敦）。
-     * 拿市場牆鐘去比台北時刻，美股會整批位移 12 小時、英股 7 小時，視窗邊界附近的觸發時有時無。
+     * <p><b>一律以 {@code createdAt} 篩選，不可用 {@code triggeredAt}。</b>{@code since} 是台北日界的時刻，
+     * 視窗依寫入時間計算；{@code triggeredAt} 在非交易時段會退回最後交易日收盤時刻，可能早於寫入時間。
      *
      * <p><b>為什麼是滾動視窗而不是「當日」</b>（Task 256）：美股交易時段換算台北是 21:30 → 隔日 04:00、
      * 橫跨午夜，任何以台北日期分檔的方案都會把同一個美股交易日切成兩個檔案（實測紐約 07-28 的四筆觸發
@@ -52,9 +51,9 @@ public interface StockAlertTriggerRepository extends JpaRepository<StockAlertTri
             + "     WHERE g.id = t.groupId AND g.ownerUserId = :ownerId))) "
             + "ORDER BY t.createdAt ASC")
     List<StockAlertTrigger> findByOwnerAndCreatedAtAfter(@Param("ownerId") Long ownerId,
-                                                         @Param("since") LocalDateTime since);
+                                                         @Param("since") Instant since);
 
     @Modifying
     @Query("DELETE FROM StockAlertTrigger t WHERE t.createdAt < :cutoff")
-    int deleteByCreatedAtBefore(@Param("cutoff") LocalDateTime cutoff);
+    int deleteByCreatedAtBefore(@Param("cutoff") Instant cutoff);
 }

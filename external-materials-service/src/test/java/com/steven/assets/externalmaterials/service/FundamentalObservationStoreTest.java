@@ -2,6 +2,7 @@ package com.steven.assets.externalmaterials.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.steven.assets.externalmaterials.client.StockFundamentalFetchClient;
+import com.steven.assets.externalmaterials.model.marketdata.StockFundamentalData;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -79,14 +80,14 @@ class FundamentalObservationStoreTest {
         when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
         FundamentalObservationStore store = new FundamentalObservationStore(jdbc, new ObjectMapper());
 
-        store.append(new StockFundamentalFetchClient.Bundle(
-                List.of(new StockFundamentalFetchClient.Valuation(
+        store.append(new StockFundamentalData.Bundle(
+                List.of(new StockFundamentalData.Valuation(
                         "AAPL", "美股", LocalDate.of(2026, 8, 7), new BigDecimal("28.40"),
                         new BigDecimal("35.10"), new BigDecimal("0.50"), false,
-                        StockFundamentalFetchClient.YAHOO, List.of(SOURCE_URL), AVAILABLE_AT, "OBSERVED")),
-                List.of(new StockFundamentalFetchClient.Financial(
+                        StockFundamentalData.YAHOO, List.of(SOURCE_URL), AVAILABLE_AT, "OBSERVED")),
+                List.of(new StockFundamentalData.Financial(
                         "AAPL", "美股", 2026, 2, new BigDecimal("1.50"), 20_000_000_000L, 60_000_000_000L,
-                        StockFundamentalFetchClient.SEC_EDGAR, List.of(SOURCE_URL), AVAILABLE_AT, "PUBLISHED")),
+                        StockFundamentalData.SEC_EDGAR, List.of(SOURCE_URL), AVAILABLE_AT, "PUBLISHED")),
                 List.of()));
 
         ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
@@ -147,17 +148,17 @@ class FundamentalObservationStoreTest {
         when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
         FundamentalObservationStore store = new FundamentalObservationStore(jdbc, new ObjectMapper());
 
-        store.append(new StockFundamentalFetchClient.Bundle(
+        store.append(new StockFundamentalData.Bundle(
                 List.of(),
-                List.of(new StockFundamentalFetchClient.Financial(
+                List.of(new StockFundamentalData.Financial(
                         "2330", "台股", 2026, 2, new BigDecimal("30.50"), 600_000L, 1_000_000L,
-                        StockFundamentalFetchClient.EXCHANGE, List.of(SOURCE_URL), AVAILABLE_AT, "PUBLISHED")),
-                List.of(new StockFundamentalFetchClient.Revenue(
+                        StockFundamentalData.EXCHANGE, List.of(SOURCE_URL), AVAILABLE_AT, "PUBLISHED")),
+                List.of(new StockFundamentalData.Revenue(
                         "2330", "台股", 2026, 7, "半導體業", 100_000L, 90_000L, new BigDecimal("11.11"),
-                        StockFundamentalFetchClient.EXCHANGE, List.of(SOURCE_URL), AVAILABLE_AT, "PUBLISHED"))));
+                        StockFundamentalData.EXCHANGE, List.of(SOURCE_URL), AVAILABLE_AT, "PUBLISHED"))));
         store.appendIndustry("半導體業", 2026, 7, new BigDecimal("100000"),
                 new BigDecimal("90000"), new BigDecimal("11.11"), 1,
-                StockFundamentalFetchClient.EXCHANGE, List.of(SOURCE_URL), AVAILABLE_AT, "PUBLISHED");
+                StockFundamentalData.EXCHANGE, List.of(SOURCE_URL), AVAILABLE_AT, "PUBLISHED");
 
         ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
         verify(jdbc, times(3)).update(anyString(), arguments.capture());
@@ -173,7 +174,7 @@ class FundamentalObservationStoreTest {
 
         int written = store.appendIndustry("半導體業", 2026, 7, BigDecimal.ONE,
                 BigDecimal.ONE, BigDecimal.ZERO, 1,
-                StockFundamentalFetchClient.EXCHANGE, List.of(SOURCE_URL), null, "PUBLISHED");
+                StockFundamentalData.EXCHANGE, List.of(SOURCE_URL), null, "PUBLISHED");
 
         assertThat(written).isZero();
         verifyNoInteractions(jdbc);
@@ -218,7 +219,7 @@ class FundamentalObservationStoreTest {
                 completeFinancials(),
                 List.of(revenue(2026, 6, "12"), revenue(2026, 5, "8"), revenue(2026, 4, "5")),
                 List.of(new FundamentalObservationStore.ValuationCoverage(
-                        LocalDate.of(2026, 8, 7), null, true, StockFundamentalFetchClient.EXCHANGE)),
+                        LocalDate.of(2026, 8, 7), null, true, StockFundamentalData.EXCHANGE)),
                 Instant.parse("2026-08-08T02:00:00Z"));
 
         assertThat(need.valuation()).isFalse();
@@ -234,19 +235,19 @@ class FundamentalObservationStoreTest {
 
         // 路徑 (i)：250 筆全部是推導值，仍必須繼續向 Yahoo 抓一手觀測值。
         var derivedOnly = FundamentalObservationStore.coverageNeed(completeFinancials(), revenues,
-                completeValuations(StockFundamentalFetchClient.SEC_DERIVED), decision);
+                completeValuations(StockFundamentalData.SEC_DERIVED), decision);
         assertThat(derivedOnly.valuation()).isTrue();
 
         // 同一組資料只把 provider 換成 YAHOO 就必須判定為不需要——證明上面判 true 的原因是 provider，
         // 不是筆數、不是新鮮度，也不是 fixture 本身有問題。
         var observed = FundamentalObservationStore.coverageNeed(completeFinancials(), revenues,
-                completeValuations(StockFundamentalFetchClient.YAHOO), decision);
+                completeValuations(StockFundamentalData.YAHOO), decision);
         assertThat(observed.valuation()).isFalse();
 
         // 路徑 (ii)：loss 旗標不需要任何筆數就會讓判定為「已滿足」，同樣不得由推導值觸發。
         var derivedLoss = FundamentalObservationStore.coverageNeed(completeFinancials(), revenues,
                 List.of(new FundamentalObservationStore.ValuationCoverage(
-                        LocalDate.of(2026, 8, 7), null, true, StockFundamentalFetchClient.SEC_DERIVED)),
+                        LocalDate.of(2026, 8, 7), null, true, StockFundamentalData.SEC_DERIVED)),
                 decision);
         assertThat(derivedLoss.valuation()).isTrue();
 
@@ -269,18 +270,18 @@ class FundamentalObservationStoreTest {
         assertThat(need.revenue()).isTrue();
     }
 
-    private static StockFundamentalFetchClient.Bundle bundle(BigDecimal pe) {
-        return new StockFundamentalFetchClient.Bundle(List.of(new StockFundamentalFetchClient.Valuation(
+    private static StockFundamentalData.Bundle bundle(BigDecimal pe) {
+        return new StockFundamentalData.Bundle(List.of(new StockFundamentalData.Valuation(
                 "2330", "台股", LocalDate.of(2026, 8, 7), pe, new BigDecimal("5.10"),
-                new BigDecimal("1.20"), false, StockFundamentalFetchClient.EXCHANGE,
+                new BigDecimal("1.20"), false, StockFundamentalData.EXCHANGE,
                 List.of(SOURCE_URL), AVAILABLE_AT, "PUBLISHED")), List.of(), List.of());
     }
 
-    private static StockFundamentalFetchClient.Bundle revenueBundle(BigDecimal yoy) {
-        return new StockFundamentalFetchClient.Bundle(List.of(), List.of(), List.of(
-                new StockFundamentalFetchClient.Revenue(
+    private static StockFundamentalData.Bundle revenueBundle(BigDecimal yoy) {
+        return new StockFundamentalData.Bundle(List.of(), List.of(), List.of(
+                new StockFundamentalData.Revenue(
                         "2330", "台股", 2026, 7, "半導體業", 100_000L, 90_000L, yoy,
-                        StockFundamentalFetchClient.EXCHANGE,
+                        StockFundamentalData.EXCHANGE,
                         List.of(SOURCE_URL), AVAILABLE_AT, "PUBLISHED")));
     }
 
@@ -299,18 +300,18 @@ class FundamentalObservationStoreTest {
             rows.add(new FundamentalObservationStore.FinancialCoverage(
                     year, quarter, BigDecimal.valueOf(quarter * 2L),
                     BigDecimal.valueOf(quarter * 100L), BigDecimal.valueOf(10_000),
-                    StockFundamentalFetchClient.EXCHANGE));
+                    StockFundamentalData.EXCHANGE));
         }
         return rows;
     }
 
     private static FundamentalObservationStore.RevenueCoverage revenue(int year, int month, String yoy) {
         return new FundamentalObservationStore.RevenueCoverage(
-                year, month, yoy == null ? null : new BigDecimal(yoy), StockFundamentalFetchClient.EXCHANGE);
+                year, month, yoy == null ? null : new BigDecimal(yoy), StockFundamentalData.EXCHANGE);
     }
 
     private static List<FundamentalObservationStore.ValuationCoverage> completeValuations() {
-        return completeValuations(StockFundamentalFetchClient.EXCHANGE);
+        return completeValuations(StockFundamentalData.EXCHANGE);
     }
 
     private static List<FundamentalObservationStore.ValuationCoverage> completeValuations(String provider) {

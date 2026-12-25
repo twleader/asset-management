@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.steven.assets.dto.TradingRadarDto;
 import com.steven.assets.model.*;
 import com.steven.assets.repository.*;
-import com.steven.assets.security.CurrentUserContext;
+import com.steven.assets.security.CurrentRequestUser;
 import com.steven.assets.security.UnauthenticatedException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -160,7 +160,7 @@ class TradingRadarPanelServiceTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("找不到可分析標的");
         assertThatThrownBy(() -> f.service.getStockEvaluation("../bad", "台股", NOW))
                 .isInstanceOf(IllegalArgumentException.class);
-        when(f.user.hasUser()).thenReturn(false);
+        when(f.user.effectiveUserId()).thenReturn(Optional.empty());
         assertThatThrownBy(() -> f.service.getStockEvaluation("2330", "台股", NOW)).isInstanceOf(UnauthenticatedException.class);
         assertThatThrownBy(() -> f.service.getStocksPanel("台股", NOW)).isInstanceOf(UnauthenticatedException.class);
         verifyNoInteractions(f.engine, f.batch, f.tw, f.us, f.threshold, f.technicalCache);
@@ -536,7 +536,7 @@ class TradingRadarPanelServiceTest {
         final MarketDataService calendar = mock(MarketDataService.class);
         final NewsHeadlineRepository news = mock(NewsHeadlineRepository.class);
         final TradingRadarSnapshotStore snapshotStore = mock(TradingRadarSnapshotStore.class);
-        final CurrentUserContext user = mock(CurrentUserContext.class);
+        final CurrentRequestUser user = mock(CurrentRequestUser.class);
         final StockStyleThresholdProvider threshold = mock(StockStyleThresholdProvider.class);
         final TradingRadarListBatchRepository batch = mock(TradingRadarListBatchRepository.class);
         final FundamentalAnalysisService fundamental = mock(FundamentalAnalysisService.class);
@@ -547,8 +547,7 @@ class TradingRadarPanelServiceTest {
         final TradingRadarMarketContextService context;
         final TradingRadarService service;
         Fixture() {
-            when(user.hasUser()).thenReturn(true);
-            when(user.getEffectiveUserId()).thenReturn(7L);
+            when(user.effectiveUserId()).thenReturn(Optional.of(7L));
             when(threshold.incomeThreshold()).thenReturn(new BigDecimal("0.07"));
             when(calendar.isTwTradingDayCachedOnly(any())).thenAnswer(c -> Optional.of(weekday(c.getArgument(0))));
             when(calendar.isTradingDayCachedOnly(anyString(), any())).thenAnswer(c -> Optional.of(weekday(c.getArgument(1))));

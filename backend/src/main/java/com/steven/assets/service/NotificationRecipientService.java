@@ -1,5 +1,6 @@
 package com.steven.assets.service;
 
+import com.steven.assets.util.MarketZones;
 import com.steven.assets.dto.NotificationRecipientDto;
 import com.steven.assets.model.NotificationRecipient;
 import com.steven.assets.repository.NotificationRecipientRepository;
@@ -132,6 +133,6 @@ public class NotificationRecipientService {
     private NotificationRecipientDto.Response toResponse(NotificationRecipient r) {
         return new NotificationRecipientDto.Response(
                 r.getId(), r.getEmail(), r.getName(), r.getActive(), r.getReceiveMarketAnalysis(),
-                r.getAddToCalendar(), r.getCreatedAt(), r.getUpdatedAt());
+                r.getAddToCalendar(), MarketZones.toTaipei(r.getCreatedAt()), MarketZones.toTaipei(r.getUpdatedAt()));
     }
 }

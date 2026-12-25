@@ -4,6 +4,7 @@ import com.steven.assets.externalmaterials.client.DgpaCalendarClient;
 import com.steven.assets.externalmaterials.client.FubonMarketConfigState;
 import com.steven.assets.externalmaterials.client.FubonNormalizedQuoteClient;
 import com.steven.assets.externalmaterials.client.FubonScheduledMarketClient;
+import com.steven.assets.externalmaterials.client.MarketDataHttpTransport;
 import com.steven.assets.externalmaterials.client.TyphoonNoticeClient;
 import com.steven.assets.externalmaterials.service.*;
 import org.springframework.boot.SpringApplication;
@@ -17,7 +18,7 @@ import org.springframework.context.annotation.Import;
 @EnableAutoConfiguration
 @Import({
         FubonMarketConfigState.class, FubonScheduledMarketClient.class, FubonNormalizedQuoteClient.class,
-        DgpaCalendarClient.class, TyphoonNoticeClient.class, MarketDataFetchService.class, MarketCalendar.class, MarketClock.class,
+        DgpaCalendarClient.class, TyphoonNoticeClient.class, MarketDataHttpTransport.class, MarketDataFetchService.class, MarketCalendar.class, MarketClock.class,
         StockSourceQuery.class, TwTyphoonClosureService.class, TwMarketClosureQuery.class, IntradayTickStore.class,
         FubonRadarScope.class, FubonHistoricalDailyCandleStore.class, FubonMarketDataHistoryStore.class,
         FubonHistoricalBackfillReceiptStore.class, FubonHistoricalBackfillRunner.class,

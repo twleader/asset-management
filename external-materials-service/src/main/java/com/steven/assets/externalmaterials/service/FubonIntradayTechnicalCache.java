@@ -3,7 +3,6 @@ package com.steven.assets.externalmaterials.service;
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.steven.assets.externalmaterials.client.FubonIntradayTechnicalJson;
 import com.steven.assets.externalmaterials.model.marketdata.FubonMarketData;
 import com.steven.assets.externalmaterials.model.marketdata.FubonMarketJson;
 import java.time.Duration;

@@ -11,7 +11,7 @@ import com.steven.assets.repository.StockPriceHistoryRepository;
 import com.steven.assets.repository.StockRepository;
 import com.steven.assets.repository.TwseIndexDailyHistoryRepository;
 import com.steven.assets.repository.UsIndexDailyHistoryRepository;
-import com.steven.assets.security.CurrentUserContext;
+import com.steven.assets.security.CurrentRequestUser;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
@@ -144,7 +144,7 @@ class TradingRadarMarketInputCrossMarketFlagTest {
                 mock(FundamentalAnalysisService.class),
                 mock(EtfNavHistoryRepository.class),
                 mock(TradingRadarSnapshotStore.class),
-                mock(CurrentUserContext.class),
+                mock(CurrentRequestUser.class),
                 mock(DividendEventEvidenceRepository.class),
                 mock(TreasuryYieldService.class));
     }
@@ -165,8 +165,8 @@ class TradingRadarMarketInputCrossMarketFlagTest {
     /**
      * {@code buildUsMarketRegimes()} 是 private 且唯一的公開入口是整套 V13 {@code run()}——
      * 為此鋪一整份 stock/dividend/fundamental fixture 只會讓這條守門測試依賴一堆與本任務無關的
-     * 路徑。改以反射直接打那一支（本專案既有作法，見 {@code ProcessRcloneClientRateLimitTest}／
-     * {@code ExcelImportServiceTest}）：方法被改名時會以 {@code NoSuchMethodException} 大聲失敗。
+     * 路徑。改以反射直接打那一支（本專案既有作法，見
+     * {@code ProcessRcloneClientRateLimitTest}）：方法被改名時會以 {@code NoSuchMethodException} 大聲失敗。
      */
     @SuppressWarnings("unchecked")
     private static java.util.Map<LocalDate, TradingRadarRuleEngine.MarketRegime> invokeBuildUsMarketRegimes(

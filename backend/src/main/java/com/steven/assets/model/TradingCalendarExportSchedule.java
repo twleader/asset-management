@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.Filter;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /**
  * 交易日曆每日排程自動匯出設定（Requirement 37 / Task 185）。
@@ -76,7 +76,7 @@ public class TradingCalendarExportSchedule {
 
     /** 上次執行時間 */
     @Column(name = "last_run_at")
-    private LocalDateTime lastRunAt;
+    private Instant lastRunAt;
 
     /** 上次執行結果（「成功：/path」或「失敗：訊息」） */
     @Column(name = "last_run_status", length = 500)
@@ -101,7 +101,7 @@ public class TradingCalendarExportSchedule {
 
     /** 上次 Drive 上傳的<b>判斷</b>時間（含成功／失敗／跳過，非僅成功）。 */
     @Column(name = "gdrive_last_run_at")
-    private LocalDateTime gdriveLastRunAt;
+    private Instant gdriveLastRunAt;
 
     /**
      * 上次 Drive 上傳結果。<b>與 {@link #lastRunStatus} 刻意分離、不得併入</b>：
@@ -111,5 +111,5 @@ public class TradingCalendarExportSchedule {
     private String gdriveLastStatus;
 
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
 }

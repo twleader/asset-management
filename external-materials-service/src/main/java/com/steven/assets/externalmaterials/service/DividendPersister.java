@@ -1,7 +1,7 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.DividendFetchClient;
 import com.steven.assets.externalmaterials.model.marketdata.DividendData;
+import com.steven.assets.externalmaterials.service.port.DividendSourcePort;
 import com.steven.assets.externalmaterials.service.port.UsDividendDaySource;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -27,7 +27,7 @@ public class DividendPersister {
 
     private static final int RETAIN_YEARS = 10;
 
-    private final DividendFetchClient client;
+    private final DividendSourcePort client;
     private final StockSourceQuery source;
     private final DividendSnapshotStore snapshots;
     private final UsDividendDaySource usDays;
@@ -148,19 +148,19 @@ public class DividendPersister {
     private long generation;
 
     @Autowired
-    public DividendPersister(DividendFetchClient client, StockSourceQuery source, DividendSnapshotStore snapshots,
+    public DividendPersister(DividendSourcePort client, StockSourceQuery source, DividendSnapshotStore snapshots,
                              MarketClock clock, UsDividendDaySource usDays) {
         this(client, source, snapshots, clock::instant, usDays);
     }
-    public DividendPersister(DividendFetchClient client, StockSourceQuery source, DividendSnapshotStore snapshots,
+    public DividendPersister(DividendSourcePort client, StockSourceQuery source, DividendSnapshotStore snapshots,
                              MarketClock clock) { this(client, source, snapshots, clock::instant, null); }
-    public DividendPersister(DividendFetchClient client, StockSourceQuery source, DividendSnapshotStore snapshots) {
+    public DividendPersister(DividendSourcePort client, StockSourceQuery source, DividendSnapshotStore snapshots) {
         this(client, source, snapshots, Instant::now, null);
     }
-    DividendPersister(DividendFetchClient client, StockSourceQuery source, DividendSnapshotStore snapshots, Clock clock) {
+    DividendPersister(DividendSourcePort client, StockSourceQuery source, DividendSnapshotStore snapshots, Clock clock) {
         this(client, source, snapshots, clock::instant, null);
     }
-    private DividendPersister(DividendFetchClient client, StockSourceQuery source, DividendSnapshotStore snapshots,
+    private DividendPersister(DividendSourcePort client, StockSourceQuery source, DividendSnapshotStore snapshots,
                               Supplier<Instant> now, UsDividendDaySource usDays) {
         this.usDays = usDays;
         this.client = client; this.source = source; this.snapshots = snapshots; this.now = now;

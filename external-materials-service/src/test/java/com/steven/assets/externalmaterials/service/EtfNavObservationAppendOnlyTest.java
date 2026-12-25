@@ -1,6 +1,7 @@
 package com.steven.assets.externalmaterials.service;
 
 import com.steven.assets.externalmaterials.client.EtfNavFetchClient;
+import com.steven.assets.externalmaterials.model.marketdata.EtfNavData;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -46,7 +47,7 @@ class EtfNavObservationAppendOnlyTest {
                 mock(EtfNavFetchClient.class), mock(MarketDataFetchService.class),
                 mock(EtfNavCacheWriter.class), source, mock(MarketClock.class));
         Instant observedAt = Instant.parse("2026-08-08T10:30:00Z");
-        EtfNavFetchClient.EtfNav nav = new EtfNavFetchClient.EtfNav(
+        EtfNavData.EtfNav nav = new EtfNavData.EtfNav(
                 "00695B", "台股", new BigDecimal("100"), new BigDecimal("1.25"),
                 "20260808 183000", "TWSE");
 

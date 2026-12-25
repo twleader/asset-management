@@ -7,7 +7,7 @@
     "README.md": "318583b9080b8e15b70e44865d2cdbd0b32674d8ddebe7a344d015fd58e7b3b0",
     "assumptions/bond_forward_yields.json": "1cb1e2ae47f25c247bd796801c3390b5cdd5b0927593b7962c3411db62fa7ccd",
     "assumptions/core_sell_watch_legacy_policies.json": "9806bd6d5a84f3ecf07ebba6f84be6eb098e939382ff0ec756b495e15eea9da9",
-    "assumptions/daily_runtime_contract.json": "64107b10c29ed7c26ba9b5a12514cf5d6f902b5ae395d77c34d0ed0c0ea83032",
+    "assumptions/daily_runtime_contract.json": "48cc85ce3d62447336394788f592ea84c104525160ac54222cd593ec92e76ebc",
     "assumptions/financial.md": "d92e984e420b3fa69286618648eed2c531bd35a473a0b271cc75e26bceec8778",
     "assumptions/market.md": "48942a68a9c1a1b3b50aa02fe22632bada67e63757c06127fdc08da73bb2836b",
     "assumptions/model_inputs.json": "794ad0aec761c44fc049cec4d9913d568b678dbc3d2dd9e1eb464f2c58ba75f1",
@@ -31,7 +31,7 @@
     "docs/D107_LAYERED_SWAGGER_PROPOSAL.md": "a53252d72d02719a7e651c11f2e97d0a7cc45f50ff47deacb8db98e38a8c2ccf",
     "docs/DAILY_TRADING_AUTOMATION.md": "e70f8209717dee7156e8afb15cc75f5552bf1a1dd5e13a00f26bdf18f844a6be",
     "docs/DATA_FETCH_RULES.md": "1519242417144a09581e28b9e176f1b85ea66be102d2a444a9180ab875d24d0b",
-    "docs/DECISION_LOG.md": "29021f7cc3a092ef72d52d9415279bdd7d389bec35f6df6c4766e79005c24f8c",
+    "docs/DECISION_LOG.md": "3c446600a2a83d1d9c3e49642d14d87d51477b37c3b911f9cf0ed760febf55b5",
     "docs/EMAIL_CORE_TEMPLATE_SAMPLE.html": "dc345388d8fed7031f1a2f6e35c1d7358b93cee501aeee7e2a3efccf5439b25b",
     "docs/EMAIL_HTML_STYLE.md": "e5cb79244ff157102e6dd6c48d210c0f784f2a6b0a28cf220538147127a4ef03",
     "docs/EMAIL_TEMPLATE_SAMPLE.html": "08a2b8396c24ffb5e63d1aae253e38016dd9a4b8fc3a741c184142b155ad9faa",
@@ -303,5 +303,5 @@
     "scripts/voo_bridge_proxy.py": "3a7bd68cc8202bbf039641afa13dac5a4b228cf04e7c63159cf1ffa9b2ddf590",
     "scripts/zero_target_high_zone_exit.py": "7940308d9c59082618ef8aeed4acb94a0f2648fd5a7995aff94988ffeb0d81c3"
   },
-  "POLICY_BUNDLE_SHA256": "c895815e940434a4185cf0f7c58bac4e2675e4967aca8ec967daeb428a6f00c5"
+  "POLICY_BUNDLE_SHA256": "cc1e0463a8218cdb4f59a8d2841cc9cd5bf7a70ad7e66ee2affc6663c21f695d"
 }

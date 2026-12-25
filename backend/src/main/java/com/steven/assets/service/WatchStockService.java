@@ -1,5 +1,6 @@
 package com.steven.assets.service;
 
+import com.steven.assets.util.MarketZones;
 import com.steven.assets.dto.WatchStockDto;
 import com.steven.assets.model.StockAlert;
 import com.steven.assets.model.StockAlertGroup;
@@ -16,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -201,7 +202,7 @@ public class WatchStockService {
         // 複合條件群組（Task 253）：成員也在上面的 alerts 裡，但不逐條顯示，改與群組合併成一條 Condition
         List<StockAlertGroup> groups = groupRepo.findByStockCodeAndMarket(code, market);
         // 「警示條件」欄與「警示」欄共用同一份 cutoff：最後交易日（或當日）及前一日內觸發者套紅字
-        java.time.LocalDateTime cutoff = recentTradingDayCutoff(market, StockAlertService.FRESHNESS_TRADING_DAYS);
+        Instant cutoff = recentTradingDayCutoff(market, StockAlertService.FRESHNESS_TRADING_DAYS);
         // 不論警示是否設定／觸發，皆計算當前的月線(MA20)、季線(MA60)、年線(MA240)、KD；
         // 「警示條件」欄 MA% 條件的觸發價換算亦共用同一份即時均線值（同義欄位同一來源）
         TechnicalIndicatorService.FullIndicators ind = indicatorService.computeAll(code, market);
@@ -229,7 +230,7 @@ public class WatchStockService {
                 .closed(closed)
                 .quoteStatus(quoteStatus)
                 .conditions(conditions)
-                .lastTriggeredAt(last.triggeredAt())
+                .lastTriggeredAt(MarketZones.toLocal(market, last.triggeredAt()))
                 .lastTriggeredPrice(last.price())
                 .lastTriggeredAlertType(last.alertType())
                 .monthlyMa(ind.monthlyMa())
@@ -279,7 +280,7 @@ public class WatchStockService {
         // 大盤同樣可能掛複合條件群組；這一段與 toResponse 各有一份，兩邊都要合併，
         // 只改一邊會讓大盤的複合條件在觀察頁散開成數條獨立條件顯示（Task 253）
         List<StockAlertGroup> groups = groupRepo.findByStockCodeAndMarket(code, market);
-        java.time.LocalDateTime cutoff = recentTradingDayCutoff(market, StockAlertService.FRESHNESS_TRADING_DAYS);
+        Instant cutoff = recentTradingDayCutoff(market, StockAlertService.FRESHNESS_TRADING_DAYS);
         // 先算指標：MA 欄與「警示條件」欄 MA% 觸發價共用同一份即時均線值（同義欄位同一來源）
         TechnicalIndicatorService.FullIndicators ind = indicatorService.computeAll(code, market);
         List<WatchStockDto.Condition> conditions = buildConditions(alerts, groups, cutoff, ind, week52RangeForLabels(code, market, alerts));
@@ -302,7 +303,7 @@ public class WatchStockService {
                 .priceUpdatedAt(display.updatedAt())
                 .quoteStatus(display.quoteStatus())
                 .conditions(conditions)
-                .lastTriggeredAt(last.triggeredAt())
+                .lastTriggeredAt(MarketZones.toLocal(market, last.triggeredAt()))
                 .lastTriggeredPrice(last.price())
                 .lastTriggeredAlertType(last.alertType())
                 .monthlyMa(ind.monthlyMa())
@@ -327,7 +328,7 @@ public class WatchStockService {
      */
     private static List<WatchStockDto.Condition> buildConditions(List<StockAlert> alerts,
                                                                  List<StockAlertGroup> groups,
-                                                                 LocalDateTime cutoff,
+                                                                 Instant cutoff,
                                                                  TechnicalIndicatorService.FullIndicators ind,
                                                                  StockAlertService.Week52Range range) {
         List<OrderedCondition> merged = new ArrayList<>();
@@ -388,7 +389,7 @@ public class WatchStockService {
     private record OrderedCondition(int order, WatchStockDto.Condition condition) {}
 
     /** 「警示」欄的最近觸發彙總；無任何符合 cutoff 的觸發時三個欄位皆為 null。 */
-    private record LastAlert(LocalDateTime triggeredAt, BigDecimal price, String alertType) {}
+    private record LastAlert(Instant triggeredAt, BigDecimal price, String alertType) {}
 
     /**
      * 「警示」欄彙總：獨立條件與複合條件群組放在一起取最近一次觸發（同一份 cutoff）。
@@ -399,8 +400,8 @@ public class WatchStockService {
      * 非交易時段的 {@code computeTriggeredAt} 會退回「最後交易日的收盤時點」，同一檔股票的多筆觸發
      * 拿到相同時間戳是常態，故這裡必須是穩定的判斷（用嚴格的 isAfter，不是 !isBefore）。
      */
-    private static LastAlert lastAlert(List<StockAlert> alerts, List<StockAlertGroup> groups, LocalDateTime cutoff) {
-        LocalDateTime bestAt = null;
+    private static LastAlert lastAlert(List<StockAlert> alerts, List<StockAlertGroup> groups, Instant cutoff) {
+        Instant bestAt = null;
         BigDecimal bestPrice = null;
         String bestType = null;
         for (StockAlert a : alerts) {
@@ -427,16 +428,16 @@ public class WatchStockService {
     }
 
     /** 觸發時點是否落在 cutoff（最後交易日及前一日）之內；cutoff 為 null 表示資料不足、不過濾。 */
-    private static boolean triggeredWithin(LocalDateTime triggeredAt, LocalDateTime cutoff) {
+    private static boolean triggeredWithin(Instant triggeredAt, Instant cutoff) {
         return triggeredAt != null && (cutoff == null || !triggeredAt.isBefore(cutoff));
     }
 
     /** 回傳「最近 N 個交易日中最早一天的午夜」當作 cutoff；資料不足回 null（不過濾）。 */
-    private LocalDateTime recentTradingDayCutoff(String market, int n) {
+    private Instant recentTradingDayCutoff(String market, int n) {
         List<java.time.LocalDate> dates = historyRepo
                 .findDistinctTradingDatesByMarket(market,
                         org.springframework.data.domain.PageRequest.of(0, n));
         if (dates.size() < n) return null;
-        return dates.get(dates.size() - 1).atStartOfDay();
+        return MarketZones.startOfDay(market, dates.get(dates.size() - 1));
     }
 }

@@ -1,5 +1,6 @@
 package com.steven.assets.service;
 
+import com.steven.assets.util.MarketZones;
 import com.steven.assets.dto.IndexExportDto;
 import com.steven.assets.model.IndexExportSchedule;
 import com.steven.assets.repository.IndexExportScheduleRepository;
@@ -22,8 +23,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -120,7 +121,7 @@ public class IndexExportScheduleService {
             proposed.setId(current.getId());
             assertNoCollision(schedules, proposed, scheduleId);
             copySettings(proposed, current);
-            current.setUpdatedAt(LocalDateTime.now(TW_ZONE));
+            current.setUpdatedAt(Instant.now());
             sortSchedules(schedules);
             return response(schedules, driveSettings.selfCheckWarning());
         });
@@ -160,7 +161,7 @@ public class IndexExportScheduleService {
                 results.add(failedResult(market, exception));
             }
         }
-        LocalDateTime completedAt = LocalDateTime.now(TW_ZONE);
+        Instant completedAt = Instant.now();
         String localStatus = localSummary(results);
         String driveStatus = capture.gdriveEnabled() ? driveSummary(results) : null;
         executionStore.complete(capture, completedAt, localStatus, driveStatus);
@@ -217,7 +218,7 @@ public class IndexExportScheduleService {
                 results.add(failedResult(market, exception));
             }
         }
-        executionStore.complete(capture, LocalDateTime.now(TW_ZONE), localSummary(results),
+        executionStore.complete(capture, Instant.now(), localSummary(results),
                 capture.gdriveEnabled() ? driveSummary(results) : null);
     }
 
@@ -420,8 +421,8 @@ public class IndexExportScheduleService {
         return new IndexExportDto.SettingResponse(items, baseDir, gdrive.remoteName(), warning, options);
     }
 
-    private static String format(LocalDateTime value) {
-        return value == null ? null : value.format(TS_FMT);
+    private static String format(Instant value) {
+        return value == null ? null : MarketZones.toTaipei(value).format(TS_FMT);
     }
 
     private static Comparator<IndexExportSchedule> scheduleOrder() {

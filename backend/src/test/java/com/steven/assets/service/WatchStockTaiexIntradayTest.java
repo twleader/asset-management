@@ -17,8 +17,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -317,7 +317,7 @@ class WatchStockTaiexIntradayTest {
         when(groupRepo.findByStockCodeAndMarket("VOO", "美股")).thenReturn(List.of(
                 StockAlertGroup.builder().id(20L).displayOrder(20).active(true).build(),
                 StockAlertGroup.builder().id(10L).displayOrder(10).active(false)
-                        .lastTriggeredAt(LocalDateTime.now()).build()));
+                        .lastTriggeredAt(Instant.now()).build()));
         WatchStockDto.Response response = findAllFirst();
         assertThat(response.conditions()).hasSize(3);
         assertThat(response.conditions().get(0).label()).isEqualTo("52 週位置高於 50%（600）");

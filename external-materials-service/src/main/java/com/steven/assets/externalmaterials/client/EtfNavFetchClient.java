@@ -2,6 +2,8 @@ package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.model.marketdata.EtfNavData.EtfNav;
+import com.steven.assets.externalmaterials.service.port.EtfNavSourcePort;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -44,7 +46,7 @@ import java.util.Map;
  */
 @Slf4j
 @Component
-public class EtfNavFetchClient {
+public class EtfNavFetchClient implements EtfNavSourcePort {
 
     /** 全市場 ETF 淨值彙整檔（靜態檔，HEAD 會回 502，只能用 GET）。 */
     private static final String ALL_ETF_URL = "https://mis.twse.com.tw/stock/data/all_etf.txt";
@@ -65,17 +67,10 @@ public class EtfNavFetchClient {
     }
 
     /**
-     * 單一 ETF 的淨值與折溢價。{@code premiumDiscountPct} 為百分比數值（例 1.2 表示溢價 1.2%）。
-     *
-     * @param navAsOf 淨值資料時點（台股取 {@code i}+{@code j}；美股取該筆報價日）
-     */
-    public record EtfNav(String stockCode, String market, BigDecimal nav,
-                         BigDecimal premiumDiscountPct, String navAsOf, String source) {}
-
-    /**
      * 抓全市場台股 ETF 淨值／折溢價，回 {@code 代號 → EtfNav}。
      * 失敗一律回空 Map（呼叫端保留上一輪 Redis 值），不拋出中斷排程。
      */
+    @Override
     public Map<String, EtfNav> fetchTwAll() {
         Map<String, EtfNav> out = new HashMap<>();
         try {

@@ -20,9 +20,9 @@ import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionOperations;
 
 import java.nio.file.Files;
+import java.time.Instant;
 import java.time.Duration;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayDeque;
@@ -65,6 +65,8 @@ class BackupServiceTest {
     private BackupRecordRepository recordRepo;
     @Mock
     private BackupDatabaseProcess databaseProcess;
+    @Mock
+    private BackupFormatCutover formatCutover;
 
     private QueueRemoteClient remoteClient;
     private BackupService service;
@@ -76,15 +78,16 @@ class BackupServiceTest {
     void setUp() throws Exception {
         remoteClient = new QueueRemoteClient();
         service = new BackupService(marketDataService, settingRepo, recordRepo, remoteClient,
-                databaseProcess, tempDir.resolve("pending"));
+                databaseProcess, formatCutover, tempDir.resolve("pending"));
         setting = BackupSetting.builder()
                 .id(1)
                 .manualRetention(1)
                 .dailyRetention(1)
                 .weeklyRetention(1)
                 .backupEnabled(true)
-                .updatedAt(LocalDateTime.now())
+                .updatedAt(Instant.now())
                 .build();
+        when(formatCutover.timestampsConvertedAt()).thenReturn(Optional.of(Instant.parse("2026-08-28T17:00:00Z")));
         when(settingRepo.findById(1)).thenReturn(Optional.of(setting));
         when(recordRepo.findByFolderAndFilename("manual", "asset_manual_20261002_010101.dump"))
                 .thenReturn(Optional.of(record(100, "asset_manual_20261002_010101.dump")));
@@ -638,7 +641,7 @@ class BackupServiceTest {
             }
         };
         BackupService confirmed = new BackupService(marketDataService, settingRepo, recordRepo, remoteClient,
-                databaseProcess, tempDir.resolve("confirmed-rollback"));
+                databaseProcess, formatCutover, tempDir.resolve("confirmed-rollback"));
         org.springframework.test.util.ReflectionTestUtils.setField(confirmed, "transactionManager", manager);
         BackupRemoteClient.Session first = mock(BackupRemoteClient.Session.class);
         BackupRemoteClient.Session second = mock(BackupRemoteClient.Session.class);
@@ -687,7 +690,7 @@ class BackupServiceTest {
             }
         };
         BackupService uncertain = new BackupService(marketDataService, settingRepo, recordRepo, remoteClient,
-                databaseProcess, tempDir.resolve("rollback-unknown"));
+                databaseProcess, formatCutover, tempDir.resolve("rollback-unknown"));
         org.springframework.test.util.ReflectionTestUtils.setField(uncertain, "transactionManager", manager);
         remoteClient.use(mock(BackupRemoteClient.Session.class));
         when(recordRepo.saveAndFlush(any(BackupRecord.class)))
@@ -719,7 +722,7 @@ class BackupServiceTest {
             public void rollback(org.springframework.transaction.TransactionStatus status) { }
         };
         BackupService uncertain = new BackupService(marketDataService, settingRepo, recordRepo, remoteClient,
-                databaseProcess, tempDir.resolve("commit-ack-unknown"));
+                databaseProcess, formatCutover, tempDir.resolve("commit-ack-unknown"));
         org.springframework.test.util.ReflectionTestUtils.setField(uncertain, "transactionManager", manager);
         remoteClient.use(mock(BackupRemoteClient.Session.class));
 
@@ -752,7 +755,7 @@ class BackupServiceTest {
             }
         };
         BackupService rotation = new BackupService(marketDataService, settingRepo, recordRepo, remoteClient,
-                databaseProcess, tempDir.resolve("rotation-rollback"));
+                databaseProcess, formatCutover, tempDir.resolve("rotation-rollback"));
         org.springframework.test.util.ReflectionTestUtils.setField(rotation, "transactionManager", manager);
         BackupRecord newest = record(1, "asset_manual_20261002_010101_a.dump");
         BackupRecord old = record(2, "asset_manual_20261002_010101_b.dump");
@@ -794,7 +797,7 @@ class BackupServiceTest {
             }
         };
         BackupService uncertain = new BackupService(marketDataService, settingRepo, recordRepo, remoteClient,
-                databaseProcess, tempDir.resolve("commit-unknown"), acknowledgementLost);
+                databaseProcess, formatCutover, tempDir.resolve("commit-unknown"), acknowledgementLost);
         // The readback could find the row after an uncertain commit. It must remain read-only
         // and cannot be used to convert this request into a fresh successful create.
         when(recordRepo.findByFolderAndFilename(any(), any()))
@@ -877,7 +880,7 @@ class BackupServiceTest {
             }
         };
         BackupService concurrentService = new BackupService(marketDataService, settingRepo, recordRepo,
-                lockedRemote, databaseProcess, tempDir.resolve("create-sync"), transaction);
+                lockedRemote, databaseProcess, formatCutover, tempDir.resolve("create-sync"), transaction);
         ReentrantLock admissionLock = (ReentrantLock) org.springframework.test.util.ReflectionTestUtils
                 .getField(concurrentService, "operationLock");
         ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -963,7 +966,7 @@ class BackupServiceTest {
             }
         };
         BackupService slow = new BackupService(marketDataService, settingRepo, recordRepo, remoteClient,
-                databaseProcess, tempDir.resolve("slow-commit"), slowTransaction);
+                databaseProcess, formatCutover, tempDir.resolve("slow-commit"), slowTransaction);
         when(recordRepo.saveAndFlush(any(BackupRecord.class))).thenAnswer(invocation -> {
             Thread.sleep(650);
             return invocation.getArgument(0);
@@ -1001,7 +1004,7 @@ class BackupServiceTest {
             }
         };
         BackupService late = new BackupService(marketDataService, settingRepo, recordRepo, remoteClient,
-                databaseProcess, tempDir.resolve("late-ack"), lateAcknowledgement);
+                databaseProcess, formatCutover, tempDir.resolve("late-ack"), lateAcknowledgement);
 
         assertThatThrownBy(() -> BackupWorkflowDeadline.within(Duration.ofMillis(30_500),
                 () -> late.runBackup(true)))
@@ -1136,7 +1139,7 @@ class BackupServiceTest {
             }
         };
         BackupService lockedService = new BackupService(marketDataService, settingRepo, recordRepo,
-                lockedRemote, databaseProcess, tempDir.resolve("sync-pending"), committingTransaction);
+                lockedRemote, databaseProcess, formatCutover, tempDir.resolve("sync-pending"), committingTransaction);
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
             var sync = executor.submit(lockedService::syncFromRemote);
@@ -1300,7 +1303,7 @@ class BackupServiceTest {
             }
         };
         BackupService lockedService = new BackupService(marketDataService, settingRepo, recordRepo,
-                availableRemote, databaseProcess, tempDir.resolve("restore-admission"));
+                availableRemote, databaseProcess, formatCutover, tempDir.resolve("restore-admission"));
         ReentrantLock admissionLock = (ReentrantLock) org.springframework.test.util.ReflectionTestUtils
                 .getField(lockedService, "operationLock");
         CountDownLatch restoreStarted = new CountDownLatch(1);
@@ -1472,6 +1475,49 @@ class BackupServiceTest {
     }
 
     @Test
+    void restoreRejectsBackupOlderThanTimestampConversionBeforeRescueAndDownload() {
+        when(formatCutover.timestampsConvertedAt()).thenReturn(Optional.of(Instant.parse("2026-08-28T17:01:00.000001Z")));
+
+        assertOfflineRestoreRequired();
+    }
+
+    @Test
+    void restoreRejectsWhenConversionOrBackupMomentIsUnknown() {
+        when(formatCutover.timestampsConvertedAt()).thenReturn(Optional.empty());
+        assertOfflineRestoreRequired();
+
+        when(formatCutover.timestampsConvertedAt())
+                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("unavailable"));
+        assertOfflineRestoreRequired();
+
+        org.mockito.Mockito.doReturn(Optional.of(Instant.parse("2026-08-28T17:00:00Z")))
+                .when(formatCutover).timestampsConvertedAt();
+        BackupRecord undated = record(100, "asset_manual_20261002_010101.dump");
+        undated.setModifiedAt(null);
+        when(recordRepo.findByFolderAndFilename("manual", undated.getFilename())).thenReturn(Optional.of(undated));
+        assertOfflineRestoreRequired();
+    }
+
+    @Test
+    void restoreOfBackupAfterTimestampConversionRunsPgRestore() {
+        for (int i = 0; i < 3; i++) remoteClient.use(mock(BackupRemoteClient.Session.class));
+
+        BackupDto.RestoreResponse response = service.runRestore("manual", "asset_manual_20261002_010101.dump");
+
+        assertThat(response.status()).isEqualTo("success");
+        verify(databaseProcess).restore(any());
+        assertThat(remoteClient.remaining()).isZero();
+    }
+
+    private void assertOfflineRestoreRequired() {
+        assertThatThrownBy(() -> service.runRestore("manual", "asset_manual_20261002_010101.dump"))
+                .isInstanceOf(BackupOfflineRestoreRequiredException.class)
+                .hasMessageContaining("離線還原");
+        verifyNoInteractions(databaseProcess);
+        verify(recordRepo, never()).saveAndFlush(any());
+    }
+
+    @Test
     void destructiveSyncNeedsExistingIndexedDateArchiveHeader() {
         BackupRecord missing = record(1, "asset_manual_20261001_010101.dump");
         when(recordRepo.findAll()).thenReturn(List.of(missing));
@@ -1487,7 +1533,7 @@ class BackupServiceTest {
 
     private BackupService controlledService(Supplier<ZonedDateTime> taipeiNow,
                                             Consumer<Runnable> backgroundStarter) {
-        return new BackupService(marketDataService, settingRepo, recordRepo, remoteClient, databaseProcess,
+        return new BackupService(marketDataService, settingRepo, recordRepo, remoteClient, databaseProcess, formatCutover,
                 tempDir.resolve("controlled-pending"), TransactionOperations.withoutTransaction(),
                 taipeiNow, backgroundStarter);
     }
@@ -1502,9 +1548,9 @@ class BackupServiceTest {
                 .folder("manual")
                 .filename(filename)
                 .sizeBytes(10L)
-                .modifiedAt(LocalDateTime.of(2026, 8, 29, 1, 1))
+                .modifiedAt(Instant.parse("2026-08-28T17:01:00Z"))
                 .autoPreRestore(false)
-                .createdAt(LocalDateTime.of(2026, 8, 29, 1, 1))
+                .createdAt(Instant.parse("2026-08-28T17:01:00Z"))
                 .build();
     }
 

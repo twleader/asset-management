@@ -13,7 +13,7 @@ import com.steven.assets.repository.TradingRadarNotificationSettingRepository;
 import com.steven.assets.repository.TradingRadarNotificationStateRepository;
 import com.steven.assets.repository.TwseIndexDailyHistoryRepository;
 import com.steven.assets.repository.UsIndexDailyHistoryRepository;
-import com.steven.assets.security.CurrentUserContext;
+import com.steven.assets.security.CurrentRequestUser;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 
@@ -74,7 +74,7 @@ class TradingRadarNotificationMarketBatchTest {
             mock(FundamentalAnalysisService.class),
             mock(EtfNavHistoryRepository.class),
             mock(TradingRadarSnapshotStore.class),
-            mock(CurrentUserContext.class),
+            mock(CurrentRequestUser.class),
             mock(DividendEventEvidenceRepository.class),
             mock(TreasuryYieldService.class));
 

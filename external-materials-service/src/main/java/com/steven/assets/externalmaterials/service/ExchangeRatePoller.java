@@ -1,11 +1,10 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.BotFxFetchClient;
-import com.steven.assets.externalmaterials.client.FxSpotQuote;
-import com.steven.assets.externalmaterials.client.MegaFxFetchClient;
-import com.steven.assets.externalmaterials.client.YahooFxFetchClient;
 import com.steven.assets.externalmaterials.model.marketdata.FxQuoteBasis;
 import com.steven.assets.externalmaterials.model.marketdata.FxRateQuote;
+import com.steven.assets.externalmaterials.model.marketdata.FxSpotQuote;
+import com.steven.assets.externalmaterials.service.port.BankFxSpotSourcePort;
+import com.steven.assets.externalmaterials.service.port.UsdTwdMarketQuoteSourcePort;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -30,8 +29,8 @@ import java.util.function.Supplier;
  *
  * 從 business-services HistoricalDataService 搬遷至此。所有對外行情 API 集中在 external-materials-service。
  *
- * 來源鏈（見 design.md「匯率來源鏈」、Task 142、Task 306）：台銀牌告 {@link BotFxFetchClient} 為當日主來源
- * （真實即期買賣）；台銀失敗時改抓兆豐銀行牌告 API {@link MegaFxFetchClient}（同樣真實即期買賣，韓圓僅用 FinMind 現金價）；兩者皆失敗時，USD 改用 {@link YahooFxFetchClient} 當日中間價暫定（buy=sell=mid），隔日由
+ * 來源鏈（見 design.md「匯率來源鏈」、Task 142、Task 306）：台銀牌告 {@code BotFxFetchClient} 為當日主來源
+ * （真實即期買賣）；台銀失敗時改抓兆豐銀行牌告 API {@code MegaFxFetchClient}（同樣真實即期買賣，韓圓僅用 FinMind 現金價）；兩者皆失敗時，USD 改用 {@code YahooFxFetchClient} 當日中間價暫定（buy=sell=mid），隔日由
  * 17:00 FinMind 以真實買賣價覆寫同一 (currency, rate_date) 列。
  */
 @Slf4j
@@ -40,9 +39,9 @@ public class ExchangeRatePoller {
 
     private static final ZoneId TAIPEI = ZoneId.of("Asia/Taipei");
 
-    private final BotFxFetchClient botFx;
-    private final MegaFxFetchClient megaFx;
-    private final YahooFxFetchClient yahooFx;
+    private final BankFxSpotSourcePort botFx;
+    private final BankFxSpotSourcePort megaFx;
+    private final UsdTwdMarketQuoteSourcePort yahooFx;
     private final HistoricalBackfillService backfill;
     private final StockSourceQuery store;
     private final BankFxTradingSessionPolicy liveSessionPolicy;
@@ -53,9 +52,9 @@ public class ExchangeRatePoller {
 
     @Autowired
     public ExchangeRatePoller(
-            BotFxFetchClient botFx,
-            MegaFxFetchClient megaFx,
-            YahooFxFetchClient yahooFx,
+            @Qualifier("botFxFetchClient") BankFxSpotSourcePort botFx,
+            @Qualifier("megaFxFetchClient") BankFxSpotSourcePort megaFx,
+            UsdTwdMarketQuoteSourcePort yahooFx,
             HistoricalBackfillService backfill,
             StockSourceQuery store,
             BankFxTradingSessionPolicy liveSessionPolicy,
@@ -66,9 +65,9 @@ public class ExchangeRatePoller {
     }
 
     ExchangeRatePoller(
-            BotFxFetchClient botFx,
-            MegaFxFetchClient megaFx,
-            YahooFxFetchClient yahooFx,
+            BankFxSpotSourcePort botFx,
+            BankFxSpotSourcePort megaFx,
+            UsdTwdMarketQuoteSourcePort yahooFx,
             HistoricalBackfillService backfill,
             StockSourceQuery store,
             BankFxTradingSessionPolicy liveSessionPolicy,
@@ -88,9 +87,9 @@ public class ExchangeRatePoller {
 
     /** 保留舊測試建構方式；當前 thread 執行 worker，正式 bean 一律注入專用 executor。 */
     ExchangeRatePoller(
-            BotFxFetchClient botFx,
-            MegaFxFetchClient megaFx,
-            YahooFxFetchClient yahooFx,
+            BankFxSpotSourcePort botFx,
+            BankFxSpotSourcePort megaFx,
+            UsdTwdMarketQuoteSourcePort yahooFx,
             HistoricalBackfillService backfill,
             StockSourceQuery store,
             BankFxTradingSessionPolicy liveSessionPolicy,
@@ -102,9 +101,9 @@ public class ExchangeRatePoller {
 
     /** 保留既有 Task 306 純單元測試建構方式；live job 不會由此建構子啟動。 */
     ExchangeRatePoller(
-            BotFxFetchClient botFx,
-            MegaFxFetchClient megaFx,
-            YahooFxFetchClient yahooFx,
+            BankFxSpotSourcePort botFx,
+            BankFxSpotSourcePort megaFx,
+            UsdTwdMarketQuoteSourcePort yahooFx,
             HistoricalBackfillService backfill,
             StockSourceQuery store) {
         this(botFx, megaFx, yahooFx, backfill, store, null, null, Runnable::run,

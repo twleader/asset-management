@@ -1,6 +1,7 @@
 package com.steven.assets.externalmaterials.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.service.port.MarketDataTransportPort;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
@@ -40,7 +41,7 @@ class MarketDataFetchServiceTwStockNameAuthorityTest {
     @Test
     void allOfficialSourcesUnavailableTryYahooTwThenTwoAndNeverFinmind() {
         StockSourceQuery store = mock(StockSourceQuery.class);
-        MarketDataFetchService service = spy(new MarketDataFetchService(store, mock(TwTyphoonClosureService.class), "",
+        MarketDataFetchService service = spy(new MarketDataFetchService(store, mock(TwTyphoonClosureService.class), mock(MarketDataTransportPort.class),
                 year -> Optional.empty()));
         doReturn("").when(service).fetchFubonTwName("00850");
         doReturn("").when(service).fetchExchangeTwName(anyString(), eq("00850"));
@@ -93,7 +94,7 @@ class MarketDataFetchServiceTwStockNameAuthorityTest {
     }
 
     private static MarketDataFetchService authorities() {
-        return spy(new MarketDataFetchService(mock(StockSourceQuery.class), mock(TwTyphoonClosureService.class), "",
+        return spy(new MarketDataFetchService(mock(StockSourceQuery.class), mock(TwTyphoonClosureService.class), mock(MarketDataTransportPort.class),
                 year -> Optional.empty()));
     }
 }

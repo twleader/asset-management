@@ -2,16 +2,15 @@ package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.model.marketdata.FxSourceEvidence;
+import com.steven.assets.externalmaterials.model.marketdata.FxSpotQuote;
+import com.steven.assets.externalmaterials.service.port.BankFxSpotSourcePort;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
-import java.time.format.ResolverStyle;
 import java.util.Optional;
 
 /**
@@ -23,18 +22,15 @@ import java.util.Optional;
  */
 @Slf4j
 @Component
-public class MegaFxFetchClient {
+public class MegaFxFetchClient implements BankFxSpotSourcePort {
 
     private static final String RATE_URL =
             "https://www.megabank.com.tw/api/client/ExchangeRate/GetRateData?sc_lang=zh-TW&sc_site=bank-zh-tw&dic_lang=zh-TW";
-    private static final ZoneId TAIPEI = ZoneId.of("Asia/Taipei");
-    private static final DateTimeFormatter UPDATE_FORMAT = DateTimeFormatter
-            .ofPattern("uuuuMMddHHmmss")
-            .withResolverStyle(ResolverStyle.STRICT);
 
     private final ObjectMapper mapper = new ObjectMapper();
 
     /** 取指定幣別當日即期買入/賣出；找不到該幣別或抓取失敗回 empty。 */
+    @Override
     public Optional<FxSpotQuote> fetchSpot(String currency) {
         try {
             Optional<String> response = CurlProcessSupport.get(RATE_URL);
@@ -78,12 +74,7 @@ public class MegaFxFetchClient {
     }
 
     static Instant parseUpdate(String raw) {
-        if (raw == null || raw.isBlank()) return null;
-        try {
-            return LocalDateTime.parse(raw.trim(), UPDATE_FORMAT).atZone(TAIPEI).toInstant();
-        } catch (RuntimeException ex) {
-            return null;
-        }
+        return FxSourceEvidence.parseMegaUpdate(raw);
     }
 
     private static BigDecimal decimal(JsonNode n) {

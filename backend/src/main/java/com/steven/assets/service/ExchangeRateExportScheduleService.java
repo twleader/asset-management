@@ -1,5 +1,7 @@
 package com.steven.assets.service;
 
+import java.time.Instant;
+import com.steven.assets.util.MarketZones;
 import com.steven.assets.dto.ExchangeRateExportDto;
 import com.steven.assets.model.ExchangeRateExportSchedule;
 import com.steven.assets.repository.ExchangeRateExportScheduleRepository;
@@ -94,11 +96,11 @@ public class ExchangeRateExportScheduleService {
         try {
             result = writeDual(captured, documentFor(captured));
         } catch (IOException | RuntimeException exception) {
-            executionStore.complete(captured, LocalDateTime.now(TW_ZONE), "失敗：" + exception.getMessage(),
+            executionStore.complete(captured, Instant.now(), "失敗：" + exception.getMessage(),
                     failedDriveStatus(captured));
             throw new IllegalStateException("立即匯出失敗：" + exception.getMessage(), exception);
         }
-        executionStore.complete(captured, LocalDateTime.now(TW_ZONE), result.localStatus(), result.gdriveStatus());
+        executionStore.complete(captured, Instant.now(), result.localStatus(), result.gdriveStatus());
         return ExchangeRateExportDto.RunNowResponse.builder()
                 .path(path(result.xlsxFile())).sizeBytes(size(result.xlsxFile()))
                 .gdrivePath(result.xlsxGdrivePath()).gdriveStatus(result.gdriveStatus())
@@ -139,7 +141,7 @@ public class ExchangeRateExportScheduleService {
             localStatus = "失敗：" + exception.getMessage(); driveStatus = failedDriveStatus(captured);
             log.warn("排程匯出失敗 owner={} schedule={}", captured.ownerId(), captured.scheduleId(), exception);
         }
-        executionStore.complete(captured, LocalDateTime.now(TW_ZONE), localStatus, driveStatus);
+        executionStore.complete(captured, Instant.now(), localStatus, driveStatus);
     }
     /** Both formats share one read of the persisted global public history. */
     private ExportDoc documentFor(ExchangeRateExportScheduleCapture captured) {
@@ -184,7 +186,7 @@ public class ExchangeRateExportScheduleService {
         row.setOutputSubpath(normalizeSubpath(request.outputSubpath()));
         row.setRangeMonths(request.rangeMonths());
         row.setGdriveEnabled(drive.enabled()); row.setGdriveSubpath(drive.subpath());
-        row.setUpdatedAt(LocalDateTime.now(TW_ZONE));
+        row.setUpdatedAt(Instant.now());
     }
     private ExchangeRateExportDto.SettingResponse response(List<ExchangeRateExportSchedule> rows, String warning) {
         var items = rows.stream().sorted(scheduleOrder()).map(row -> new ExchangeRateExportDto.ScheduleItem(row.getId(),
@@ -207,7 +209,7 @@ public class ExchangeRateExportScheduleService {
     }
     private static String normalizeName(String name) { return name == null || name.trim().isEmpty() ? null : name.trim(); }
     private static String normalizeSubpath(String value) { return value == null || value.trim().isEmpty() ? "input" : value.trim(); }
-    private static String format(LocalDateTime value) { return value == null ? null : value.format(TS_FMT); }
+    private static String format(Instant value) { return value == null ? null : MarketZones.toTaipei(value).format(TS_FMT); }
     private static String path(Path value) { return value == null ? null : value.toString(); }
     private static long size(Path value) {
         try { return value == null ? 0 : Files.size(value); }

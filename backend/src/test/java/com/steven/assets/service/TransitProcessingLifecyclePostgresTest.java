@@ -11,7 +11,6 @@ import com.steven.assets.security.CurrentUserContext;
 import com.steven.assets.security.TenantAccessException;
 import com.steven.assets.security.TenantGuard;
 import jakarta.persistence.EntityManager;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,15 +32,12 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -59,7 +55,7 @@ import static org.mockito.Mockito.when;
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({AssetService.class, AssetSnapshotMutationLock.class, SnapshotAggregateCalculator.class,
-        ExcelImportService.class, TransitProcessingLifecyclePostgresTest.Config.class})
+        TransitProcessingLifecyclePostgresTest.Config.class})
 @Testcontainers
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class TransitProcessingLifecyclePostgresTest {
@@ -89,7 +85,6 @@ class TransitProcessingLifecyclePostgresTest {
     @MockitoBean InstitutionService institutionService;
 
     @Autowired AssetService assets;
-    @Autowired ExcelImportService excel;
     @Autowired AssetSnapshotRepository snapshots;
     @Autowired BankDepositRepository deposits;
     @Autowired BankRepository banks;
@@ -290,23 +285,12 @@ class TransitProcessingLifecyclePostgresTest {
     }
 
     @Test
-    void actualExcelSameDateImportPreservesEveryAutoDateAndIdentity() throws Exception {
+    void sameDateOverwriteWithoutAutoRowsPreservesEveryAutoDateAndIdentity() {
         Long id = snapshot(OWNER, today, auto("-31", today.plusDays(1)), auto("-40", today.plusDays(2)));
         List<AssetSnapshotDto.DepositResponse> original = assets.getSnapshotDetail(id).deposits();
-        when(institutionService.matchBankByKeyword("台北富邦銀行")).thenReturn(Optional.of(bank));
-        byte[] bytes;
-        try (var workbook = new XSSFWorkbook(); var out = new ByteArrayOutputStream()) {
-            var sheet = workbook.createSheet(today.format(DateTimeFormatter.BASIC_ISO_DATE));
-            var row = sheet.createRow(1);
-            row.createCell(0).setCellValue("台北富邦銀行");
-            row.createCell(1).setCellValue("活存");
-            row.createCell(2).setCellValue(100);
-            workbook.write(out);
-            bytes = out.toByteArray();
-        }
-        var result = excel.importExcel(new java.io.ByteArrayInputStream(bytes));
-        assertThat(result.errors()).isEmpty();
-        assertThat(result.snapshotsImported()).isEqualTo(1);
+        var cash = new AssetSnapshotDto.DepositRequest(bank.getId(), "活存", new BigDecimal("100"),
+                null, "TWD", null, null);
+        assets.updateSnapshot(id, request(today, List.of(cash), "overwrite"));
         var after = assets.getSnapshotDetail(id);
         assertThat(after.deposits().stream().filter(d -> "AUTO".equals(d.updateMode())).toList()).isEqualTo(original);
         assertThat(after.totalDeposit()).isEqualByComparingTo("29");

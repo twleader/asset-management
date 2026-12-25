@@ -6,7 +6,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /**
  * Google Drive 上每一份備份檔的本地索引。
@@ -37,14 +37,14 @@ public class BackupRecord {
     @Column(name = "size_bytes", nullable = false)
     private Long sizeBytes;
 
-    /** 備份完成時間（與 rclone ModTime 同義，皆轉為 Asia/Taipei） */
+    /** 備份檔時間：本機建立時為備份開始時刻，由 remote 補登時為 rclone ModTime */
     @Column(name = "modified_at", nullable = false)
-    private LocalDateTime modifiedAt;
+    private Instant modifiedAt;
 
     @Column(name = "auto_pre_restore", nullable = false)
     @Builder.Default
     private Boolean autoPreRestore = Boolean.FALSE;
 
     @Column(name = "created_at", nullable = false)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 }

@@ -5,7 +5,7 @@ import lombok.*;
 import org.hibernate.annotations.Filter;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /**
  * 複合條件警示群組（Requirement 16 / Task 253）：綁 2～5 個 {@link StockAlert} 成員，
@@ -72,7 +72,7 @@ public class StockAlertGroup {
 
     /** 最近一次「所有成員條件同時成立」的時點；24h cooldown 以此判定 */
     @Column(name = "last_triggered_at")
-    private LocalDateTime lastTriggeredAt;
+    private Instant lastTriggeredAt;
 
     /** 觸發當下的股價 */
     @Column(name = "last_triggered_price")
@@ -92,14 +92,14 @@ public class StockAlertGroup {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private Instant createdAt = Instant.now();
 
     @Column(name = "updated_at", nullable = false)
     @Builder.Default
-    private LocalDateTime updatedAt = LocalDateTime.now();
+    private Instant updatedAt = Instant.now();
 
     @PreUpdate
     void onUpdate() {
-        updatedAt = LocalDateTime.now();
+        updatedAt = Instant.now();
     }
 }

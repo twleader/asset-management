@@ -1,9 +1,9 @@
-package com.steven.assets.externalmaterials.client;
+package com.steven.assets.externalmaterials.model.marketdata;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 
-/** 銀行即期買入/賣出匯率報價（{@link BotFxFetchClient} / {@link MegaFxFetchClient} 共用）。 */
+/** 銀行即期買入/賣出匯率報價（台銀與兆豐 共用）。 */
 public record FxSpotQuote(BigDecimal spotBuy, BigDecimal spotSell, Instant sourceUpdatedAt, FxSourceEvidence evidence) {
 
     public FxSpotQuote(BigDecimal buy,BigDecimal sell,Instant updated){this(buy,sell,updated,null);}

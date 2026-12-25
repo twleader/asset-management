@@ -157,6 +157,8 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      additional_contexts:
+        common: ./common
     container_name: asset-business-services
     restart: unless-stopped
     environment:
@@ -331,6 +333,8 @@ services:
     build:
       context: ./external-materials-service
       dockerfile: Dockerfile
+      additional_contexts:
+        common: ./common
     container_name: asset-external-materials-service
     restart: unless-stopped
     environment:

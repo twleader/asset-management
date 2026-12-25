@@ -28,12 +28,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -105,25 +103,6 @@ public class InstitutionService {
         return toBankResponse(bankRepo.save(bank));
     }
 
-    /**
-     * 依關鍵字比對啟用中的銀行（供 Excel 匯入使用）。
-     * 比對邏輯：raw 字串包含任一 keyword（不分大小寫）即視為符合。
-     */
-    public Optional<Bank> matchBankByKeyword(String raw) {
-        if (raw == null || raw.isBlank()) return Optional.empty();
-        String lowerRaw = raw.toLowerCase();
-        return bankRepo.findByActiveTrueOrderByDisplayNameAsc().stream()
-                .filter(bank -> {
-                    String keywords = bank.getKeywords();
-                    if (keywords == null || keywords.isBlank()) return false;
-                    return Arrays.stream(keywords.split(","))
-                            .map(String::trim)
-                            .filter(kw -> !kw.isEmpty())
-                            .anyMatch(kw -> lowerRaw.contains(kw.toLowerCase()));
-                })
-                .findFirst();
-    }
-
     // ===================== Broker =====================
 
     @Transactional(readOnly = true)
@@ -169,24 +148,6 @@ public class InstitutionService {
                 .orElseThrow(() -> new java.util.NoSuchElementException("找不到券商 ID: " + id));
         broker.setActive(active);
         return toBrokerResponse(brokerRepo.save(broker));
-    }
-
-    /**
-     * 依關鍵字比對啟用中的券商（供 Excel 匯入使用）。
-     */
-    public Optional<BrokerEntity> matchBrokerByKeyword(String raw) {
-        if (raw == null || raw.isBlank()) return Optional.empty();
-        String lowerRaw = raw.toLowerCase();
-        return brokerRepo.findByActiveTrueOrderByDisplayNameAsc().stream()
-                .filter(broker -> {
-                    String keywords = broker.getKeywords();
-                    if (keywords == null || keywords.isBlank()) return false;
-                    return Arrays.stream(keywords.split(","))
-                            .map(String::trim)
-                            .filter(kw -> !kw.isEmpty())
-                            .anyMatch(kw -> lowerRaw.contains(kw.toLowerCase()));
-                })
-                .findFirst();
     }
 
     // ===================== DepositType =====================

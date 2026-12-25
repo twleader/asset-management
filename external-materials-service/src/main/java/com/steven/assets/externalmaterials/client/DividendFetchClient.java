@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.steven.assets.externalmaterials.model.DividendDates;
 import com.steven.assets.externalmaterials.model.marketdata.DividendData.*;
 import com.steven.assets.externalmaterials.model.marketdata.DividendNormalization;
+import com.steven.assets.externalmaterials.service.port.DividendSourcePort;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.*;
@@ -19,7 +20,7 @@ import org.springframework.stereotype.Component;
 /** Exact single-dataset dividend observations. Collection completeness never follows from HTTP alone. */
 @Slf4j
 @Component
-public class DividendFetchClient {
+public class DividendFetchClient implements DividendSourcePort {
     private static final String UA = "Mozilla/5.0";
     private static final ZoneId ET = ZoneId.of("America/New_York");
     private static final ZoneId TAIPEI = ZoneId.of("Asia/Taipei");
@@ -72,7 +73,9 @@ public class DividendFetchClient {
         this.httpClient = http;
         this.yahooCurl = yahooCurl;
     }
+    @Override
     public boolean quotaRetryReady() { return finmind.quotaRetryReady(); }
+    @Override
     public Instant nextQuotaRetryAt() { return finmind.nextQuotaRetryAt(); }
 
     public DividendFetchResult fetch(String code, String market, int years) {
@@ -82,6 +85,7 @@ public class DividendFetchClient {
                         && !row.events().isEmpty()).findFirst().orElse(observations.getFirst()));
     }
 
+    @Override
     public List<DividendFetchResult> fetchObservations(String code, String market, int years) {
         if (years < 1 || years > 20) throw new IllegalArgumentException("years must be 1..20");
         LocalDate today = LocalDate.now(clock.withZone("美股".equals(market) ? ET : TAIPEI));

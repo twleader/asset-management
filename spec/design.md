@@ -61,7 +61,6 @@ com.steven.assets/
 
 **Service 層職責**
 - `AssetService`: 快照 CRUD、總額計算、損益運算、歷史分析
-- `ExcelImportService`: Excel 解析、格式偵測、資料清洗、批次儲存
 - `MarketDataService`: 股利率查詢、ETF 持股查詢等不屬於即時報價的市場資料（外部抓價已搬至 `external-materials-service`）
 - `PriceQueryService`: 對 `external-materials-service` 寫入 Redis 的 live 行情做唯讀。`getLive` 保留原始 live 語意（Redis first、miss 才 fallback 最近完成日），供警示／技術指標與交易雷達規則引擎；`getDisplayPrice`／`getAllDisplayPrices` 則是公開報價與估值的防線：以可注入 `Clock` 與市場日曆解析 `DisplaySession(phase,targetTradingDate)`，開盤中回當日 Redis（`LIVE`）；盤後／盤前／非交易日的台股只回 target date 且 `close_source` 命中信任清單的列（盤後 `VERIFIED_CLOSE`，其餘 `PREVIOUS_CLOSE`），否則回空價 placeholder（`CLOSE_PENDING`），不得向前跳過缺檔拿更舊收盤冒充。`StockPriceService` 的 prices／price／live-assets、Trading Radar 使用者可見價與歷史圖最新完成格一律走此 gate
 - `HistoricalDataService`: 歷史股價與匯率資料管理；歷史回補範圍以 `stock` 主檔（含曾持有 / 觀察清單 / 警示）為主，並聯集歷史快照中的持股代號
@@ -1307,7 +1306,7 @@ twse_index_year_end_history  (TWSE 指數年末值；Task 97 起已不使用—�
 | fillDays | Integer | 填息天數 |
 | previousClose | BigDecimal | 除息前一日收盤（殖利率 / 填息計算基準） |
 | source | String | 資料來源（如 FinMind / NASDAQ） |
-| updatedAt | LocalDateTime | 最近一次更新時間 |
+| updatedAt | Instant | 最近一次更新時間 |
 
 > 資料來源與抓取流程見 `#### 股利歷史資料來源（stock_dividend_history）`（本文件後段）。供 StockAnalysisDialog 殖利率 / 填息天數圖與配息率計算使用。
 
@@ -1343,13 +1342,13 @@ Dashboard 每分鐘 realtime 回應必須同時套用 `stockPrices`、`marketSta
 | threshold | BigDecimal | 條件門檻：價位類為價格，均線類為百分比偏離，KD 類為 0–100 門檻；RSI5／W%R9／52 週位置為 0–100；BIAS10 為百分比、可為負；`KD_K_GT_D`／`KD_K_LT_D` 固定 0 |
 | active | Boolean | 是否啟用 |
 | displayOrder | Integer | 拖曳排序 |
-| lastTriggeredAt | LocalDateTime | 最近一次觸發時間 |
+| lastTriggeredAt | Instant | 最近一次觸發時間 |
 | lastTriggeredPrice | BigDecimal | 觸發時股價 |
 | lastTriggeredMaValue | BigDecimal | 觸發時均線值（對應 `maPeriod` 的 MA；MA 條件才有） |
 | lastTriggeredKdValue | BigDecimal | 觸發時 K 值（KD 條件才有） |
 | lastTriggeredDValue | BigDecimal | 觸發時 D 值（KD 條件才有；v1.7.5 新增 `last_triggered_d_value`） |
-| createdAt | LocalDateTime | 建立時間（不可更新） |
-| updatedAt | LocalDateTime | 最近一次更新時間（`@PreUpdate` 自動維護） |
+| createdAt | Instant | 建立時間（不可更新） |
+| updatedAt | Instant | 最近一次更新時間（`@PreUpdate` 自動維護） |
 
 > **均線通用化**：原本以 `QUARTERLY_MA_*` / `ANNUAL_MA_*` 兩組字串表達兩種均線，改為通用的 `MA_ABOVE_PCT` / `MA_BELOW_PCT` + `ma_period` 數字欄位。未來新增任何天數的均線警示（5、10、20、120…）皆不需新增 enum-like 字串，前端下拉只增加 `maPeriod` 選項即可。Liquibase 遷移 `v1.24.0` 將舊資料一次轉換（QUARTERLY → 60、ANNUAL → 240）。
 
@@ -1367,12 +1366,12 @@ Dashboard 每分鐘 realtime 回應必須同時套用 `stockPrices`、`marketSta
 | market | String | 市場代碼 |
 | active | Boolean | 是否啟用；**群組的啟停唯一開關**（成員的 `active` 恆為 true，不另具意義） |
 | displayOrder | Integer | 警示頁拖曳排序，與獨立條件共用同一個排序空間 |
-| lastTriggeredAt | LocalDateTime | 最近一次觸發時間（24h cooldown 以此為準） |
+| lastTriggeredAt | Instant | 最近一次觸發時間（24h cooldown 以此為準） |
 | lastTriggeredPrice | BigDecimal | 觸發時股價 |
 | lastTriggeredMaValue | BigDecimal | 觸發時均線值（取群組內第一個 MA 條件對應的 `maPeriod`；無 MA 條件則 null） |
 | lastTriggeredKdValue | BigDecimal | 觸發時 K 值 |
 | lastTriggeredDValue | BigDecimal | 觸發時 D 值 |
-| createdAt / updatedAt | LocalDateTime | 建立 / 更新時間（`@PreUpdate` 維護） |
+| createdAt / updatedAt | Instant | 建立 / 更新時間（`@PreUpdate` 維護） |
 
 > **「同時成立」的定義**：同一次 `evaluateGroup` 呼叫中，用**同一份現價**（`PriceQueryService.getLive`）判定所有成員條件，且每個成員沿用與獨立條件**完全相同的指標計算路徑** —— 一律走 `StockAlertService.matches(alert, currentPrice)`，該方法就是原本 `evaluate` 內那段 switch 原封不動抽出，獨立條件與群組成員共用，確保兩條路徑口徑零分歧。不接受「兩條件在某時間窗內先後成立」的寬鬆語意。
 > **刻意不寫成「共用同一份預先算好的 `FullIndicators`」**：`matches` 內的 `checkMaDeviation` / `checkKdValue` 各自查 `historyRepo.findRecentN` 現算，其 MA 口徑（`withTodayIfMissing` 後取簡單平均）與 `TechnicalIndicatorService.computeAll()` 未必逐位一致。把成員改成吃一份預算好的指標，等於偷偷改動既有單一條件的觸發門檻——**這是明文禁止的重構方向**，別被「同一份指標」的直覺說法誘導。
@@ -1403,14 +1402,14 @@ Dashboard 每分鐘 realtime 回應必須同時套用 `stockPrices`、`marketSta
 | groupId | Long | FK → `stock_alert_group.id`（CASCADE on delete），**Task 253 新增，nullable**：獨立條件觸發時為 NULL |
 | stockCode | String | 觸發當下的股票代號（denorm 快取，避免 JOIN） |
 | market | String | 市場 |
-| triggeredAt | LocalDateTime | 觸發時間（同 `StockAlert.lastTriggeredAt`） |
+| triggeredAt | Instant | 觸發時間（同 `StockAlert.lastTriggeredAt`） |
 | price | BigDecimal | 觸發當下股價 |
 | monthlyMa | BigDecimal | 月線 MA20 |
 | quarterlyMa | BigDecimal | 季線 MA60 |
 | annualMa | BigDecimal | 年線 MA240 |
 | kValue | BigDecimal | K 值（KD9） |
 | dValue | BigDecimal | D 值（KD9） |
-| createdAt | LocalDateTime | row 寫入時間（用於 30 天輪替） |
+| createdAt | Instant | row 寫入時間（用於 30 天輪替） |
 
 > **保留策略**：每日排程刪除 `created_at < NOW() - 30 days` 的紀錄（`StockAlertService.cleanupOldTriggers` @Scheduled cron `0 0 4 * * *` Asia/Taipei）。
 > **資料填寫**：5 個技術指標皆無條件計算寫入（不論觸發類型是 PRICE / MA / KD），便於事後分析「觸發當下整個技術面狀態」。透過 `TechnicalIndicatorService.computeAll()` 一次取得 MA20 / MA60 / MA240 / K / D。
@@ -1418,7 +1417,7 @@ Dashboard 每分鐘 realtime 回應必須同時套用 `stockPrices`、`marketSta
 
 > **刻意沒有 `owner_user_id`（Requirement 54）**：owner 一律由 `alert_id` → `stock_alert.owner_user_id` 或 `group_id` → `stock_alert_group.owner_user_id` join 取得。加冗餘 owner 欄違反正規化，且會與來源分家（alert 換 owner 後舊 trigger 列不會跟著改）。**本表未掛 `@Filter(ownerFilter)`**，任何跨使用者的讀取（如觸發匯出）都必須自行以 join 縮 owner，直接 `findAll()` 是跨租戶外流。
 
-> **兩個時間欄的時區語意不同，取用前務必分清（Requirement 53／54）**：`triggeredAt` 是**市場牆鐘**（美股存紐約時間、英股存倫敦時間），`createdAt` 是**台北牆鐘**。凡是「哪一天發生的」這類以台北為基準的判定（例如觸發匯出的當日檔案歸屬），一律用 `createdAt`；用 `triggeredAt` 會讓台北凌晨觸發的美股警示被歸到前一天。
+> **兩個時間欄都是時刻，用途不同（Requirement 53／54、Task 704）**：`triggeredAt` 是觸發時刻，非交易時段偵測到時為最後交易日收盤時刻，輸出時以該列市場時區顯示；`createdAt` 是寫入時刻，輸出時以台北時間顯示。匯出視窗與 30 天清理一律用 `createdAt`。
 
 #### StockAlertExportSetting（觸發匯出設定，Requirement 54 新增）
 
@@ -1430,13 +1429,13 @@ Dashboard 每分鐘 realtime 回應必須同時套用 `stockPrices`、`marketSta
 | ownerUserId | Long | 擁有者（唯一，`@Filter(ownerFilter)`；Requirement 28） |
 | enabled | Boolean | 是否啟用觸發匯出（NOT NULL DEFAULT false） |
 | outputSubpath | String | 本機相對子路徑（實際落點 = `EXPORT_OUTPUT_DIR` resolve 之） |
-| lastRunAt | LocalDateTime | 最後一次匯出時間（台北牆鐘） |
+| lastRunAt | Instant | 最後一次匯出時間 |
 | lastRunStatus | String | 最後一次匯出結果（**「最後一次」而非「今日」語意**：一天可能寫入多次） |
 | gdriveEnabled | Boolean | 是否同步 Drive（NOT NULL DEFAULT false；限主要管理者啟用） |
 | gdriveSubpath | String(512) | Drive 相對子路徑 |
-| gdriveLastRunAt | LocalDateTime | 最後一次 Drive 上傳時間 |
+| gdriveLastRunAt | Instant | 最後一次 Drive 上傳時間 |
 | gdriveLastStatus | String(512) | 最後一次 Drive 上傳結果（與 `lastRunStatus` **分離**：本機成功而 Drive 失敗是正常且必須可分辨的狀態） |
-| createdAt / updatedAt | LocalDateTime | 建立／更新時間（台北牆鐘） |
+| createdAt / updatedAt | Instant | 建立／更新時間 |
 
 > **無 `run_hour` / `run_minute`**：匯出掛在 `StockAlertService.recordTrigger` / `recordGroupTrigger` 之後，由觸發事件驅動。套排程頁樣板會多出兩個永遠沒人讀的欄位。
 > **固定單檔 ＋ 3 天滾動視窗，不是每日一檔**（Task 256 修正）：`alert_triggers_{ownerUserId}.json`，內容為最近 3 個台北日曆日（今日 ＋ 前 2 日）的觸發。**每日一檔會把同一個美股交易日切成兩個檔案**——美股 09:30–16:00 ET ＝ 台北 21:30 → 隔日 04:00，橫跨午夜；實測紐約 07-28 的四筆觸發被切成台北 07-28 三筆（VT/QQQ/VOO）＋ 07-29 一筆（AMZN），使用者打開當日檔只看得到一筆。台股、英股換算台北都不跨午夜，只有美股每天中。視窗以**台北日曆日**界定而非滾動 72 小時：後者會讓同一筆觸發隨匯出時刻在檔案裡忽隱忽現。
@@ -1488,8 +1487,8 @@ Dashboard 每分鐘 realtime 回應必須同時套用 `stockPrices`、`marketSta
 | active | Boolean | 是否啟用（false 不寄**股價警示**信，但保留設定） |
 | receiveMarketAnalysis | Boolean | 是否接收每日股市分析（預設 true；與 `active`〔接收警示〕**各自獨立**，見 Requirement 31 / Task 151） |
 | addToCalendar | Boolean | 警示 digest 是否夾帶 Google 日曆邀請（預設 false；**僅 `gmail.com` / `googlemail.com` 網域可設為 true**，見 Requirement 23 / Task 248） |
-| createdAt | LocalDateTime | 建立時間 |
-| updatedAt | LocalDateTime | 最近一次更新時間 |
+| createdAt | Instant | 建立時間 |
+| updatedAt | Instant | 最近一次更新時間 |
 
 > **設計理由（獨立表 + 不寫死 enum）：** 收件人屬「使用者可變設定」，未來可能多人接收（家人 / 副信箱），需 DB 持久化並透過設定頁維護，遵循專案「禁止 enum 寫死」原則。目前僅支援 email 通道，未來如要擴充 LINE / Telegram 再新增 `notification_channel` 表，不為假設需求預留欄位。
 
@@ -1510,7 +1509,7 @@ Dashboard 每分鐘 realtime 回應必須同時套用 `stockPrices`、`marketSta
 | dailyRetention | Integer | 每日備份保留份數 |
 | weeklyRetention | Integer | 每週備份保留份數 |
 | backupEnabled | Boolean | 排程備份總開關 |
-| updatedAt | LocalDateTime | 最近一次更新時間 |
+| updatedAt | Instant | 最近一次更新時間 |
 
 #### BackupRecord（Requirement 15）
 Google Drive 上每一份備份檔的本地索引；UI 列表 / 還原選單一律從本表讀，避免每次都連 rclone。真正的備份檔仍存於 Google Drive，本表只是 metadata 快取。
@@ -1521,9 +1520,9 @@ Google Drive 上每一份備份檔的本地索引；UI 列表 / 還原選單一�
 | folder | String | `manual` / `daily` / `weekly` / `monthly` |
 | filename | String | 備份檔名（與 `folder` 組成 UNIQUE） |
 | sizeBytes | Long | 檔案大小 |
-| modifiedAt | LocalDateTime | 備份完成時間（= rclone ModTime，轉 Asia/Taipei） |
+| modifiedAt | Instant | 備份檔時間。本機建立時為備份開始時刻，由 remote 補登時為 rclone ModTime |
 | autoPreRestore | Boolean | 是否為還原前自動自救點（不計入 5 份輪替） |
-| createdAt | LocalDateTime | row 寫入時間 |
+| createdAt | Instant | row 寫入時間 |
 
 ## API Design
 
@@ -1754,7 +1753,7 @@ PUT    /api/stock-alerts/export-setting          # 更新設定（Drive 開關�
 POST   /api/stock-alerts/export-setting/run-now  # 立即以視窗內已發生的觸發產檔（驗證落點用；視窗內無觸發亦寫出 triggers: [] 的合法 JSON）
 ```
 
-> **觸發即時匯出（Requirement 54）：** 匯出掛在 `StockAlertService.recordTrigger`（獨立條件）與 `recordGroupTrigger`（複合群組）**寫入 `stock_alert_trigger` 之後**——先寫檔會漏掉當次那一筆。檔名 `alert_triggers_{ownerUserId}.json`（**固定、不含日期**），內容為該 owner **最近 3 個台北日曆日**（以 `created_at` 台北牆鐘界定，非 `triggered_at`）全部觸發的全量重寫，本機以 tmp ＋ `ATOMIC_MOVE` 落檔（下游可能正在讀）。條件文案一律取自 `StockAlertService.buildLabel` / `buildGroupLabel`，不在匯出端另行串接（同義欄位同一來源）。匯出整段包 try/catch，失敗不回滾 `stock_alert_trigger`、不中斷 email enqueue、不拋出中止整輪檢查。**目錄瀏覽不在此服務**：沿用既有唯一那支 `GET /api/export-schedule/browse{,-gdrive}`。
+> **觸發即時匯出（Requirement 54）：** 匯出掛在 `StockAlertService.recordTrigger`（獨立條件）與 `recordGroupTrigger`（複合群組）**寫入 `stock_alert_trigger` 之後**——先寫檔會漏掉當次那一筆。檔名 `alert_triggers_{ownerUserId}.json`（**固定、不含日期**），內容為該 owner **最近 3 個台北日曆日**（以 `created_at` 與台北日界界定，非 `triggered_at`）全部觸發的全量重寫，本機以 tmp ＋ `ATOMIC_MOVE` 落檔（下游可能正在讀）。條件文案一律取自 `StockAlertService.buildLabel` / `buildGroupLabel`，不在匯出端另行串接（同義欄位同一來源）。匯出整段包 try/catch，失敗不回滾 `stock_alert_trigger`、不中斷 email enqueue、不拋出中止整輪檢查。**目錄瀏覽不在此服務**：沿用既有唯一那支 `GET /api/export-schedule/browse{,-gdrive}`。
 
 
 
@@ -2455,12 +2454,12 @@ END:VEVENT / END:VCALENDAR
 ### 三條規則
 
 1. **JVM 預設時區 = `Asia/Taipei`，由 compose 的 `TZ` 環境變數設定，是唯一開關。** 它的語意是「沒有顯式指定 ZoneId 的呼叫落在哪裡」。切換前為 UTC——那是全系統唯一沒有任何人想要的時區（使用者在台灣，三個市場時區則早已 100% 顯式化）。
-2. **`timestamp without time zone` 欄位一律存台北牆鐘**，唯二例外：`stock_alert.last_triggered_at` 與 `stock_alert_trigger.triggered_at` 存**市場牆鐘**（`computeTriggeredAt()` 的 `ZonedDateTime.now(市場 zone)`），因為顯示端要的就是「紐約時間 12:00 觸發」。這兩欄的 entity 需有註解標明。
-3. **涉及「交易日／今日」的判定一律走 `MarketZones.today(market)` / `nowLocal(market)`，禁用裸 `LocalDate.now()`。** 沒有市場語境的顯示用時間戳可用裸 `now()`（此時它就是台北）。
+2. **時間點欄位一律為 `timestamptz`，entity 使用 `Instant`（Task 704 取代 Task 252 的台北牆鐘規則）。** 對外 DTO、匯出檔與 Email 在邊界轉換：一般時間用 `MarketZones.toTaipei`，警示觸發時間用 `MarketZones.toLocal(market, …)`，輸出字串不含時區。Liquibase 自身兩個欄位維持原型別。
+3. **涉及「交易日／今日」的判定一律走 `MarketZones.today(market)`，禁用裸 `LocalDate.now()`。** 沒有市場語境的顯示用時間戳可用裸 `now()`（此時它就是台北）。某日的起始時刻用 `MarketZones.startOfDay(market, date)`。
 
 ### 為什麼是容器 TZ 而不是別的做法
 
-- **`spring.jackson.time-zone` 無效**：它只對本身帶時區的型別（`Date`／`Calendar`／`ZonedDateTime`）生效。entity 全是 `LocalDateTime`，按定義沒有時區資訊，Jackson 只能照字面輸出（實測 JSON 為 `"createdAt":"2026-06-05T18:53:29.153553"`，無 `Z` 無 offset），沒有 offset 可寫也就沒有東西可轉。
+- **`spring.jackson.time-zone` 無效**：它只對本身帶時區的型別（`Date`／`Calendar`／`ZonedDateTime`）生效。對外 DTO 是 `LocalDateTime`，按定義沒有時區資訊，Jackson 只能照字面輸出（實測 JSON 為 `"createdAt":"2026-06-05T18:53:29.153553"`，無 `Z` 無 offset），沒有 offset 可寫也就沒有東西可轉。
 - **`TimeZone.setDefault()` 在 `@PostConstruct` 不可靠**：`@Scheduled` 的 cron 在 `ScheduledAnnotationBeanPostProcessor` 註冊時就把時區綁進 trigger，與哪個 `@PostConstruct` 先跑沒有保證。要改就在 JVM 啟動前決定。
 - **PostgreSQL 不能只設 `TZ` 環境變數**：實測資料目錄的 `postgresql.conf` 已被 initdb 寫死 `timezone = UTC`（`pg_settings.source = configuration file`），環境變數贏不過它，要改須用 `command: ["postgres","-c","timezone=Asia/Taipei",...]`。**但它管不到應用連線**：pgjdbc 的 startup packet 一律以 JVM 預設時區覆寫該連線的 session TimeZone，故 server 端的值只影響手動 `psql` 查詢與 server 日誌。設它是為了讓這兩者與應用同基準，不是為了改變應用行為。
 
@@ -2469,6 +2468,8 @@ END:VEVENT / END:VCALENDAR
 **三段——容器 TZ、程式碼修正、歷史校正——必須同一個 commit、同一次 build、同一次 `up -d`。** 拆開部署會產生半套狀態：只改 TZ 不改冷卻判定 → 美股警示 12 小時就重複寄信；只跑 migration 不改 TZ → 所有時間顯示變成**超前** 8 小時；只改 TZ 不改 ext 寫入端 → `gdrive_last_run_at` 的兩個寫入端分家。
 
 ### 49 個 naive 欄位的分類
+
+> 本節為 Task 252 當時的紀錄。這些欄位已由 v1.182.0 改為 `timestamptz`，現況見規則 2。
 
 **判準是「寫入端怎麼繫結」，不是 Java 型別。** 這一點決定了 migration 清單，寫錯就是不可逆的資料損毀。
 
@@ -2491,6 +2492,8 @@ END:VEVENT / END:VCALENDAR
 分類判準以**寫入端程式碼**為準，並以運行中 DB 的實值交叉驗證（把每個欄位的 `max()` 與 `now() AT TIME ZONE 'UTC'` 相減：台北牆鐘那組落在 +5～+8h，UTC 那組落在 0～−1h）。
 
 ### 校正後仍存在的殘留
+
+> 本節為 Task 252 當時的紀錄。這些欄位已由 v1.182.0 改為 `timestamptz`，現況見規則 2。
 
 `LocalDateTime` 欄位是時區中立的（牆鐘原樣往返），所以切換本身**不會改變任何舊列的數字**——不校正的話，畫面顯示也不會變（仍舊錯 8 小時），只有新列開始正確，形成「同一張表兩種基準、看不出哪個是哪個」的混合態。校正的意義正是消除這個混合態，而不是修復切換造成的破壞。
 
@@ -2814,7 +2817,7 @@ state machine 的 calls 是可測契約：每個 workflow gate 總數最多 2（
 3. 所有日期目錄及檔案列舉成功後才做 DATE row upsert／清孤兒；frozen legacy row 一律保留，任一 remote 錯誤則整個 transactional workflow 不得刪任何 `backup_record`。
 
 **Restore (`POST /api/backups/restore`)**
-1. 驗證 `confirmation === "確認還原"`，否則回 400；查 exact DB row 並以單一 parser 驗 folder／filename／cutover，未列冊或 frozen legacy 回 409，不建自救點、不執行 crypt I/O 或 `pg_restore`。
+1. 驗證 `confirmation === "確認還原"`，否則回 400；查 exact DB row 並以單一 parser 驗 folder／filename／cutover，未列冊或 frozen legacy 回 409，不建自救點、不執行 crypt I/O 或 `pg_restore`。接著比較該備份的 `modifiedAt` 與 v1.182.0 在 `databasechangelog` 的執行時刻（`dateexecuted` 以 `Asia/Taipei` 解讀）。備份較早，或任一時刻無法確認時回 409，訊息指示改用離線還原，不建自救點、不下載、不執行 `pg_restore`。
 2. 合格 DATE row 才進入共用 remote session 驗證 config／raw root；失敗即停止，不建自救點、不執行 `pg_restore`。
 3. 執行手動備份流程（自救點），檔名 `asset_auto-pre-restore_yyyyMMdd_HHmmss_<nonce>.dump`（與手動備份共用唯一檔名及私有暫存規則），**不**做 5 份輪替；上傳成功後才進下一步
 4. 為此請求建立私有還原暫存檔；再經 raw-root 守門後，依已驗 filename 的台北日期執行 `rclone copyto gdrive-crypt:<yyyy-MM-dd>/${filename} <該請求私有還原暫存檔>`；request 的 `folder` 只作 DB／API 類型檢查，不作實體目錄。
@@ -2966,7 +2969,7 @@ Requirement 29 高風險項上線後，處理當時評估為低風險而延後�
 2. **Session／代看 cookie 可條件化 `Secure`**：BFF 為 WebFlux，cookie 以 `ResponseCookie` 產生。三處建構點——`application.yml` 的 `server.reactive.session.cookie.secure`（承載登入態的 `SESSION` cookie）、`TenantWebFilter` 寫入／清除 `IMPERSONATE_UID`、`SecurityConfig.clearImpersonateCookie()`——統一由環境變數 `SESSION_COOKIE_SECURE`（預設 `false`）控制 `.secure(...)`。設計取捨：專案現況零 Spring profile、`docker-compose` 未傳 `SPRING_PROFILES_ACTIVE`，故用單一 env 開關（改動最小、預設安全）而非新增 profile。目前 prod 的 `frontend/nginx.conf` 仍只 listen 80（純 http），因此 compose 預設 `SESSION_COOKIE_SECURE=false`；待外層上 TLS（`forward-headers-strategy: framework` + `X-Forwarded-Proto: https` 已就緒）後把該 env 設 `true` 即帶 `Secure`。三處務必同源同值，否則 `clearImpersonateCookie` 因屬性不符清不掉殘留代看 cookie（`SecurityConfig` 既有註解已警示）。
 3. **PostgreSQL 不對外網暴露**：`docker-compose.yml` postgres port `"5432:5432"`（`0.0.0.0`）收斂為 `"127.0.0.1:5432:5432"`，僅本機 loopback 可連、外部網卡不再暴露。容器間仍以 service name `postgres:5432` 走 `asset-net`（`DB_HOST=postgres` 由 compose 注入），不依賴 host port mapping。命名 volume `asset-postgres-data` 不受 recreate 影響。
 4. **DGBAS 抓取恢復 TLS 驗證**：`ws.dgbas.gov.tw` 的 leaf 由 `TWCA Secure SSL Certification Authority` 簽發，但伺服器**漏送該中繼憑證**，容器 truststore 無法建鏈（Java／curl 預設皆 PKIX 失敗）——這是伺服器端設定錯誤，非用戶端缺根。原以 `curl -k` 全域停用驗證（連主機名都不驗）規避。修法：把公開可得（AIA `http://sslserver.twca.com.tw/cacert/secure_sha2_2023G3.crt`、由公信根 `TWCA Global Root CA` 簽發）的中繼憑證打包為 `external-materials-service/src/main/resources/certs/twca-secure-ssl-ca.pem`，以它為信任錨建一個**專屬 `SSLContext`／`HttpClient`**（`TrustManagerFactory` PKIX，leaf → 中繼-anchor 建鏈成立，`openssl verify -partial_chain` 已驗證等效），`fetchDgbasNationalIncome` 改用此 `HttpClient` 抓取、移除 `curl -k`；主機名驗證維持啟用（leaf SAN 含 `ws.dgbas.gov.tw`）。此 `SSLContext` 只用於 DGBAS，不影響 IMF/Yahoo/TWSE 等其他抓取（後者續用 curl 短 UA 規避 WAF，本就無 `-k`）。失敗維持回空 map → IMF fallback。中繼憑證效期至 2030-10，換版需更新此檔。
-5. **Excel 匯入清空 owner-scoped**：`ExcelImportService.importRealizedGains()` 匯入前 `gainRepo.deleteAll()` 改為 `gainRepo.deleteByOwnerUserId(tenantGuard.requireCurrentUserId())`（`RealizedGainRepository` 新增衍生刪除方法），只清當前使用者、不依賴 `ownerFilter` 對 `deleteAll()` 的隱性副作用；無身分時跳過清空避免誤刪。此 service 目前無 controller 呼叫（不可達），屬防禦性修補。
+5. **Excel 匯入清空 owner-scoped**：匯入服務與其專用的清空查詢已於 Task 702 移除，本項不再適用。
 
 ---
 
@@ -3170,7 +3173,7 @@ CREATE TABLE market_analysis_send_time (
     id          BIGINT    GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     send_time   TIME      NOT NULL UNIQUE,   -- HH:mm（Asia/Taipei）分析寄送時點；每分鐘 tick 比對命中即觸發
     active      BOOLEAN   NOT NULL DEFAULT TRUE,
-    created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 INSERT INTO market_analysis_send_time (send_time, active) VALUES ('08:45', TRUE);  -- Seed：Task 186 之原固定時點，保留現行行為
 ```
@@ -3285,7 +3288,7 @@ BFF（`TodayMarketAnalysisBffController`，`/api/bff/today-market-analysis`）�
   CREATE TABLE market_analysis_setting (
       id          INTEGER PRIMARY KEY DEFAULT 1,
       model       VARCHAR(64) NOT NULL DEFAULT 'claude-opus-5',
-      updated_at  TIMESTAMP   NOT NULL DEFAULT NOW(),
+      updated_at  TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
       CONSTRAINT market_analysis_setting_single_row CHECK (id = 1)
   );
   INSERT INTO market_analysis_setting (id) VALUES (1);
@@ -3587,9 +3590,9 @@ run_hour        INT         NOT NULL DEFAULT 8    -- rollback shadow，不是新
 run_minute      INT         NOT NULL DEFAULT 0    -- rollback shadow
 output_subpath  VARCHAR(255) NOT NULL DEFAULT 'input'  -- 相對基底目錄的子路徑
 last_run_date   DATE                            -- rollback representative child guard shadow
-last_run_at     TIMESTAMP                       -- 最近一次任一 scheduled/run-now 摘要
+last_run_at     TIMESTAMPTZ                       -- 最近一次任一 scheduled/run-now 摘要
 last_run_status VARCHAR(500)
-updated_at      TIMESTAMP
+updated_at      TIMESTAMPTZ
 ```
 
 > ＋ **`gdrive_enabled` / `gdrive_subpath` / `gdrive_last_run_at` / `gdrive_last_status`**（Requirement 51 / Task 242，changeset `v1.76.0`）——型別與語意見「推廣至其餘八個匯出頁」段的統一定義。
@@ -3603,9 +3606,9 @@ run_hour        INT NOT NULL                    -- CHECK 0..23
 run_minute      INT NOT NULL                    -- CHECK 0..59
 enabled         BOOLEAN NOT NULL DEFAULT TRUE
 last_run_date   DATE                            -- 此時間點自己的當日 guard
-last_run_at     TIMESTAMP
+last_run_at     TIMESTAMPTZ
 last_run_status VARCHAR(500)
-updated_at      TIMESTAMP
+updated_at      TIMESTAMPTZ
 UNIQUE (schedule_id, run_hour, run_minute)
 ```
 
@@ -3622,7 +3625,7 @@ crawler_key   VARCHAR(64)  NOT NULL          -- 目前僅 'news-poller'（保留
 run_hour      INT          NOT NULL          -- 0..23（CHECK）
 run_minute    INT          NOT NULL          -- 0..59（CHECK）
 enabled       BOOLEAN      NOT NULL DEFAULT TRUE
-updated_at    TIMESTAMP
+updated_at    TIMESTAMPTZ
 UNIQUE (crawler_key, run_hour, run_minute)   -- 同爬蟲同時間點不重覆
 ```
 
@@ -3638,9 +3641,9 @@ crawler_key       VARCHAR(64)  NOT NULL UNIQUE   -- 目前僅 'news-poller'
 output_subpath    VARCHAR(512) NOT NULL          -- 本機相對子路徑（相對容器基底 EXPORT_OUTPUT_DIR）
 gdrive_enabled    BOOLEAN      NOT NULL DEFAULT false  -- 是否額外上傳一份到 Google Drive（Requirement 50 / Task 245）
 gdrive_subpath    VARCHAR(512)                   -- Drive 上相對子路徑（相對 rclone remote 根），gdrive_enabled 時必填
-gdrive_last_run_at  TIMESTAMP                    -- 上次 Drive 上傳時間（供設定頁顯示，上傳目的地不在使用者眼前）
+gdrive_last_run_at  TIMESTAMPTZ                    -- 上次 Drive 上傳時間（供設定頁顯示，上傳目的地不在使用者眼前）
 gdrive_last_status  VARCHAR(512)                 -- 上次上傳結果：成功記落點與大小、失敗記錯誤摘要
-updated_at        TIMESTAMP
+updated_at        TIMESTAMPTZ
 ```
 
 - **為何不併進 `crawler_schedule`**：該表語意是「一列一執行時間點」，輸出路徑是「每爬蟲一個值」；併入會讓路徑隨時間點列數重複儲存同一事實（CLAUDE.md 資料庫完整正規化），且刪一個時間點就會連帶弄丟路徑。故另立一表、以 `crawler_key` 關聯。
@@ -3768,13 +3771,13 @@ POST /api/bff/crawler-data/export/fetch-and-run-now     → POST /api/crawler-ex
 ```
 gdrive_enabled       BOOLEAN      NOT NULL DEFAULT false   -- 是否在本機檔寫成功後額外上傳一份到 Drive
 gdrive_subpath       VARCHAR(512)                          -- Drive 相對子路徑（基底為 rclone remote），啟用時必填
-gdrive_last_run_at   TIMESTAMP                             -- 上次「判斷」時間（含成功／失敗／跳過），非僅成功
+gdrive_last_run_at   TIMESTAMPTZ                             -- 上次「判斷」時間（含成功／失敗／跳過），非僅成功
 gdrive_last_status   VARCHAR(512)                          -- 上次結果，截斷至 512 內
 ```
 
 適用的八張表：`export_schedule_setting`（歷年資產 R34）／`realized_gain_export_schedule`（已實現損益 R39）／`asset_transaction_export_schedule`（交易紀錄 R49）／`commodity_export_schedule`（**油價金價 R41**）／`exchange_rate_export_schedule`（**台幣兌美元匯率 R42**）／`index_export_schedule`（GDP-TWSE R45）／`trading_radar_export_setting`（交易雷達 R48）／`trading_calendar_export_schedule`（交易日曆 R37）。
 
-- entity 欄位型別：`gdriveLastRunAt` 為 **`LocalDateTime`**——八張表既有的 `lastRunAt` 實測一致為 `LocalDateTime`（`Instant` 命中 0），對齊即可。
+- entity 欄位型別：`gdriveLastRunAt` 與 `lastRunAt` 皆為 `Instant`（Task 704）。
 - **狀態欄與既有 `last_run_status` 分離，不得併入**：「本機成功、Drive 失敗」是正常且必須可分辨的狀態；共用一欄會讓本機明明寫成功卻顯示失敗，使用者去做不必要的排查。
 - **seed 不啟用任何一列**，既有部署升級後行為與現況完全一致、不要求 rclone remote 存在。
 
@@ -4163,9 +4166,9 @@ run_minute      INT          NOT NULL DEFAULT 0       -- 0..59
 format          VARCHAR(10)  NOT NULL DEFAULT 'json'  -- json / excel（CHECK 約束）
 output_subpath  VARCHAR(255) NOT NULL DEFAULT 'input'
 last_run_date   DATE                                  -- 當日 guard
-last_run_at     TIMESTAMP
+last_run_at     TIMESTAMPTZ
 last_run_status VARCHAR(500)                          -- 「成功：/path」或「失敗：訊息」
-updated_at      TIMESTAMP
+updated_at      TIMESTAMPTZ
 ```
 
 > ＋ **`gdrive_enabled` / `gdrive_subpath` / `gdrive_last_run_at` / `gdrive_last_status`**（Requirement 51 / Task 242，changeset `v1.76.0`）——型別與語意見「推廣至其餘八個匯出頁」段的統一定義。
@@ -4322,9 +4325,9 @@ RealizedGainView el-tree 懶載入
 | `run_minute` | INT NOT NULL DEFAULT 0 | ~~每日執行分~~，CHECK 0..59；同上，只作 rollback shadow |
 | `output_subpath` | VARCHAR(255) NOT NULL DEFAULT 'input' | 相對家目錄基底的輸出子路徑 |
 | `last_run_date` | DATE | ~~當日已執行 guard~~；**Requirement 73 起改由子表逐時間各自 guard**，本欄只同步 rollback representative 的 guard |
-| `last_run_at` | TIMESTAMP | 上次執行時間 |
+| `last_run_at` | TIMESTAMPTZ | 上次執行時間 |
 | `last_run_status` | VARCHAR(500) | 「成功：/path」或「失敗：訊息」 |
-| `updated_at` | TIMESTAMP | |
+| `updated_at` | TIMESTAMPTZ | |
 
 > ＋ **`gdrive_enabled` / `gdrive_subpath` / `gdrive_last_run_at` / `gdrive_last_status`**（Requirement 51 / Task 242，changeset `v1.76.0`）——型別與語意見「推廣至其餘八個匯出頁」段的統一定義。
 
@@ -4522,9 +4525,9 @@ CREATE TABLE commodity_export_schedule (
     output_subpath  VARCHAR(255) NOT NULL DEFAULT 'input',
     range_months    INT,                        -- NULL ＝ 全部十年；parent-only，不下放至 child
     last_run_date   DATE,                       -- rollback representative child guard shadow
-    last_run_at     TIMESTAMP,                  -- 最近一次任一 scheduled/run-now 摘要
+    last_run_at     TIMESTAMPTZ,                  -- 最近一次任一 scheduled/run-now 摘要
     last_run_status VARCHAR(500),
-    updated_at      TIMESTAMP,
+    updated_at      TIMESTAMPTZ,
     CONSTRAINT uq_commodity_export_schedule_owner UNIQUE (owner_user_id),
     CONSTRAINT ck_commodity_export_schedule_hour   CHECK (run_hour BETWEEN 0 AND 23),
     CONSTRAINT ck_commodity_export_schedule_minute CHECK (run_minute BETWEEN 0 AND 59),
@@ -4544,9 +4547,9 @@ CREATE TABLE commodity_export_schedule_time (
     run_minute      INT NOT NULL,                -- CHECK 0..59
     enabled         BOOLEAN NOT NULL DEFAULT TRUE,
     last_run_date   DATE,                        -- 此時間點自己的當日 guard
-    last_run_at     TIMESTAMP,
+    last_run_at     TIMESTAMPTZ,
     last_run_status VARCHAR(500),
-    updated_at      TIMESTAMP,
+    updated_at      TIMESTAMPTZ,
     UNIQUE (schedule_id, run_hour, run_minute)
 );
 ```
@@ -4707,9 +4710,9 @@ CREATE TABLE exchange_rate_export_schedule (
     output_subpath  VARCHAR(255) NOT NULL DEFAULT 'input',
     range_months    INT,                        -- NULL ＝ 全部十年
     last_run_date   DATE,                       -- 當日 guard
-    last_run_at     TIMESTAMP,
+    last_run_at     TIMESTAMPTZ,
     last_run_status VARCHAR(500),
-    updated_at      TIMESTAMP,
+    updated_at      TIMESTAMPTZ,
     CONSTRAINT uq_exchange_rate_export_schedule_owner UNIQUE (owner_user_id),
     CONSTRAINT ck_exchange_rate_export_schedule_hour   CHECK (run_hour BETWEEN 0 AND 23),
     CONSTRAINT ck_exchange_rate_export_schedule_minute CHECK (run_minute BETWEEN 0 AND 59),
@@ -4785,9 +4788,9 @@ CREATE TABLE exchange_rate_export_schedule_time (
     run_minute      INT          NOT NULL,
     enabled         BOOLEAN      NOT NULL DEFAULT TRUE,
     last_run_date   DATE,
-    last_run_at     TIMESTAMP,
+    last_run_at     TIMESTAMPTZ,
     last_run_status VARCHAR(500),
-    updated_at      TIMESTAMP,
+    updated_at      TIMESTAMPTZ,
     CONSTRAINT uq_exchange_rate_export_schedule_time UNIQUE (schedule_id, run_hour, run_minute),
     CONSTRAINT ck_exchange_rate_export_schedule_time_hour CHECK (run_hour BETWEEN 0 AND 23),
     CONSTRAINT ck_exchange_rate_export_schedule_time_minute CHECK (run_minute BETWEEN 0 AND 59)
@@ -5648,7 +5651,7 @@ Task 335 讓 IXIC 的 MA5／20／60／240 **首次上畫面**，「同義值在�
              provider='SEC_DERIVED'，availability_basis='RECONSTRUCTED'
 ```
 
-**推導口徑（單季還原與 TTM 沿用 backend `FundamentalAnalysisService.standaloneValue(...)` 同一套語意）：**
+**推導口徑（單季還原與 TTM 與 backend 共用 `StandaloneQuarter.value(...)`）：**
 
 | 欄位 | 算式 | 不可得時 |
 |---|---|---|
@@ -6307,13 +6310,13 @@ CREATE TABLE index_export_schedule (
     output_subpath  VARCHAR(255) NOT NULL DEFAULT 'input',
     range_months    INT,                        -- NULL ＝ 全部十年
     last_run_date   DATE,                       -- 每筆排程自己的當日 guard
-    last_run_at     TIMESTAMP,
+    last_run_at     TIMESTAMPTZ,
     last_run_status VARCHAR(500),
     gdrive_enabled  BOOLEAN      NOT NULL DEFAULT FALSE,
     gdrive_subpath  VARCHAR(512),
-    gdrive_last_run_at TIMESTAMP,
+    gdrive_last_run_at TIMESTAMPTZ,
     gdrive_last_status VARCHAR(512),
-    updated_at      TIMESTAMP,
+    updated_at      TIMESTAMPTZ,
     CONSTRAINT ck_index_export_schedule_range CHECK (range_months IS NULL OR range_months BETWEEN 1 AND 120),
     CONSTRAINT ck_index_export_schedule_hour CHECK (run_hour BETWEEN 0 AND 23),
     CONSTRAINT ck_index_export_schedule_minute CHECK (run_minute BETWEEN 0 AND 59)
@@ -7187,9 +7190,9 @@ TransactionView el-tree 懶載入
 | `run_minute` | INT NOT NULL DEFAULT 0 | 每日執行分，CHECK 0..59 |
 | `output_subpath` | VARCHAR(255) NOT NULL DEFAULT 'input' | 相對家目錄基底的輸出子路徑 |
 | `last_run_date` | DATE | 當日已執行 guard（成功／失敗都設） |
-| `last_run_at` | TIMESTAMP | 上次執行時間 |
+| `last_run_at` | TIMESTAMPTZ | 上次執行時間 |
 | `last_run_status` | VARCHAR(500) | 「成功：/path」或「失敗：訊息」 |
-| `updated_at` | TIMESTAMP | |
+| `updated_at` | TIMESTAMPTZ | |
 
 > ＋ **`gdrive_enabled` / `gdrive_subpath` / `gdrive_last_run_at` / `gdrive_last_status`**（Requirement 51 / Task 242，changeset `v1.76.0`）——型別與語意見「推廣至其餘八個匯出頁」段的統一定義。
 
@@ -12318,7 +12321,7 @@ All three financial projections use `FubonSyncOwnerPort`; a missing, malformed, 
 
 `v1.129.0-bank-deposit-source.sql` adds `bank_deposit.source` with only `MANUAL` and `FUBON_SYNC`, defaulting every legacy row to `MANUAL`. This prevents a source projection from silently taking over a user-created in-transit row: absent targets are created as `FUBON_SYNC`; only that source can be updated later; a unique `MANUAL`/unknown target returns `UNMANAGED_TARGET` without an amount or note write; duplicate or currency-mismatched targets remain `AMBIGUOUS_TARGET`.
 
-The JPA field itself is non-null and has a `MANUAL` builder/field default, so a JPA INSERT from manual create, complete PUT or Excel import never binds null and accidentally bypasses the database default. No user DTO or import field exposes this provenance. `AssetService.updateSnapshot()` captures then restores the exact existing `FUBON_SYNC` Fubon `TRANSIT_TWD` payable/receivable rows before rebuilding ordinary deposits. Its collision key is bank id plus type—not currency—so `TRANSIT_TWD`, `TWD`, `USD`, or null payload currency cannot create a second candidate that would later make the writer ambiguous. `ExcelImportService` must take this locked preservation update for an existing same-date snapshot containing a protected row; it may retain delete-and-recreate only when no such row exists. Thus an ordinary management-page or Excel round trip cannot delete or edit a source-owned amount/note; the aggregate is recalculated over the restored source rows plus the valid manual payload.
+The JPA field itself is non-null and has a `MANUAL` builder/field default, so a JPA INSERT from manual create or complete PUT never binds null and accidentally bypasses the database default. No user DTO exposes this provenance. `AssetService.updateSnapshot()` captures then restores the exact existing `FUBON_SYNC` Fubon `TRANSIT_TWD` payable/receivable rows before rebuilding ordinary deposits. Its collision key is bank id plus type—not currency—so `TRANSIT_TWD`, `TWD`, `USD`, or null payload currency cannot create a second candidate that would later make the writer ambiguous. Thus an ordinary management-page round trip cannot delete or edit a source-owned amount/note; the aggregate is recalculated over the restored source rows plus the valid manual payload.
 
 The existing snapshot-detail response adds one readonly presentation field, `updateMode`: it maps stored `FUBON_SYNC` to `AUTO`, otherwise `MANUAL`, and does not return the raw provenance. Both Taiwan-dollar and US-dollar transit tables render a disabled select with labels `手動` and `自動`; new rows default to `手動`. `AUTO` means an actually source-owned Fubon row, not a user choice: it disables bank/type/amount/note/drag/delete controls and is never accepted by a create, PUT, import or other write payload. Backend source checks and preservation remain the authoritative guard, so a stale/malicious client cannot turn a manual transit row into auto.
 
@@ -14658,4 +14661,18 @@ backend 新增 `ArticlePageFetchPort`、`OvernightEvidenceStorePort`，實作分
 
 `POST /api/srpp/investment-reports` 加入 BFF 路由目錄與 backend 操作目錄，由 v1.181.0 增加 `api_error_log_operation` 種子列，不改表結構。沒有新端點，9090 契約與 Swagger 不變。
 
-草稿試算與 SSE 即時合計仍在前端計算，累計轉單季公式仍為兩份，`TradingRadarService` 的請求狀態判斷未改。這些屬已知缺口，不是新增的具名例外。
+草稿試算與 SSE 即時合計仍在前端計算，累計轉單季公式仍為兩份，`TradingRadarService` 的請求狀態判斷未改（兩項已由 Tasks 700、701 修正）。這些屬已知缺口，不是新增的具名例外。
+
+### Tasks 700–704 架構符規第二輪修正
+
+**請求狀態。** `CurrentUserContext` 是 request scope bean，沒有請求時不可存取。新增 `CurrentRequestUser`（security 套件），集中判斷目前是否為帶身分的 HTTP 請求，`TradingRadarService` 只向它取使用者代號。該檔列於公式 V3 來源指紋，因此同批產生新的 V3 與規則包。
+
+**共用模組。** 新增 `common/`（`com.steven:asset-common`），只放純 Java 計算，無 Spring 與 IO 依賴，目前內容為 `StandaloneQuarter`。根目錄 `pom.xml` 是聚合專案，不改各服務的 parent。Docker 以具名 build context `common` 帶入並在映像內先安裝。
+
+**行情服務分層。** `service`、`controller`、`config` 不得引用 `client` 套件，由架構測試把關。介面放 `service/port`，回應資料放 `model`。唯一例外是歷史回補程式的組裝入口 `FubonHistoricalBackfillApplication`。
+
+**時間欄位。** 取代 Requirement 53／Task 252 的規則 2。所有應用欄位改為 `timestamptz`，entity 使用 `Instant`。v1.182.0 依原寫入端的時鐘轉換：匯出排程、帳號、警示建立時間等為台北，爬蟲設定、基金、ETF 成分與市場分析寄送時間為 UTC，警示觸發時間依該列市場。只有對外 DTO 與匯出檔在邊界轉回牆鐘字串，格式不變。Liquibase 自身兩欄不動。
+
+部署時先停 external-materials-service，再啟動 business-services 完成轉換，最後啟動新版 external-materials-service，避免舊寫入端把 UTC 牆鐘當成台北時間。
+
+**還原舊備份。** v1.182.0 執行前的備份含舊欄位型別，線上還原會拒絕，須離線處理：停止 external-materials-service、bff、fubon-broker-service 與 business-services，以主機的 `pg_restore` 還原，啟動新版 business-services 完成轉換並核對欄位型別，再啟動其他服務。離線還原後的轉換時刻為當次啟動時間，因此先前的備份之後都只能離線還原，請在完成後立即建立一份新備份。

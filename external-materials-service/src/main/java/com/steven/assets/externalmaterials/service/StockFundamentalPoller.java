@@ -1,6 +1,7 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.StockFundamentalFetchClient;
+import com.steven.assets.externalmaterials.model.marketdata.StockFundamentalData;
+import com.steven.assets.externalmaterials.service.port.StockFundamentalSourcePort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -41,7 +42,7 @@ public class StockFundamentalPoller {
     private static final String TW_MARKET = "台股";
     private static final String US_MARKET = "美股";
 
-    private final StockFundamentalFetchClient client;
+    private final StockFundamentalSourcePort client;
     private final FundamentalObservationStore store;
     private final StockSourceQuery stockSource;
     private final CrawlerScheduleQuery scheduleQuery;
@@ -107,16 +108,16 @@ public class StockFundamentalPoller {
         SourceHealth sourceHealth = new SourceHealth();
         FundamentalObservationStore.WriteCount total = new FundamentalObservationStore.WriteCount(0, 0, 0, 0);
 
-        StockFundamentalFetchClient.Bundle official;
+        StockFundamentalData.Bundle official;
         try {
             official = client.fetchOfficial();
             sourceHealth.add(official);
         } catch (Exception e) {
-            official = StockFundamentalFetchClient.Bundle.EMPTY;
+            official = StockFundamentalData.Bundle.EMPTY;
             sourceHealth.fail("EXCHANGE:uncaught:" + message(e));
             log.warn("官方基本面抓取失敗：{}", e.getMessage());
         }
-        StockFundamentalFetchClient.Bundle targetOfficial = filter(official, targetCodes);
+        StockFundamentalData.Bundle targetOfficial = filter(official, targetCodes);
         try {
             total = total.plus(store.append(targetOfficial));
         } catch (Exception e) {
@@ -141,19 +142,19 @@ public class StockFundamentalPoller {
                 // 固定順位：Yahoo → WantGoo → FinMind；每一段落庫後都依四個因子重新判斷。
                 // Yahoo 只有估值能力，EPS／ROE／月營收已完整時不得為它們發出無效請求。
                 if (need.valuation()) {
-                    StockFundamentalFetchClient.Bundle yahoo = client.fetchYahoo(code, TW_MARKET, observedAt);
+                    StockFundamentalData.Bundle yahoo = client.fetchYahoo(code, TW_MARKET, observedAt);
                     sourceHealth.add(yahoo);
                     total = total.plus(store.append(yahoo));
                     need = currentNeed(code, TW_MARKET);
                 }
                 if (need.any()) {
-                    StockFundamentalFetchClient.Bundle wantGoo = client.fetchWantGoo(code, observedAt);
+                    StockFundamentalData.Bundle wantGoo = client.fetchWantGoo(code, observedAt);
                     sourceHealth.add(wantGoo);
                     total = total.plus(store.append(wantGoo));
                     need = currentNeed(code, TW_MARKET);
                 }
                 if (need.any()) {
-                    StockFundamentalFetchClient.Bundle finMind = client.fetchFinMind(code, observedAt);
+                    StockFundamentalData.Bundle finMind = client.fetchFinMind(code, observedAt);
                     sourceHealth.add(finMind);
                     total = total.plus(store.append(finMind));
                     need = currentNeed(code, TW_MARKET);
@@ -184,13 +185,13 @@ public class StockFundamentalPoller {
                     fallbackStocks++;
 
                     if (need.eps() || need.roe()) {
-                        StockFundamentalFetchClient.Bundle secEdgar = client.fetchSecEdgarFacts(code);
+                        StockFundamentalData.Bundle secEdgar = client.fetchSecEdgarFacts(code);
                         sourceHealth.add(secEdgar);
                         total = total.plus(store.append(secEdgar));
                         need = currentNeed(code, US_MARKET);
                     }
                     if (need.valuation()) {
-                        StockFundamentalFetchClient.Bundle yahoo = client.fetchYahoo(code, US_MARKET, observedAt);
+                        StockFundamentalData.Bundle yahoo = client.fetchYahoo(code, US_MARKET, observedAt);
                         sourceHealth.add(yahoo);
                         total = total.plus(store.append(yahoo));
                         need = currentNeed(code, US_MARKET);
@@ -218,10 +219,10 @@ public class StockFundamentalPoller {
         return summary;
     }
 
-    private int appendIndustryAggregates(List<StockFundamentalFetchClient.Revenue> rows) {
+    private int appendIndustryAggregates(List<StockFundamentalData.Revenue> rows) {
         Map<IndustryKey, IndustryAggregate> grouped = new HashMap<>();
-        for (StockFundamentalFetchClient.Revenue row : rows == null ? List.<StockFundamentalFetchClient.Revenue>of() : rows) {
-            if (!StockFundamentalFetchClient.EXCHANGE.equals(row.provider())
+        for (StockFundamentalData.Revenue row : rows == null ? List.<StockFundamentalData.Revenue>of() : rows) {
+            if (!StockFundamentalData.EXCHANGE.equals(row.provider())
                     || row.industryName() == null || row.industryName().isBlank()
                     || row.revenue() == null || row.priorYearRevenue() == null
                     || row.revenue() < 0 || row.priorYearRevenue() <= 0) continue;
@@ -238,15 +239,15 @@ public class StockFundamentalPoller {
             IndustryKey key = entry.getKey();
             written += store.appendIndustry(key.industry, key.year, key.month,
                     aggregate.revenue, aggregate.prior, yoy, aggregate.companyCount,
-                    StockFundamentalFetchClient.EXCHANGE, List.copyOf(aggregate.urls),
+                    StockFundamentalData.EXCHANGE, List.copyOf(aggregate.urls),
                     aggregate.availableAt, "PUBLISHED");
         }
         return written;
     }
 
-    private StockFundamentalFetchClient.Bundle filter(
-            StockFundamentalFetchClient.Bundle bundle, Set<String> codes) {
-        return new StockFundamentalFetchClient.Bundle(
+    private StockFundamentalData.Bundle filter(
+            StockFundamentalData.Bundle bundle, Set<String> codes) {
+        return new StockFundamentalData.Bundle(
                 bundle.valuations().stream().filter(v -> codes.contains(v.stockCode())).toList(),
                 bundle.financials().stream().filter(v -> codes.contains(v.stockCode())).toList(),
                 bundle.revenues().stream().filter(v -> codes.contains(v.stockCode())).toList());
@@ -282,7 +283,7 @@ public class StockFundamentalPoller {
         private int successes;
         private final List<String> failures = new java.util.ArrayList<>();
 
-        private void add(StockFundamentalFetchClient.Bundle bundle) {
+        private void add(StockFundamentalData.Bundle bundle) {
             if (bundle == null) {
                 fail("UNKNOWN:null bundle");
                 return;
@@ -307,7 +308,7 @@ public class StockFundamentalPoller {
         private Instant availableAt = Instant.EPOCH;
         private final Set<String> urls = new LinkedHashSet<>();
 
-        private void add(StockFundamentalFetchClient.Revenue row) {
+        private void add(StockFundamentalData.Revenue row) {
             revenue = revenue.add(BigDecimal.valueOf(row.revenue()));
             prior = prior.add(BigDecimal.valueOf(row.priorYearRevenue()));
             companyCount++;

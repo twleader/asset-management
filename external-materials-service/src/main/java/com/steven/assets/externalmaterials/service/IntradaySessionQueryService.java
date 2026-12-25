@@ -1,7 +1,7 @@
 package com.steven.assets.externalmaterials.service;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
-import com.steven.assets.externalmaterials.client.PriceFetchClient;
+import com.steven.assets.externalmaterials.service.port.TwSessionReferenceSourcePort;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -37,7 +37,7 @@ public class IntradaySessionQueryService {
     private final IntradayTickStore tickStore;
     private final StockSourceQuery stockSource;
     private final SessionReferencePriceStore referenceStore;
-    private final PriceFetchClient priceFetch;
+    private final TwSessionReferenceSourcePort priceFetch;
     private final Clock wallClock;
     private final Duration waitTimeout;
     private final Duration cooldown;
@@ -48,7 +48,7 @@ public class IntradaySessionQueryService {
     @Autowired
     public IntradaySessionQueryService(MarketClock clock, IntradayTickStore tickStore,
                                        StockSourceQuery stockSource,
-                                       SessionReferencePriceStore referenceStore, PriceFetchClient priceFetch) {
+                                       SessionReferencePriceStore referenceStore, TwSessionReferenceSourcePort priceFetch) {
         this(clock, tickStore, stockSource, referenceStore, priceFetch,
                 Clock.systemUTC(), Duration.ofSeconds(8), Duration.ofSeconds(60), REFERENCE_EXECUTOR);
     }
@@ -56,7 +56,7 @@ public class IntradaySessionQueryService {
     /** Package-private seam permits deterministic cooldown, timeout, and source-time tests. */
     IntradaySessionQueryService(MarketClock clock, IntradayTickStore tickStore,
                                 StockSourceQuery stockSource,
-                                SessionReferencePriceStore referenceStore, PriceFetchClient priceFetch,
+                                SessionReferencePriceStore referenceStore, TwSessionReferenceSourcePort priceFetch,
                                 Clock wallClock, Duration waitTimeout, Duration cooldown, Executor referenceExecutor) {
         this.clock = clock;
         this.tickStore = tickStore;

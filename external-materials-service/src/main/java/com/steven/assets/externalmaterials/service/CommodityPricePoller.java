@@ -1,6 +1,7 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.CommodityFetchClient;
+import com.steven.assets.externalmaterials.model.marketdata.CommodityData;
+import com.steven.assets.externalmaterials.service.port.CommodityPriceSourcePort;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -47,7 +48,7 @@ public class CommodityPricePoller {
     static final int SETTLEMENT_LOOKBACK_DAYS = 5;
 
     private final HistoricalBackfillService backfill;
-    private final CommodityFetchClient fetchClient;
+    private final CommodityPriceSourcePort fetchClient;
     private final CommoditySpotCacheWriter cacheWriter;
     private final CommodityTradingSessionPolicy sessionPolicy;
     private final StockSourceQuery store;
@@ -60,7 +61,7 @@ public class CommodityPricePoller {
     @Autowired
     public CommodityPricePoller(
             HistoricalBackfillService backfill,
-            CommodityFetchClient fetchClient,
+            CommodityPriceSourcePort fetchClient,
             CommoditySpotCacheWriter cacheWriter,
             CommodityTradingSessionPolicy sessionPolicy,
             StockSourceQuery store) {
@@ -69,7 +70,7 @@ public class CommodityPricePoller {
 
     CommodityPricePoller(
             HistoricalBackfillService backfill,
-            CommodityFetchClient fetchClient,
+            CommodityPriceSourcePort fetchClient,
             CommoditySpotCacheWriter cacheWriter,
             CommodityTradingSessionPolicy sessionPolicy,
             StockSourceQuery store,
@@ -89,7 +90,7 @@ public class CommodityPricePoller {
         log.info("排程：每日回補油價／金價收盤");
         // 增量起點：無資料時才用得到 since，正常情況由 max(price_date)+1 決定
         LocalDate since = LocalDate.now().minusYears(10);
-        for (String code : CommodityFetchClient.SYMBOLS.keySet()) {
+        for (String code : CommodityData.SYMBOLS.keySet()) {
             try {
                 int n = backfill.backfillCommodity(code, since);
                 if (n > 0) log.info("油金價回補 {} 共 {} 筆", code, n);
@@ -145,7 +146,7 @@ public class CommodityPricePoller {
         cacheWriter.writeSessionHeartbeat(polledAt);
         List<String> updated = Collections.synchronizedList(new ArrayList<>());
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            for (String code : CommodityFetchClient.SYMBOLS.keySet()) {
+            for (String code : CommodityData.SYMBOLS.keySet()) {
                 pool.submit(() -> {
                     if (updateLiveQuote(code, polledAt)) updated.add(code);
                 });
@@ -156,7 +157,7 @@ public class CommodityPricePoller {
 
     private boolean updateLiveQuote(String code, Instant polledAt) {
         try {
-            Optional<CommodityFetchClient.LiveQuote> quote = fetchClient.fetchLiveQuote(code);
+            Optional<CommodityData.LiveQuote> quote = fetchClient.fetchLiveQuote(code);
             if (quote.isEmpty()) {
                 log.warn("油金價即時報價 {} 本輪查無資料", code);
                 return false;
@@ -183,7 +184,7 @@ public class CommodityPricePoller {
         if (!enabled) return;
         LocalDate today = LocalDate.now(NY);
         LocalDate since = today.minusDays(SETTLEMENT_LOOKBACK_DAYS);
-        for (String code : CommodityFetchClient.SYMBOLS.keySet()) {
+        for (String code : CommodityData.SYMBOLS.keySet()) {
             try {
                 applyClosingSettlement(code, since, today);
             } catch (Exception e) {
@@ -194,24 +195,24 @@ public class CommodityPricePoller {
 
     /** package-private：供測試直接呼叫，繞開 cron 與 enabled 開關（同 EtfNavPoller#persist 測試寫法）。 */
     void applyClosingSettlement(String code, LocalDate since, LocalDate today) {
-        List<CommodityFetchClient.CommodityBar> bars = fetchClient.fetchRange(code, since, today);
+        List<CommodityData.CommodityBar> bars = fetchClient.fetchRange(code, since, today);
         if (bars.isEmpty()) {
             log.warn("油金價收盤校正 {} 查無 {}~{} 區間資料（CME 假日／提前收盤／抓取失敗），維持上一個值",
                     code, since, today);
             return;
         }
         // 區間內每一根 bar 都強制覆寫，讓交易所結算價修訂落地（見任務檔 337.6）。
-        for (CommodityFetchClient.CommodityBar bar : bars) {
+        for (CommodityData.CommodityBar bar : bars) {
             store.upsertCommodityPrice(code, bar.priceDate(), bar.closePrice(),
                     bar.provider(), bar.sourceUrl(), bar.sourceAvailableAt(), bar.fetchedAt());
         }
-        CommodityFetchClient.CommodityBar latestBar = bars.stream()
-                .max(Comparator.comparing(CommodityFetchClient.CommodityBar::priceDate))
+        CommodityData.CommodityBar latestBar = bars.stream()
+                .max(Comparator.comparing(CommodityData.CommodityBar::priceDate))
                 .orElseThrow();
 
         // quoteTime 不得取「本次校正的抓取時刻」，必須是來源自帶的時間戳——額外呼叫一次
         // fetchLiveQuote 取得 meta.regularMarketTime（任務檔 337.6 第 159 行）。
-        Optional<CommodityFetchClient.LiveQuote> liveQuote = fetchClient.fetchLiveQuote(code);
+        Optional<CommodityData.LiveQuote> liveQuote = fetchClient.fetchLiveQuote(code);
         if (liveQuote.isEmpty()) {
             log.warn("油金價收盤校正 {} 已寫入 DB，但取即時報價時間戳失敗，commodity:spot 本輪不更新", code);
             return;

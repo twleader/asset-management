@@ -22,8 +22,9 @@ public class JdbcCanonicalDividendRepository implements CanonicalDividendReposit
                 "DIVIDEND_CANONICAL|" + key.market() + "|" + key.code());
     }
     @Override public Facts load(Key key, Instant instant) {
+        // updated_at 的台北牆鐘字串會進入 planToken 的雜湊，格式須與欄位改為 timestamptz 之前相同。
         List<Current> current = jdbc.query("""
-                SELECT * FROM stock_dividend_history WHERE stock_code=? AND market=? ORDER BY id
+                SELECT *,(updated_at AT TIME ZONE 'Asia/Taipei')::text AS updated_at_taipei FROM stock_dividend_history WHERE stock_code=? AND market=? ORDER BY id
                 """, (r,n) -> new Current(r.getLong("id"), r.getObject("year", Integer.class),
                 r.getObject("ex_dividend_date",LocalDate.class),r.getObject("ex_rights_date",LocalDate.class),
                 r.getBigDecimal("cash_dividend"),r.getBigDecimal("stock_dividend"),
@@ -31,7 +32,7 @@ public class JdbcCanonicalDividendRepository implements CanonicalDividendReposit
                 r.getString("source"),r.getString("event_key"),r.getString("event_status"),
                 r.getObject("canonical_date",LocalDate.class),r.getObject("source_snapshot_id",Long.class),
                 r.getString("resolution_status"),r.getString("resolution_reason"),r.getBigDecimal("yield_pct"),
-                r.getBigDecimal("previous_close"),r.getObject("fill_days",Integer.class),r.getString("updated_at")), key.code(),key.market());
+                r.getBigDecimal("previous_close"),r.getObject("fill_days",Integer.class),r.getString("updated_at_taipei")), key.code(),key.market());
         List<Evidence> evidence = jdbc.query("""
                 SELECT s.id,s.provider,s.normalizer_version,s.amount_basis,s.date_groups_complete,
                        s.scope_from,s.scope_to,s.content_hash,o.id observation_id,o.observed_at,

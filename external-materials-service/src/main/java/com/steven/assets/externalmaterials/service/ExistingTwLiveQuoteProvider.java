@@ -1,9 +1,9 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.PriceFetchClient;
 import com.steven.assets.externalmaterials.model.marketdata.PriceData.PriceResult;
 import com.steven.assets.externalmaterials.model.marketdata.PriceData;
 import com.steven.assets.externalmaterials.model.marketdata.PriceProjectionData;
+import com.steven.assets.externalmaterials.service.port.LivePriceFetchPort;
 import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 
@@ -15,13 +15,13 @@ import lombok.extern.slf4j.Slf4j;
 @Deprecated(forRemoval = false)
 public class ExistingTwLiveQuoteProvider implements TwLiveQuoteProvider {
 
-    private final PriceFetchClient client;
+    private final LivePriceFetchPort client;
     private final PriceCacheWriter writer;
     private final StockSourceQuery source;
     private final TwLiveQuoteOutcomeCounters counters;
 
     public ExistingTwLiveQuoteProvider(
-            PriceFetchClient client,
+            LivePriceFetchPort client,
             PriceCacheWriter writer,
             StockSourceQuery source,
             TwLiveQuoteOutcomeCounters counters) {

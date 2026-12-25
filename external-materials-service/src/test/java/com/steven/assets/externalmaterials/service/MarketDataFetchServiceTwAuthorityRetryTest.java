@@ -1,5 +1,6 @@
 package com.steven.assets.externalmaterials.service;
 
+import com.steven.assets.externalmaterials.service.port.MarketDataTransportPort;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -225,7 +226,7 @@ class MarketDataFetchServiceTwAuthorityRetryTest {
                                  DgpaCalendarAuthority dgpa,
                                  Clock clock,
                                  Map<String, String>... responses) {
-            super(mock(StockSourceQuery.class), closures, "", dgpa, clock);
+            super(mock(StockSourceQuery.class), closures, mock(MarketDataTransportPort.class), dgpa, clock);
             for (Map<String, String> response : responses) this.responses.addLast(response);
         }
 
@@ -243,7 +244,7 @@ class MarketDataFetchServiceTwAuthorityRetryTest {
                             DgpaCalendarAuthority dgpa,
                             Clock clock,
                             ThreadLocal<RacePlan> activePlan) {
-            super(mock(StockSourceQuery.class), closures, "", dgpa, clock);
+            super(mock(StockSourceQuery.class), closures, mock(MarketDataTransportPort.class), dgpa, clock);
             this.activePlan = activePlan;
         }
 

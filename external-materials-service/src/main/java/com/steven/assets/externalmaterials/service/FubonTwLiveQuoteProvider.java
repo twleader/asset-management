@@ -1,9 +1,9 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.FubonNormalizedQuoteClient;
 import com.steven.assets.externalmaterials.model.marketdata.NormalizedQuoteData.BatchResult;
 import com.steven.assets.externalmaterials.model.marketdata.NormalizedQuoteData.BatchStatus;
 import com.steven.assets.externalmaterials.model.marketdata.ProviderTimedPriceObservation;
+import com.steven.assets.externalmaterials.service.port.FubonNormalizedQuotePort;
 import java.util.List;
 import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
@@ -16,13 +16,13 @@ import lombok.extern.slf4j.Slf4j;
 @Deprecated(forRemoval = false)
 public class FubonTwLiveQuoteProvider implements TwLiveQuoteProvider {
 
-    private final FubonNormalizedQuoteClient client;
+    private final FubonNormalizedQuotePort client;
     private final PriceCacheWriter writer;
     private final StockSourceQuery source;
     private final TwLiveQuoteOutcomeCounters counters;
 
     public FubonTwLiveQuoteProvider(
-            FubonNormalizedQuoteClient client,
+            FubonNormalizedQuotePort client,
             PriceCacheWriter writer,
             StockSourceQuery source,
             TwLiveQuoteOutcomeCounters counters) {

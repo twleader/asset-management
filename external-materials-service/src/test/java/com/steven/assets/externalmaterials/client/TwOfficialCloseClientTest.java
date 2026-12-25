@@ -1,5 +1,6 @@
 package com.steven.assets.externalmaterials.client;
 
+import com.steven.assets.externalmaterials.model.marketdata.OfficialCloseData;
 import com.steven.assets.externalmaterials.service.StockSourceQuery;
 import org.junit.jupiter.api.Test;
 
@@ -25,7 +26,7 @@ class TwOfficialCloseClientTest {
                     "TradingShares":"456,000","Open":"27.10","High":"27.20","Low":"27.05","Close":"27.18"}]
                   """);
 
-        TwOfficialCloseClient.OfficialCloseBatch batch = client.fetch(DATE);
+        OfficialCloseData.OfficialCloseBatch batch = client.fetch(DATE);
 
         assertThat(batch.sourceFailures()).isEmpty();
         assertThat(batch.rows()).containsOnlyKeys("2330", "00679B");
@@ -40,7 +41,7 @@ class TwOfficialCloseClientTest {
                 ? "{\"stat\":\"OK\",\"date\":\"20260806\",\"tables\":[]}"
                 : "[{\"Date\":\"1150807\",\"SecuritiesCompanyCode\":\"00679B\",\"Close\":\"27.18\"}]");
 
-        TwOfficialCloseClient.OfficialCloseBatch batch = client.fetch(DATE);
+        OfficialCloseData.OfficialCloseBatch batch = client.fetch(DATE);
 
         assertThat(batch.rows()).containsOnlyKeys("00679B");
         assertThat(batch.sourceFailures()).singleElement()
@@ -61,7 +62,7 @@ class TwOfficialCloseClientTest {
                    {"Date":"1150807","SecuritiesCompanyCode":"00719B","Close":"0"}]
                   """);
 
-        TwOfficialCloseClient.OfficialCloseBatch batch = client.fetch(DATE);
+        OfficialCloseData.OfficialCloseBatch batch = client.fetch(DATE);
 
         assertThat(batch.sourceFailures()).isEmpty();
         assertThat(batch.rows()).isEmpty();

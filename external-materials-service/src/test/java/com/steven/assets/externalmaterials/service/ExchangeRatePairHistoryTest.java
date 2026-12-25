@@ -2,10 +2,10 @@ package com.steven.assets.externalmaterials.service;
 
 import com.steven.assets.externalmaterials.client.BotFxFetchClient;
 import com.steven.assets.externalmaterials.client.ExchangeRateFetchClient;
-import com.steven.assets.externalmaterials.client.FxSpotQuote;
 import com.steven.assets.externalmaterials.client.MegaFxFetchClient;
 import com.steven.assets.externalmaterials.client.YahooFxFetchClient;
 import com.steven.assets.externalmaterials.model.marketdata.FxRateQuote;
+import com.steven.assets.externalmaterials.model.marketdata.FxSpotQuote;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ParameterizedPreparedStatementSetter;

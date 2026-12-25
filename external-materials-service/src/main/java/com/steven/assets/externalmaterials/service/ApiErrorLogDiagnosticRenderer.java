@@ -1,6 +1,6 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.FubonMarketConfigState;
+import com.steven.assets.externalmaterials.service.port.RuntimeSecretSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -19,8 +19,8 @@ import java.util.*; import java.util.function.Supplier; import java.util.regex.P
             @Value("${INTERNAL_TREASURY_TOKEN:}") String treasuryToken,
             @Value("${POSTGRES_PASSWORD:}") String postgresPassword,
             @Value("${finmind.token:${FINMIND_TOKEN:}}") String finmindToken,
-            FubonMarketConfigState fubonConfigState){
-        this(value,()->{FubonMarketConfigState.Snapshot snapshot=fubonConfigState.snapshot();List<String> values=new ArrayList<>(Arrays.asList(treasuryToken, postgresPassword, finmindToken));if(snapshot.reason()==null&&snapshot.token()!=null)values.add(snapshot.token());return values;});
+            RuntimeSecretSource runtimeSecretSource){
+        this(value,()->{List<String> fubonSecrets=runtimeSecretSource.currentSecrets();List<String> values=new ArrayList<>(Arrays.asList(treasuryToken, postgresPassword, finmindToken));values.addAll(fubonSecrets);return values;});
     }
     private ApiErrorLogDiagnosticRenderer(String value,Supplier<List<String>> runtimeSecrets){configuredSecrets=split(value);this.runtimeSecrets=runtimeSecrets;}
     public String message(Throwable error){return sanitize(error==null?"":error.getMessage());}

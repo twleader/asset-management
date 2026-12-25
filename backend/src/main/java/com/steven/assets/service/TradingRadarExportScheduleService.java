@@ -1,6 +1,7 @@
 package com.steven.assets.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.steven.assets.util.MarketZones;
 import com.steven.assets.dto.TradingRadarExportDto;
 import com.steven.assets.model.TradingRadarExportSetting;
 import com.steven.assets.model.TradingRadarExportTime;
@@ -21,6 +22,7 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -165,7 +167,7 @@ public class TradingRadarExportScheduleService {
         timeRepo.deleteAll(existing);
         timeRepo.flush();   // 先讓 DELETE 落地，避免同交易內與新 INSERT 撞 UNIQUE
 
-        LocalDateTime now = LocalDateTime.now(TW_ZONE);
+        Instant now = Instant.now();
         List<TradingRadarExportTime> saved = new ArrayList<>();
         for (TradingRadarExportDto.TimeItem i : list) {
             saved.add(TradingRadarExportTime.builder()
@@ -217,7 +219,7 @@ public class TradingRadarExportScheduleService {
         s.setGdriveSubpath(drive.subpath());
         // 刻意不碰 gdriveLastRunAt／gdriveLastStatus：那是執行結果，不是使用者設定。
         // 啟用當下的自檢結果同樣不寫那兩欄（Task 247.3.4），只走當次回應。
-        s.setUpdatedAt(LocalDateTime.now(TW_ZONE));
+        s.setUpdatedAt(Instant.now());
         settingRepo.save(s);
         return toSettingResponse(ownerId, sub, s, drive.selfCheckWarning());
     }
@@ -383,7 +385,7 @@ public class TradingRadarExportScheduleService {
                 log.info("交易雷達排程匯出略過（非台股交易日）owner={} {}:{}",
                         ownerId, t.getRunHour(), t.getRunMinute());
                 t.setLastRunDate(today);
-                t.setUpdatedAt(LocalDateTime.now(TW_ZONE));
+                t.setUpdatedAt(Instant.now());
                 timeRepo.save(t);
             }
             return;
@@ -457,7 +459,7 @@ public class TradingRadarExportScheduleService {
         } finally {
             // 成功、略過或失敗都設 guard，避免命中分鐘後每 poll 重試整天
             t.setLastRunDate(today);
-            t.setUpdatedAt(LocalDateTime.now(TW_ZONE));
+            t.setUpdatedAt(Instant.now());
             timeRepo.save(t);
         }
     }
@@ -526,7 +528,7 @@ public class TradingRadarExportScheduleService {
             try {
                 TradingRadarExportSetting s = settingRepo.findByOwnerUserId(ownerId).orElse(null);
                 if (s != null) {
-                    s.setBlogLastRunAt(LocalDateTime.now(TW_ZONE));
+                    s.setBlogLastRunAt(Instant.now());
                     s.setBlogLastStatus(truncate("失敗：" + e.getMessage(), BLOG_STATUS_MAX));
                     settingRepo.save(s);
                 }
@@ -553,7 +555,7 @@ public class TradingRadarExportScheduleService {
                         .ownerUserId(ownerId)
                         .outputSubpath(TradingRadarExportSetting.DEFAULT_SUBPATH)
                         .build());
-        s.setLastRunAt(LocalDateTime.now(TW_ZONE));
+        s.setLastRunAt(Instant.now());
         s.setLastRunStatus(truncate(status, STATUS_MAX));
         settingRepo.save(s);
     }
@@ -587,7 +589,7 @@ public class TradingRadarExportScheduleService {
         try {
             TradingRadarExportSetting s = settingRepo.findByOwnerUserId(ownerId).orElse(null);
             if (s == null) return;
-            s.setGdriveLastRunAt(LocalDateTime.now(TW_ZONE));
+            s.setGdriveLastRunAt(Instant.now());
             s.setGdriveLastStatus(truncate(r.gdriveStatus(), GDRIVE_STATUS_MAX));
             settingRepo.save(s);
         } catch (RuntimeException e) {
@@ -602,7 +604,7 @@ public class TradingRadarExportScheduleService {
             GdriveOutputSupport.SyncResult r = localFile == null
                     ? new GdriveOutputSupport.SyncResult(gdrive.skipped(skipReason), null)
                     : gdrive.syncQuietly(ownerId, s.getGdriveSubpath(), localFile);
-            s.setGdriveLastRunAt(LocalDateTime.now(TW_ZONE));
+            s.setGdriveLastRunAt(Instant.now());
             s.setGdriveLastStatus(truncate(r.status(), GDRIVE_STATUS_MAX));
             settingRepo.save(s);
             return r;
@@ -654,14 +656,14 @@ public class TradingRadarExportScheduleService {
                 resolveDir(subpath).toString(),
                 // 一律兩份、主檔名相同（Requirement 55 / Task 271）；此字串會顯示在設定頁
                 "交易雷達_" + ownerId + "_{YYYYMMDD}.xlsx / .json",
-                s == null || s.getLastRunAt() == null ? null : s.getLastRunAt().toString(),
+                s == null || s.getLastRunAt() == null ? null : MarketZones.toTaipei(s.getLastRunAt()).toString(),
                 s == null ? null : s.getLastRunStatus(),
                 // 讀取一律不驗證 Drive 子路徑：DB 值可能被繞過 API 直改，若讀取也擲例外，設定頁會 500
                 // 而使用者沒有任何入口能把它改回正常值——唯一的修正入口被自己鎖死。存檔時才驗。
                 s != null && s.isGdriveEnabled(),
                 s == null ? null : s.getGdriveSubpath(),
                 gdrive.remoteName(),
-                s == null || s.getGdriveLastRunAt() == null ? null : s.getGdriveLastRunAt().toString(),
+                s == null || s.getGdriveLastRunAt() == null ? null : MarketZones.toTaipei(s.getGdriveLastRunAt()).toString(),
                 s == null ? null : s.getGdriveLastStatus(),
                 gdriveSelfCheckWarning);
     }
