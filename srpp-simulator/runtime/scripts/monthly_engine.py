@@ -592,14 +592,15 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
         fraction = p["year_fraction"]
         spending_fraction = (end-start).days/(366 if calendar.isleap(start.year) else 365)
         retired = p["retired"]
-        ledger_active = start < dt.date(2028, 7, 1)
+        ledger_active = start <= ledger.transition_end
         age = start.year - m.BIRTH.year - ((start.month, start.day) < (m.BIRTH.month, m.BIRTH.day))
         if retired and np.all(np.isnan(retirement_start_value)):
             retirement_start_value = assets.sum(axis=1) + reserve
             retirement_start_weights = np.column_stack((assets[:, 0], assets[:, 1], assets[:, 2] + reserve)) / retirement_start_value[:, None]
             benchmark_1[:] = retirement_start_value
             benchmark_2[:] = retirement_start_value
-            ledger.record(retire_date.isoformat(), assets, reserve)
+        if start == ledger.retirement_checkpoint:
+            ledger.record(start.isoformat(), assets, reserve)
         period_opening_cpi = price_level.copy()
         opening = assets.copy()
         whole_open = np.column_stack((assets[:, 0], assets[:, 1], assets[:, 2] + reserve))
@@ -788,7 +789,7 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
                     .001425 if deduct_costs else 0., bear_ladder.active if enable_bear_timing else None, probability=probability)
             all_trade_cost += ledger.costs - old_cost
             all_turnover += ledger.turnover - old_turn
-        if end == dt.date(2028, 7, 1):
+        if end == ledger.after_transition:
             frozen_fractions = np.zeros_like(ledger.values)
             for bucket in (0, 1):
                 mask = ledger.bucket == bucket
@@ -1047,7 +1048,7 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
                 month_observations += 1
         if p["month_end"]:
             month_fraction = 0.
-        if end in (dt.date(2028,1,1), dt.date(2028,7,1)):
+        if end == ledger.after_transition:
             ledger.record((end-dt.timedelta(days=1)).isoformat(), assets, reserve)
         if retired:
             benchmark_1 = np.maximum(0, benchmark_1*(1.01**fraction) + cashflow + lump)

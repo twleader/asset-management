@@ -136,7 +136,11 @@ def step(ledger,assets,reserve,date,drawdown,bull,probability,required_cash,cost
         ledger.bridge_pending+=value*(1-sell_rate);ledger.costs+=value*sell_rate;ledger.turnover+=value
         if tax_cover is not None:assets[:,2]+=tax_cover(value*(.001 if costs else 0.))
     # One locked wave. Falling prices never replenish its original principal.
-    fresh=(ledger.bridge_locked==0)&exp&~voo_exception(ledger)&(drawdown<=-float(p['tw_crash_drawdown']))&qualified
+    can_build=exp&~voo_exception(ledger)&(drawdown<=-float(p['tw_crash_drawdown']))&qualified&~ledger.bridge_exit_started
+    can_build &= date <= dt.date.fromisoformat(p['new_build_cutoff'])
+    if date >= ledger.transition_start:
+        can_build &= ledger.extended[:,voo]
+    fresh=(ledger.bridge_locked==0)&can_build
     total=assets.sum(axis=1)+reserve
     held=ledger.values[:,js].sum(axis=1)
     gap=np.maximum(total*ledger.weights[voo]-ledger.values[:,voo]-held-ledger.bridge_cash-ledger.bridge_pending,0)/(1+ledger.weights[voo]*(fee+slip))
@@ -145,8 +149,7 @@ def step(ledger,assets,reserve,date,drawdown,bull,probability,required_cash,cost
     available=np.maximum(assets[:,2]-required_cash-ledger.pending_stock-ledger.pending_bond-ledger.stock_reserve-ledger.bond_reserve-ledger.earmark(),0)
     cap=np.maximum(.60*total-assets[:,0],0)/(1+.60*(fee+slip))
     budget=np.minimum.reduce((gap,np.maximum(ledger.bridge_locked-ledger.bridge_spent.sum(axis=1),0),available/(1+fee+slip),cap,ledger.cadence.voo_budget(ledger.nominal_prices[:,voo])/ledger.price_level))
-    gate=exp&~voo_exception(ledger)&(drawdown<=-float(p['tw_crash_drawdown']))&qualified&~ledger.bridge_exit_started&(date<=dt.date.fromisoformat(p['new_build_cutoff']))
-    budget=np.where(gate,budget,0)
+    budget=np.where(can_build,budget,0)
     bridge_fill=np.zeros(n)
     for k,j in enumerate(js):
         base=ALIASES[ledger.codes[j]]

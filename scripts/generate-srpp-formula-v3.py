@@ -195,6 +195,7 @@ def expected(srpp_root: Path) -> str:
         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppSatelliteBuildCalculator.java",
         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppSatelliteBuildPolicy.java",
         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppSatelliteBuildCapture.java",
+        "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportExtraCaptureAdapter.java",
         # The final D-175 price check and 009826 quote-gap recovery run in the projection.
         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppOrderPlanV2.java",
         "backend/src/main/java/com/steven/assets/service/srpp/report/SrppReportModuleCalculator.java",

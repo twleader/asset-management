@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
 """Offline same-input goldens from original SRPP pure cash income/payroll/benefit functions."""
-import copy, datetime as dt, hashlib, json, pathlib, sys
+import argparse, copy, datetime as dt, hashlib, json, os, pathlib, sys
 from decimal import Decimal
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-SRPP=pathlib.Path('/Users/steven/Project/SRPP')
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--srpp-root',type=pathlib.Path,default=os.environ.get('SRPP_RELEASE_WORKTREE','/Users/steven/Project/SRPP'))
+parser.add_argument('--check',action='store_true')
+options=parser.parse_args()
+SRPP=options.srpp_root
+if not SRPP.is_absolute() or not SRPP.is_dir():
+    parser.error("--srpp-root must be an existing absolute directory")
+sys.dont_write_bytecode=True
 sys.path.insert(0,str(SRPP/'scripts'))
 import current_cash_income as income
 import pre_retirement_cashflow as payroll
@@ -28,12 +35,12 @@ for name,annual,events in [('threshold_aggregated_brokers','30000',[('1','1')]),
     base,audit=income._nhi_chargeable_from_annual_gross(Decimal(annual),[{'gross_event_fraction':x['grossEventFraction'],'nhi_chargeable_share':x['nhiChargeableShare']} for x in template])
     cases.append({'kind':'nhi','name':name,'annual':annual,'events':template,'expected':str(base)})
 base=json.loads((SRPP/'assumptions/pre_retirement_payroll.json').read_text())
-for name,asof,retire in [('canonical','2026-08-27','2027-06-30'),('partial_month_after_payday','2026-12-31','2027-04-15'),('partial_month_before_payday','2026-12-31','2027-04-07'),('future_brackets_carried','2027-12-31','2028-04-15'),('prior_bonus_affects_nhi','2027-02-20','2027-06-30'),('full_february','2026-12-31','2027-02-28')]:
+for name,asof,retire in [('canonical',base['as_of_date'],base['retirement_date']),('partial_month_after_payday','2026-12-31','2027-04-15'),('partial_month_before_payday','2026-12-31','2027-04-07'),('future_brackets_carried','2027-12-31','2028-04-15'),('prior_bonus_affects_nhi','2027-02-20','2027-06-30'),('full_february','2026-12-31','2027-02-28')]:
     cfg=copy.deepcopy(base);cfg['as_of_date']=asof;cfg['retirement_date']=retire
     actual=payroll.calculate(cfg)
     cases.append({'kind':'payroll','name':name,'config':cfg,'expected':canonical(actual)})
 model=json.loads((SRPP/'assumptions/model_inputs.json').read_text())
-for retire in ['2027-06-30','2031-04-15']:
+for retire in [base['retirement_date'],'2031-04-15']:
     cfg=copy.deepcopy(base);cfg['retirement_date']=retire
     expected=benefits.labor_pension_projection(model['labor_retirement'],payroll,cfg,dt.date.fromisoformat(retire))
     cases.append({'kind':'pension','name':retire,'config':cfg,'pension':model['labor_retirement'],'expected':canonical(expected)})
@@ -49,12 +56,17 @@ for code,yield_,kind,withheld in [("0050","0.08","domestic_dividend_share","0"),
     profiles[code]=item
 expected=income._target_income_components(Decimal("10000000"),weights,profiles,protected_permanent_twd=Decimal("800000"))
 cases.append({"kind":"incomePortfolio","name":"stock_us_sgov_deposit_renewal","total":"10000000","weights":canonical(weights),"profiles":canonical(profiles),"expected":canonical(expected)})
-for birth,retire in [("1970-10-15","2027-06-30"),("1970-10-15","2037-04-15"),("1972-02-29","2031-04-15")]:
+for birth,retire in [("1970-10-15",base["retirement_date"]),("1970-10-15","2037-04-15"),("1972-02-29","2031-04-15")]:
     policy=model["labor_insurance"]
     expected=benefits.labor_insurance_claim_terms(birth,retire,policy)
     expected={k:str(v) if isinstance(v,dt.date) else v for k,v in expected.items()}
     cases.append({"kind":"laborInsurance","name":birth+":"+retire,"birth":birth,"retirement":retire,"policy":policy,"expected":canonical(expected)})
 out={'source':'Original SRPP frozen same-input pure functions, no network IO','originalCalculatorHashes':{p:hashlib.sha256((SRPP/'scripts'/p).read_bytes()).hexdigest()for p in ['current_cash_income.py','pre_retirement_cashflow.py','budget_accounting.py']},'rules':rules,'cases':cases}
 path=ROOT/'backend/src/test/resources/srpp/report-income-payroll-golden.json'
-path.write_text(json.dumps(out,ensure_ascii=False,indent=2)+'\n')
-print(f'{len(cases)} income/payroll same-input cases saved')
+value=json.dumps(out,ensure_ascii=False,indent=2)+'\n'
+if options.check:
+    if not path.is_file() or path.read_text()!=value:
+        raise SystemExit('INCOME_PAYROLL_GOLDEN_DRIFT')
+else:
+    path.write_text(value)
+print(f'INCOME_PAYROLL_GOLDEN_PASS:{len(cases)}')

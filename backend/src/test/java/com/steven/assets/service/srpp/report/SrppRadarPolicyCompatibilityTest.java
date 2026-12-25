@@ -49,7 +49,7 @@ class SrppRadarPolicyCompatibilityTest {
         return body;
     }
     private static SrppReportExtraCaptureAdapter.SourceQuality assess(JsonNode body) {
-        return SrppReportExtraCaptureAdapter.assess(body, LocalDate.parse("2026-10-08"), Instant.parse("2026-10-08T04:01:00Z"));
+        return SrppReportExtraCaptureAdapter.assess(body, LocalDate.parse("2026-10-08"), Instant.parse("2026-10-08T04:01:00Z"), SrppReportFixtures.AUTHORITY.model());
     }
     @Test void compositeSourceAcceptsBothPublishedVersionsAndPreservesRealConflictEvidence() {
         ObjectNode body = composite();

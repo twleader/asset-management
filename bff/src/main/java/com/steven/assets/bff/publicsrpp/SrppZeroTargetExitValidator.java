@@ -218,11 +218,30 @@ final class SrppZeroTargetExitValidator {
   require(assets.path("liveAssets").path("stocks").isArray()&&assets.path("snapshot").path("funds").isArray());
   for(JsonNode row:assets.path("liveAssets").path("stocks")){String cls=classes.path("resolvedStockClasses").path(text(row,"stockCode")+":"+text(row,"market")).asText();require(Set.of("STOCK","BOND","CASH").contains(cls));BigDecimal v=nonnegative(row.path("liveValue"));if("STOCK".equals(cls))equity=equity.add(v);}
   for(JsonNode row:assets.path("snapshot").path("funds")){String cls=fundClass(classes,assets.path("snapshot").path("funds"),row);require(Set.of("STOCK","BOND","CASH").contains(cls));BigDecimal v=nonnegative(row.path("currentValue"));if("STOCK".equals(cls))equity=equity.add(v);}
-  require(equity.compareTo(total)<=0);JsonNode policy=c.model.path("execution_policy_overrides").path("rotation_equity_floor_d141");BigDecimal transition=number(policy.path("pre_retirement_rotation_equity_floor"));eq(transition,new BigDecimal("0.4"));require(policy.path("ordinary_rebalancing_band").isArray()&&policy.path("ordinary_rebalancing_band").size()==2);BigDecimal ordinary=number(policy.path("ordinary_rebalancing_band").get(0));eq(ordinary,new BigDecimal("0.5"));eq(number(policy.path("ordinary_rebalancing_band").get(1)),new BigDecimal("0.6"));LocalDate date=LocalDate.parse(c.date);BigDecimal floor;
-  if(!date.isAfter(LocalDate.parse("2027-06-30")))floor=transition;
-  else if(!date.isBefore(LocalDate.parse("2028-07-01")))floor=ordinary;
-  else floor=completionFloor(c,transition,ordinary);
-  return new Portfolio(total,equity,floor);
+  require(equity.compareTo(total)<=0);JsonNode policy=c.model.path("execution_policy_overrides").path("rotation_equity_floor_d141");BigDecimal transition=number(policy.path("pre_retirement_rotation_equity_floor"));eq(transition,new BigDecimal("0.4"));require(policy.path("ordinary_rebalancing_band").isArray()&&policy.path("ordinary_rebalancing_band").size()==2);BigDecimal ordinary=number(policy.path("ordinary_rebalancing_band").get(0));eq(ordinary,new BigDecimal("0.5"));eq(number(policy.path("ordinary_rebalancing_band").get(1)),new BigDecimal("0.6"));
+  return new Portfolio(total,equity,rotationFloor(c,transition,ordinary));
+ }
+ static BigDecimal rotationFloor(Context c, BigDecimal transition, BigDecimal ordinary) {
+  LocalDate date=LocalDate.parse(c.date);
+  JsonNode policy=c.model.at("/execution_policy_overrides/rotation_equity_floor_d141");
+  String retirement=text(c.model,"retirement_start_date");
+  LocalDate retired,end;
+  if (!policy.has("pre_retirement_end") && !policy.has("active_end") && "2027-06-30".equals(retirement)) {
+   retired=LocalDate.of(2027,6,30);
+   end=LocalDate.of(2028,6,30);
+  } else {
+   try {
+    retired=LocalDate.parse(text(policy,"pre_retirement_end"));
+    end=LocalDate.parse(text(policy,"active_end"));
+   } catch (DateTimeException invalid) {
+    throw new SrppPayloadException("D236_EQUITY_FLOOR_POLICY_INVALID");
+   }
+   require(retired.isBefore(end) && retired.toString().equals(retirement)
+           && end.toString().equals(text(c.model.at("/execution_policy/retirement_transition_policy"),"conditional_extension_end")));
+  }
+  if (!date.isAfter(retired)) return transition;
+  if (date.isAfter(end)) return ordinary;
+  return completionFloor(c,transition,ordinary);
  }
  static BigDecimal completionFloor(Context c,BigDecimal transition,BigDecimal ordinary){
   JsonNode proof=owner(c,"zero-target-exit-state").path("rotationCompletion");if(!proof.isObject())throw new SrppPayloadException("D236_ROTATION_COMPLETION_SOURCE_UNAVAILABLE");

@@ -98,7 +98,8 @@ class SrppSatelliteBuildCalculatorTest {
         var config = SrppSatelliteBuildPolicy.parse(cadence).orElseThrow();
         assertThat(config.policy009826()).isEqualTo(golden.path("policy").path("009826"));
         assertThat(config.policyVt()).isEqualTo(golden.path("policy").path("VT"));
-        assertThat(config.policyVt().path("window").asText()).isEqualTo("2026-11-23 to 2027-06-30");
+        assertThat(config.policyVt().path("window").asText()).isEqualTo("2026-11-23 to 2028-12-31");
+        assertThat(config.policy009826().path("window").asText()).isEqualTo("2026-11-02 to 2028-12-31");
         assertThat(config.policyVt().path("min_shares_per_order").asInt()).isEqualTo(5);
         assertThat(config.policy009826().path("max_lots_per_week").asInt()).isEqualTo(6);
         ObjectNode model = JsonNodeFactory.instance.objectNode();model.putObject("execution_policy_overrides").set("global_equity_build_cadence_d141", cadence);
@@ -118,7 +119,7 @@ class SrppSatelliteBuildCalculatorTest {
         }
         for (var mutation : List.<java.util.function.Consumer<ObjectNode>>of(
                 c -> ((ObjectNode) c.path("VT")).put("whole_shares_only", false), c -> ((ObjectNode) c.path("VT")).put("decision", "D-143"),
-                c -> ((ObjectNode) c.path("VT")).put("window", "2026-11-23..2027-06-30"), c -> ((ObjectNode) c.path("009826")).put("earliest_buy_date", "2026-11-2"),
+                c -> ((ObjectNode) c.path("VT")).put("window", "2026-11-23..2028-12-31"), c -> ((ObjectNode) c.path("009826")).put("earliest_buy_date", "2026-11-2"),
                 c -> ((ObjectNode) c.path("VT")).put("max_shares_per_day", true), c -> c.put("fx_halving_threshold", "33"), c -> c.remove("fx_halving_threshold"))) {
             ObjectNode bad = cadence.deepCopy();mutation.accept(bad);assertThat(SrppSatelliteBuildPolicy.parse(bad)).isEmpty();
         }
