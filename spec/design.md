@@ -862,6 +862,7 @@ src/
   - Task 496 美股同日開機自癒：同一 ready listener 另以 candidate 的 Asia/Taipei date/time 判斷；只在 TUE–SAT 且嚴格晚於 07:00 時提交獨立一次性的背景工作。cron 必須以既有 `currentTaipei().toLocalDate()`、背景工作以 candidate 的可測 Taipei 時鐘取得執行日，兩者傳入同一已持鎖入口；入口不得自行讀 `LocalDate.now` 或另一個時鐘。背景工作取得既有 `operationLock` 後，重驗日期不變、星期合法、前一曆日為 US trading day、備份已啟用，並以 `daily`／`asset_daily_us_YYYYMMDD_` exact prefix durable row 去重；實際命名／dump 前再重驗台北日期。這個「嚴格晚於 07:00」與 07:00（含）零 I/O 的時間守門**只適用開機補救**；既有精確 07:00 US cron 仍可呼叫同一個已持鎖共用入口，完成日別去重、交易日與停用檢查，避免 recovery/cron 雙寫。開機補救任一跨日、07:00（含）前、假日、停用、既有 US row 或非 TUE–SAT 均零 I/O，不得補造歷史 snapshot。仍不增加 cron／輪詢／路由或 schema，背景失敗安全隔離。
   - Task 496 長程序預算：`pg_dump` 與一般備份 rclone command 各自最多 720 秒，`pg_restore` 保持 900 秒；所有 create workflow 仍為 900 秒整體 deadline，透過同一 `BackupWorkflowDeadline` 將每個 command clamp 至自身上限與扣除 30 秒終止／清理保留額後的剩餘預算之較小值。故兩段 command 不能各自重設 720 秒或累加超過 workflow；timeout／不確定結果時保留 pending source、禁止盲目重試、覆寫或刪除的既有安全邊界不變。
   - Task 498 資料範圍（Requirement 192）：Drive 備份 create 的 `pg_dump` 以 `--exclude-table-data` 排除四張表的資料——`public.ai_flow_run`、`public.ai_flow_event`（Task 492）與 `public.srpp_report_calculation_package`、`public.srpp_report_calculation_base`（Task 489）；schema、FK、CHECK、索引與 immutable trigger 仍在 dump 內。後兩表由 60 秒 producer 在開市時段依來源變動 append（DB trigger 拒 UPDATE／DELETE，三日內 base 475／package 950 筆、約 2.5 GB 實際占用、約 10 GB 原始 JSON），完整備份已超過 720 秒 cap 與上傳時限。取捨（使用者已接受）：package 內的 `report-reservations` 是 `origin=REPORT` 建議腿預留的唯一歷史來源（`origin=DAILY_DECISION` 預留來自 `srpp_decision_run`，仍在備份內），還原或 app 內 `--clean --if-exists` 還原後兩表為空表、歷史預留歸零且 producer 以 VERIFIED／COMPLETE 空集合重新起算；還原前自救點同樣不含兩表資料。`--compress=9`、`--format=custom`、`pg_restore` 與所有 cap 不變；`scripts/db-export.sh` 不變。失敗診斷：`ProcessBackupDatabaseProcess` 與 `BackupWorkflowDeadline` 的固定訊息失敗改拋 `BackupSafeFailureException`（`IllegalStateException` 子類），`BackupService.runScheduledBackup` 只對該型別把固定訊息寫入 `{label}失敗: {原因}`；其他例外仍只記通用訊息，不外洩 stderr／路徑／DB 內容。預留帳本獨立保存與兩表無界成長政策另案。
+  - Task 706 壓縮方式（Requirement 192 修訂）：create 的 `pg_dump` 使用 `--compress=zstd:level=9,long`。`srpp_context_evidence`、`srpp_context_package` 各列內容高度重複，重複距離超過 gzip 的 32 KB 視窗，需要 zstd 的長距離比對才壓得掉。2026-12-25 正式資料實測整份由約 460 MB 降為約 104 MB，耗時 13 秒。`pg_restore` 依檔頭自動辨識壓縮方式，還原指令不變，舊 gzip 備份照常可還原。執行環境的 `pg_dump`／`pg_restore` 必須是含 zstd 支援的 16 版，現行 Alpine `postgresql16-client` 符合；不支援時 `pg_dump` 以非 0 結束，該次備份失敗且不上傳。
   - 輪替策略：`daily/` 保留 50 份、`weekly/` 保留 5 份、`manual/` 保留 5 份（自救點不計入）
   - 輪替觸發點：(a) 每次排程／手動備份成功上傳後對該資料夾跑一次；(b) `updateSetting()` 儲存後對三個資料夾各跑一次（讓使用者調降保留代數時立即套用，不需等到下一次排程）。rotate 失敗以 `try/catch` 包住只記 log，不讓設定儲存 API 失敗
   - 交易日判定委派至 `MarketDataService.getTwHolidays(year)` / `getUsHolidays(year)`，並排除週末
@@ -2711,7 +2712,7 @@ TTL 實測為 **600 秒**（原始封包 TTL 欄位 `0x00000258`），故舊 IP 
 [asset-business-services container]
    ├─ BackupController
    ├─ BackupService
-   │    ├─ ProcessBuilder → pg_dump  -h postgres -U $POSTGRES_USER -d $POSTGRES_DB --format=custom --compress=9
+   │    ├─ ProcessBuilder → pg_dump  -h postgres -U $POSTGRES_USER -d $POSTGRES_DB --format=custom --compress=zstd:level=9,long
    │    ├─ config lifecycle → source SHA-256 / atomic writable snapshot / single fair lock
    │    ├─ raw identity gate → My Drive 根層唯一 exact asset-management-backup/ ＋ active ID；crypt backing → 同 ID root_folder_id、明文日期目錄
    │    ├─ ProcessBuilder → rclone copy / lsjson / deletefile（全部經過上述守門）
@@ -2777,7 +2778,7 @@ state machine 的 calls 是可測契約：每個 workflow gate 總數最多 2（
 **Backup (`POST /api/backups`)**
 1. 以 Asia/Taipei 產生時間戳 `yyyyMMdd_HHmmss`，再生成非空安全 nonce；共用 parser 將 `<prefix>yyyyMMdd_HHmmss_<nonce>.dump` 作為唯一檔名
 2. 以該唯一檔名建立此請求專屬的私有暫存檔；不得與同秒其他請求共用路徑
-3. 執行 `pg_dump --format=custom --compress=9 --no-owner --no-acl`（另加 Task 492／498 的四個 `--exclude-table-data`：`ai_flow_run`、`ai_flow_event`、`srpp_report_calculation_package`、`srpp_report_calculation_base`），stdout 重導至暫存檔
+3. 執行 `pg_dump --format=custom --compress=zstd:level=9,long --no-owner --no-acl`（另加 Task 492／498／542／647 的七個 `--exclude-table-data`：`ai_flow_run`、`ai_flow_event`、`srpp_report_calculation_package`、`srpp_report_reservation_projection`、`srpp_report_calculation_base`、`srpp_us_report_package`、`srpp_us_watch_transition`），stdout 重導至暫存檔
 4. 進入共用 remote session：先熱重載＋raw-root 守門，再由 filename 嚴格解析台北日期，通過後才執行 `rclone copyto <私有暫存檔> gdrive-crypt:<yyyy-MM-dd>/<同一唯一檔名>`
 5. copy 成功後，在 rotate 前以獨立 transaction durable commit 新 `backup_record`；至此主要備份已成功
 6. 執行 retention rotate maintenance；入口重新通過 raw-root gate 後才可刪除。rotation unavailable 只記清洗後 warning，不 rollback 第 5 步、不把 manual 的成功改回 503，也不把 scheduled 本次備份標成失敗

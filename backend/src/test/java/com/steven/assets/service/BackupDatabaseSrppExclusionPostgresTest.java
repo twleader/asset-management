@@ -84,6 +84,7 @@ class BackupDatabaseSrppExclusionPostgresTest {
         ExecResult toc = DB.execInContainer("pg_restore", "--list", dumpFile);
         assertThat(toc.getExitCode()).as(toc.getStderr()).isZero();
         String listing = toc.getStdout();
+        assertThat(listing).contains("Compression: zstd");
         assertThat(listing).contains("TABLE public " + BASE, "TABLE public " + PACKAGE);
         assertThat(listing).contains("TABLE DATA public app_user");
         assertThat(listing).doesNotContain("TABLE DATA public " + BASE);
@@ -154,10 +155,31 @@ class BackupDatabaseSrppExclusionPostgresTest {
                 .hasMessageContaining("immutable");
     }
 
+    @Test
+    void legacyGzipDumpCanStillBeRestored() throws Exception {
+        dump("--compress=9");
+        ExecResult toc = DB.execInContainer("pg_restore", "--list", dumpFile);
+        assertThat(toc.getExitCode()).as(toc.getStderr()).isZero();
+        assertThat(toc.getStdout()).contains("Compression: gzip");
+        // 先移除一筆，確認資料確實由舊格式備份還原，而非原本就留在 DB。
+        jdbc.update("DELETE FROM app_user WHERE id=8");
+
+        ExecResult restore = DB.execInContainer("pg_restore", "-U", DB.getUsername(), "-d",
+                DB.getDatabaseName(), "--clean", "--if-exists", "--no-owner", "--no-acl", dumpFile);
+        assertThat(restore.getExitCode()).as(restore.getStderr()).isZero();
+
+        assertThat(jdbc.queryForList("SELECT id FROM app_user ORDER BY id", Long.class))
+                .containsExactly(7L, 8L);
+    }
+
     private void dump() throws Exception {
+        dump(ProcessBackupDatabaseProcess.DUMP_COMPRESSION);
+    }
+
+    private void dump(String compression) throws Exception {
         List<String> command = new ArrayList<>(List.of(
                 "pg_dump", "-U", DB.getUsername(), "-d", DB.getDatabaseName(),
-                "--format=custom", "--no-owner", "--no-acl"));
+                "--format=custom", compression, "--no-owner", "--no-acl"));
         for (String table : ProcessBackupDatabaseProcess.EXCLUDED_DATA_TABLES) {
             command.add("--exclude-table-data=" + table);
         }

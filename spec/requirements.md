@@ -7708,3 +7708,13 @@ Task 669 補抓工作計為一筆，三個時點。SchedulePublicBffController.J
 - 設定 API 的請求與回應不含 `keywords`，資料庫的 `bank`、`broker` 也移除該欄。
 - 既有銀行與券商的代碼、名稱、啟用狀態與引用它們的存款、持股資料不變。
 - 欄位移除可復原：changeset 的 rollback 寫入移除前的內容。
+
+### Task 706 修訂 Requirement 192 Drive 備份改用 zstd 壓縮
+
+**User Story**　我希望每份資料庫備份更小，因為每天的備份檔很佔空間。
+
+**Acceptance Criteria**
+- 手動、每日、每週備份與還原前自救點的 `pg_dump` 都以 `--compress=zstd:level=9,long` 取代 `--compress=9`。本條取代 Requirement 192 中「`--compress=9` 不變」的敘述。
+- 備份的資料範圍、排除的資料表、檔名、排程、保留代數、加密上傳與各項時限不變。
+- 既有的 gzip 備份仍可用同一還原流程還原，不重新壓縮也不刪除。
+- 新格式的備份可完整還原，備份範圍內的資料與備份當下一致。

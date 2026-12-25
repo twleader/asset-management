@@ -84,7 +84,7 @@ class BackupDatabaseUsSrppExclusionPostgresTest {
     }
 
     private void dump()throws Exception{
-        List<String> command=new ArrayList<>(List.of("pg_dump","-U",DB.getUsername(),"-d",DB.getDatabaseName(),"--format=custom","--compress=9","--no-owner","--no-acl"));
+        List<String> command=new ArrayList<>(List.of("pg_dump","-U",DB.getUsername(),"-d",DB.getDatabaseName(),"--format=custom",ProcessBackupDatabaseProcess.DUMP_COMPRESSION,"--no-owner","--no-acl"));
         for(String table:ProcessBackupDatabaseProcess.EXCLUDED_DATA_TABLES)command.add("--exclude-table-data="+table);
         command.add("-f");command.add(dumpFile);ExecResult result=DB.execInContainer(command.toArray(String[]::new));assertThat(result.getExitCode()).as(result.getStderr()).isZero();
     }
