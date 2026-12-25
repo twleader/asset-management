@@ -17,7 +17,7 @@
 - [x] 700.5 t701–t704 全部完成後才產生一次 V3。若 V3 已綁定的類別把資料型別或邏輯移到新檔案，新檔案必須加入 `scripts/generate-srpp-formula-v3.py` 的同一來源清單，已移動的檔案更新路徑。以 `python3 scripts/generate-srpp-formula-v3.py --srpp-root <SRPP feature>` 產生 `spec/fixtures/srpp_formula_manifest_v3.json`、`SrppFormulaCatalog.java` 與 BFF 鏡像。`formulaVersion` 與所有 `calculationId` 不變。
 - [x] 700.6 SRPP 在 Git 管理的 feature worktree 於 `docs/DECISION_LOG.md` 記錄本次資產端來源指紋更新，寫明不改規則、模型與交易條件，再依序執行 `daily_runtime_contract.py build` 與 `policy_bundle.py build`，並通過三種 consumer 檢查。不改其他 SRPP 規則、排程或驗證器。
 - [x] 700.7 資產端同步 `backend/src/main/resources/srpp/decision/policy_manifest.json`、`backend/src/main/resources/srpp/report/d201-registration.sql`、`backend/src/test/resources/srpp/report-same-input-golden.json` 與 `report-long-short-exit-golden.json`。案例的金融輸出必須與修改前逐值相同，只允許身分雜湊改變。`model_inputs.json`、`d201-policy-document.json` 與 Swagger 不變。
-- [ ] 700.8 發布順序：兩專案各自 commit、`--no-ff` 合併、推送並核對遠端，再以單一交易執行已合併的 insert-only SQL 並讀回四欄，最後從乾淨 main 重建服務。不得 UPDATE 或 DELETE 登錄列，不得手動啟動 producer、重跑報告、寄信或交易。
+- [x] 700.8 發布順序：兩專案各自 commit、`--no-ff` 合併、推送並核對遠端，再以單一交易執行已合併的 insert-only SQL 並讀回四欄，最後從乾淨 main 重建服務。不得 UPDATE 或 DELETE 登錄列，不得手動啟動 producer、重跑報告、寄信或交易。
 
 ## 驗證
 
@@ -42,3 +42,7 @@ ruby scripts/tests/srpp-report-policy-register-test.rb
 - SRPP 規則包由 `c895815e…` 換為 `cc1e0463a8218cdb4f59a8d2841cc9cd5bf7a70ad7e66ee2affc6663c21f695d`，公式 V3 為 `3ad64db11faea685670c3131fede5b7a37b30e1ddc1b416fe64019bbe2fca0a4`。
 - 兩份 golden（111 與 15 案）與修改前逐值比對，只有 `policyBundleSha256` 不同。
 - 規格審查三輪（第 3 輪通過），架構審查第 1 輪通過，皆由 Codex gpt-6.1-sol／high 執行。
+
+**發布（2026-12-25）**：SRPP merge `15a4ac3`，資產端 merge `47d52fc1`，遠端皆已核對。登錄以單一交易新增 1 列，四欄讀回與 SQL 相符，原有 139 列雜湊不變。運行中 JAR 的四份規則包資源與 main 逐位元相同，SRPP 主機的 9090 連線檢查 PASS。
+
+**未驗證**：正式日報採用新規則包須待下一個合法交易日時窗（`NOT_YET_EXECUTED`）。

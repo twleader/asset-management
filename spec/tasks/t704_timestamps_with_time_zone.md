@@ -35,7 +35,7 @@
 - [x] 704.8 更新 `spec/design.md` 的欄位表與「系統時區基準」段落，以及 `spec/steering/tech.md` 對應敘述，使現況描述一致。JVM 時區仍為 `Asia/Taipei`。
 - [x] 704.9 重產 `db/schema.sql`。合併前在隔離的 PostgreSQL 容器以目前結構套用 v1.182.0 後產生，部署後以漂移檢查確認與運行中資料庫一致。
 - [x] 704.10 合併前以正式資料庫的唯讀 `pg_dump` 還原到隔離容器試跑轉換，比對每張表列數，以及每個欄位轉換前後依所屬時鐘換算的時刻，差異須為 0。隔離容器不連接任何應用服務，完成後移除該容器。
-- [ ] 704.11 部署前先以既有備份功能的最近一份備份或唯讀 `pg_dump` 保留可還原的資料。順序為停止 external-materials-service、更新 business-services 並等待 healthy、啟動新版 external-materials-service。避開整點與各匯出排程執行分鐘。
+- [x] 704.11 部署前先以既有備份功能的最近一份備份或唯讀 `pg_dump` 保留可還原的資料。順序為停止 external-materials-service、更新 business-services 並等待 healthy、啟動新版 external-materials-service。避開整點與各匯出排程執行分鐘。
 - [x] 704.12 舊格式備份不得走線上還原。`pg_restore --clean` 會把欄位換回舊型別，而其他服務仍在寫入，UTC 時刻會被當成台北時間，之後再轉換就差 8 小時。
   - 線上還原在建立自救點與下載之前，比較備份檔的 `modifiedAt` 與 v1.182.0 在 `databasechangelog` 的執行時刻。備份較早或時刻無法確認時拒絕，回既有的 4xx 錯誤格式，訊息說明須改用離線還原，資料庫不變。較新的備份行為不變。
   - `spec/design.md` 備份還原段寫明離線步驟：停止 external-materials-service、bff、fubon-broker-service 與 business-services，以主機的 `pg_restore` 還原，啟動新版 business-services 完成轉換並核對欄位型別，最後啟動其他服務。
@@ -60,3 +60,5 @@ docker exec asset-postgres sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB -Atc "s
 - `db/schema.sql` 只有 62 行型別改變。
 - `StockDividendHistory` 會直接序列化進 SRPP 輸入，該欄以轉換器維持原本的台北時間字串。`JdbcCanonicalDividendRepository` 的 `updated_at` 進入計畫雜湊，SQL 轉回相同文字。
 - 離線還原舊備份後，轉換時刻會變成當次啟動時間，先前所有備份都只能離線還原。
+
+**部署（2026-12-25 22:01，美股耶誕休市）**：先以唯讀 `pg_dump` 備份，再依序停止 external-materials-service、更新 business-services、啟動新版 external-materials-service 與 bff。正式資料庫 62 欄轉換前後的列數與時刻雜湊全部相同，`schema-sql-drift-test.sh` 通過。28 個唯讀端點路徑以兩個身分比對部署前後回應，除觀察清單的即時價外完全相同。三個服務啟動後沒有 ERROR。
