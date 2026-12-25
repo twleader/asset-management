@@ -30,7 +30,6 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -75,7 +74,7 @@ class FubonEtfHoldingsPostgresTest {
 
     @BeforeEach
     void useActualEtfSchemaInsteadOfHibernateTypeInference() throws Exception {
-        // db/schema.sql is authoritative, including timestamp-without-time-zone and JSONB types.
+        // db/schema.sql is authoritative, including timestamp-with-time-zone and JSONB types.
         String schema = Files.readString(Path.of("..", "db", "schema.sql"));
         int start = schema.indexOf("CREATE TABLE public.fubon_etf_holdings_snapshot (");
         int end = schema.indexOf("\n);", start) + 3;
@@ -228,7 +227,7 @@ class FubonEtfHoldingsPostgresTest {
         StockAlertGroup group = alertGroups.saveAndFlush(StockAlertGroup.builder().ownerUserId(31L)
                 .stockCode("2330").market("台股").build());
         StockAlertTrigger trigger = alertTriggers.saveAndFlush(StockAlertTrigger.builder().alertId(alert.getId())
-                .stockCode("2330").market("台股").triggeredAt(LocalDateTime.of(2026, 8, 28, 10, 0)).build());
+                .stockCode("2330").market("台股").triggeredAt(Instant.parse("2026-08-28T02:00:00Z")).build());
 
         entityManager.clear();
 

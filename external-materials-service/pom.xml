@@ -26,6 +26,12 @@
     </properties>
 
     <dependencies>
+        <!-- 與其他服務共用的純 Java 計算（Task 701） -->
+        <dependency>
+            <groupId>com.steven</groupId>
+            <artifactId>asset-common</artifactId>
+            <version>1.0.0</version>
+        </dependency>
         <dependency>
             <groupId>io.github.erdtman</groupId>
             <artifactId>java-json-canonicalization</artifactId>

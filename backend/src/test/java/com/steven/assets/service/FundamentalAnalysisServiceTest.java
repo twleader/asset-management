@@ -32,16 +32,6 @@ import static org.mockito.Mockito.verifyNoInteractions;
 class FundamentalAnalysisServiceTest {
 
     @Test
-    void cumulativeFinancialsMustBeConvertedToStandaloneQuarter() {
-        assertEquals(new BigDecimal("1.20"),
-                FundamentalAnalysisService.standaloneValue(1, new BigDecimal("1.20"), null));
-        assertEquals(new BigDecimal("0.80"),
-                FundamentalAnalysisService.standaloneValue(2, new BigDecimal("2.00"), new BigDecimal("1.20")));
-        assertNull(FundamentalAnalysisService.standaloneValue(3, new BigDecimal("3.00"), null),
-                "Q2 缺漏時不得把 Q3 年度累計值當單季");
-    }
-
-    @Test
     void epsYoyUsesTwoSetsOfFourStandaloneQuartersAndRejectsNonPositiveBase() {
         assertEquals(new BigDecimal("100.0000"), FundamentalAnalysisService.epsYoyPct(List.of(
                 bd(2), bd(2), bd(2), bd(2), bd(1), bd(1), bd(1), bd(1))));

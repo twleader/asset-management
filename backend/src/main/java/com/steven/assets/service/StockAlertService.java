@@ -26,6 +26,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -726,13 +728,10 @@ public class StockAlertService {
             if (priceOpt.isEmpty() || priceOpt.get().price() == null) return;
             double currentPrice = priceOpt.get().price().doubleValue();
 
-            // 24-hour cooldown（Requirement 53 / Task 252）
-            // 兩側必須同為「該股市場的牆鐘」：lastTriggeredAt 由 computeTriggeredAt() 以
-            // ZonedDateTime.now(市場 zone) 寫入，右側若用 JVM 牆鐘，冷卻長度會變成 24h ± 市場 offset
-            // ——修正前實測為台股 32h（早上觸發後隔天整個交易日仍在冷卻中而靜默漏發）、英股 25h、美股 20h。
+            // 24 小時冷卻：兩側都是時刻，與市場時區無關（Task 704）。
             if (alert.getLastTriggeredAt() != null &&
                     alert.getLastTriggeredAt().isAfter(
-                            MarketZones.nowLocal(alert.getMarket()).minusHours(24))) {
+                            Instant.now().minus(Duration.ofHours(24)))) {
                 return;
             }
 
@@ -747,7 +746,7 @@ public class StockAlertService {
                     alert.getMarket(), ZonedDateTime.now(marketZone).toLocalDate());
 
             if (triggered && tradingDayNow) {
-                LocalDateTime triggeredAt = computeTriggeredAt(alert.getMarket(), alert.getStockCode());
+                Instant triggeredAt = computeTriggeredAt(alert.getMarket(), alert.getStockCode());
                 alert.setLastTriggeredAt(triggeredAt);
                 alert.setLastTriggeredPrice(BigDecimal.valueOf(currentPrice));
                 // 不論觸發原因為何，把當下 MA / KD / D 一併凍結進 alert，UI 才能完整顯示
@@ -770,13 +769,15 @@ public class StockAlertService {
             // 從 Yahoo Finance 抓 5 分鐘 K 線，找到條件第一次成立的精確時點。
             if (alert.getLastTriggeredAt() == null) {
                 findRecentIntradayTrigger(alert, 3).ifPresent(m -> {
-                    alert.setLastTriggeredAt(m.time);
+                    // K 棒時間是該市場當地時間，落庫前換成時刻
+                    Instant triggeredAt = m.time.atZone(MarketZones.resolve(alert.getMarket())).toInstant();
+                    alert.setLastTriggeredAt(triggeredAt);
                     alert.setLastTriggeredPrice(m.price);
                     alert.setLastTriggeredMaValue(m.ma);
                     alert.setLastTriggeredKdValue(m.k);
                     alert.setLastTriggeredDValue(m.d);
                     alertRepo.save(alert);
-                    recordTrigger(alert, m.time, m.price);
+                    recordTrigger(alert, triggeredAt, m.price);
                 });
             }
         } catch (Exception e) {
@@ -1007,13 +1008,10 @@ public class StockAlertService {
             double currentPrice = priceOpt.get().price().doubleValue();
 
             // 24-hour cooldown（以群組為單位；成員不各自 cooldown）
-            // 兩側必須同為「該股市場的牆鐘」，理由與 evaluate 的獨立條件路徑完全相同
-            // （Requirement 53 / Task 252）：lastTriggeredAt 由 computeTriggeredAt() 以
-            // ZonedDateTime.now(市場 zone) 寫入，右側若用 JVM 牆鐘，冷卻長度會變成 24h ± 市場 offset
-            // ——台股會變 32h（早上觸發後隔天整個交易日仍在冷卻中而靜默漏發）、英股 25h、美股 20h。
+            // 兩側都是時刻，與市場時區無關（Task 704）。
             if (group.getLastTriggeredAt() != null &&
                     group.getLastTriggeredAt().isAfter(
-                            MarketZones.nowLocal(group.getMarket()).minusHours(24))) {
+                            Instant.now().minus(Duration.ofHours(24)))) {
                 return;
             }
 
@@ -1047,7 +1045,7 @@ public class StockAlertService {
                     group.getMarket(), ZonedDateTime.now(marketZone).toLocalDate());
             if (!groupTriggered(memberResults) || !tradingDayNow) return;
 
-            LocalDateTime triggeredAt = computeTriggeredAt(group.getMarket(), group.getStockCode());
+            Instant triggeredAt = computeTriggeredAt(group.getMarket(), group.getStockCode());
             group.setLastTriggeredAt(triggeredAt);
             group.setLastTriggeredPrice(BigDecimal.valueOf(currentPrice));
             // 指標值改由 computeAll 統一填（不依賴成員的回寫副作用——短路後未被評估的成員本來就沒回寫，
@@ -1095,7 +1093,7 @@ public class StockAlertService {
      * 任一失敗不影響另一段，也不回拋中斷整輪檢查。
      */
     private void recordGroupTrigger(StockAlertGroup group, List<StockAlert> members,
-                                    LocalDateTime triggeredAt, BigDecimal price) {
+                                    Instant triggeredAt, BigDecimal price) {
         TechnicalIndicatorService.FullIndicators ind = TechnicalIndicatorService.FullIndicators.EMPTY;
         try {
             ind = indicatorService.computeAll(group.getStockCode(), group.getMarket());
@@ -1504,7 +1502,7 @@ public class StockAlertService {
     private StockAlertDto.Response toResponse(StockAlert a) {
         String name = resolveStockName(a.getStockCode(), a.getMarket());
         // 觸發時間 / 股價 / MA / K / D：全部用觸發時凍結值，只傳「最後一個交易日（或交易當日）及前一日」內的；超過視為過期不傳
-        java.time.LocalDateTime cutoff = recentTradingDayCutoff(a.getMarket(), FRESHNESS_TRADING_DAYS);
+        Instant cutoff = recentTradingDayCutoff(a.getMarket(), FRESHNESS_TRADING_DAYS);
         boolean fresh = a.getLastTriggeredAt() != null
                 && (cutoff == null || !a.getLastTriggeredAt().isBefore(cutoff));
         return StockAlertDto.Response.builder()
@@ -1518,12 +1516,12 @@ public class StockAlertService {
                 .purpose(a.getPurpose())
                 .active(a.getActive())
                 .recipientIds(recipientLinkRepo.findRecipientIdsByAlertId(a.getId()))   // Task 125：回填選定收件人
-                .lastTriggeredAt(fresh ? a.getLastTriggeredAt() : null)
+                .lastTriggeredAt(fresh ? MarketZones.toLocal(a.getMarket(), a.getLastTriggeredAt()) : null)
                 .lastTriggeredPrice(fresh ? a.getLastTriggeredPrice() : null)
                 .lastTriggeredMaValue(fresh ? a.getLastTriggeredMaValue() : null)
                 .lastTriggeredKdValue(fresh ? a.getLastTriggeredKdValue() : null)
                 .lastTriggeredDValue(fresh ? a.getLastTriggeredDValue() : null)
-                .createdAt(a.getCreatedAt())
+                .createdAt(MarketZones.toTaipei(a.getCreatedAt()))
                 .conditionLabel(buildLabel(a, maIndicatorsForLabel(a),
                         week52RangeForLabel(a.getStockCode(), a.getMarket(), List.of(a))))
                 .kind("SINGLE")   // Task 253：前端據此把編輯 / 刪除 / 啟停分派到單一條件端點
@@ -1541,7 +1539,7 @@ public class StockAlertService {
     private StockAlertDto.Response toGroupResponse(StockAlertGroup g) {
         List<StockAlert> members = alertRepo.findByGroupIdOrderByDisplayOrderAsc(g.getId());
         String name = resolveStockName(g.getStockCode(), g.getMarket());
-        java.time.LocalDateTime cutoff = recentTradingDayCutoff(g.getMarket(), FRESHNESS_TRADING_DAYS);
+        Instant cutoff = recentTradingDayCutoff(g.getMarket(), FRESHNESS_TRADING_DAYS);
         boolean fresh = g.getLastTriggeredAt() != null
                 && (cutoff == null || !g.getLastTriggeredAt().isBefore(cutoff));
         TechnicalIndicatorService.FullIndicators ind = groupIndicatorsForLabel(g, members);
@@ -1554,12 +1552,12 @@ public class StockAlertService {
                 .purpose(g.getPurpose())
                 .active(g.getActive())
                 .recipientIds(groupRecipientRepo.findRecipientIdsByGroupId(g.getId()))
-                .lastTriggeredAt(fresh ? g.getLastTriggeredAt() : null)
+                .lastTriggeredAt(fresh ? MarketZones.toLocal(g.getMarket(), g.getLastTriggeredAt()) : null)
                 .lastTriggeredPrice(fresh ? g.getLastTriggeredPrice() : null)
                 .lastTriggeredMaValue(fresh ? g.getLastTriggeredMaValue() : null)
                 .lastTriggeredKdValue(fresh ? g.getLastTriggeredKdValue() : null)
                 .lastTriggeredDValue(fresh ? g.getLastTriggeredDValue() : null)
-                .createdAt(g.getCreatedAt())
+                .createdAt(MarketZones.toTaipei(g.getCreatedAt()))
                 .conditionLabel(String.join(" 且 ", members.stream().map(m -> buildLabel(m, ind, range)).toList()))
                 .kind("GROUP")
                 .conditions(members.stream()
@@ -1671,16 +1669,16 @@ public class StockAlertService {
      */
     public static final int FRESHNESS_TRADING_DAYS = 2;
 
-    private java.time.LocalDateTime recentTradingDayCutoff(String market, int n) {
+    private Instant recentTradingDayCutoff(String market, int n) {
         List<java.time.LocalDate> dates = historyRepo.findDistinctTradingDatesByMarket(
                 market, org.springframework.data.domain.PageRequest.of(0, n));
         if (dates.size() < n) return null;
-        return dates.get(dates.size() - 1).atStartOfDay();
+        return MarketZones.startOfDay(market, dates.get(dates.size() - 1));
     }
 
     /**
      * 觸發時間一律落在「該市場交易時段內」：
-     *  - 若 cron 偵測時剛好在交易時段內（市場時區） → 用 LocalDateTime.now()
+     *  - 若 cron 偵測時剛好在交易時段內（市場時區） → 用當下時刻
      *  - 否則（盤後 / 假日） → 退回最近一筆交易日的收盤時間（max(history.tradingDate)@close）
      * 設計目的：cron 5 分鐘採樣常在收盤後幾分鐘才偵測到當日收盤觸發，
      * 直接用 now() 會顯示 13:35 / 16:05 等盤外時間，與「到價」語意不符。
@@ -1688,7 +1686,7 @@ public class StockAlertService {
      * <p>Task 253 把參數由 {@code StockAlert} 改成 (market, stockCode) 兩個值——原本也只用到這兩個，
      * 改簽章後複合條件群組（沒有 {@code StockAlert} 可傳）能直接共用，不必複製一份平行實作。
      */
-    private LocalDateTime computeTriggeredAt(String market, String stockCode) {
+    private Instant computeTriggeredAt(String market, String stockCode) {
         ZoneId zone = com.steven.assets.util.MarketZones.resolve(market);
         LocalTime open = com.steven.assets.util.MarketZones.openTime(market);
         LocalTime close = com.steven.assets.util.MarketZones.closeTime(market);
@@ -1697,20 +1695,19 @@ public class StockAlertService {
         LocalTime nowT = nowZ.toLocalTime();
         boolean tradingDay = marketDataService.isTradingDay(market, nowZ.toLocalDate());
         if (tradingDay && !nowT.isBefore(open) && !nowT.isAfter(close)) {
-            // 交易日且在時段內：用市場時區 wall time，與其他路徑（Yahoo intraday bar, tradingDate.atTime）一致
-            return nowZ.toLocalDateTime();
+            return nowZ.toInstant();
         }
 
         return historyRepo.findMaxTradingDate(stockCode, market)
-                .map(d -> d.atTime(close))
-                .orElseGet(() -> nowZ.toLocalDateTime());
+                .map(d -> d.atTime(close).atZone(zone).toInstant())
+                .orElseGet(nowZ::toInstant);
     }
 
     /**
      * 寫入觸發歷史紀錄。5 個技術指標欄位皆無條件計算填寫（不論觸發類型），
      * 便於事後追蹤觸發當下的完整技術面狀態。保留 30 天。
      */
-    private void recordTrigger(StockAlert alert, LocalDateTime triggeredAt, BigDecimal price) {
+    private void recordTrigger(StockAlert alert, Instant triggeredAt, BigDecimal price) {
         TechnicalIndicatorService.FullIndicators ind = TechnicalIndicatorService.FullIndicators.EMPTY;
         try {
             ind = indicatorService.computeAll(alert.getStockCode(), alert.getMarket());
@@ -1753,7 +1750,7 @@ public class StockAlertService {
     @Scheduled(cron = "0 0 4 * * *", zone = "Asia/Taipei")
     @Transactional
     public void cleanupOldTriggers() {
-        LocalDateTime cutoff = LocalDateTime.now().minusDays(30);
+        Instant cutoff = Instant.now().minus(Duration.ofDays(30));
         int deleted = triggerRepo.deleteByCreatedAtBefore(cutoff);
         if (deleted > 0) log.info("清理 {} 筆 30 天前的警示觸發紀錄", deleted);
     }

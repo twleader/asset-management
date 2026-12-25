@@ -449,7 +449,8 @@ diff <(sort <該目錄>/.env) <(sort /Users/steven/Project/asset-management-main
 
 ### 服務啟動
 ```bash
-# 後端（port 8080）
+# 後端（port 8080）：先安裝共用模組 common，再啟動
+/usr/local/apache-maven/apache-maven-3.9.11/bin/mvn -f common/pom.xml install
 cd backend
 /usr/local/apache-maven/apache-maven-3.9.11/bin/mvn spring-boot:run
 
@@ -460,6 +461,13 @@ cd frontend
 # 或直接執行 vite：
 /Users/steven/.nvm/versions/node/v22.21.0/bin/node ./node_modules/.bin/vite
 ```
+
+**Maven 建置與測試從根目錄執行**，由聚合 `pom.xml` 一併建置 `common`，不需先安裝：
+```bash
+/usr/local/apache-maven/apache-maven-3.9.11/bin/mvn -f pom.xml -pl backend -am test
+```
+- 若用 `-f <服務>/pom.xml` 單獨建置 backend 或 external-materials-service，須先安裝 `common`。
+- `common` 的內容或介面變更時必須提高版本號，並同步兩個服務的依賴版本，因為所有 worktree 共用 `~/.m2`。
 
 ---
 

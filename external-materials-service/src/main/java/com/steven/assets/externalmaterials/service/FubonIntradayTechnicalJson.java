@@ -1,4 +1,4 @@
-package com.steven.assets.externalmaterials.client;
+package com.steven.assets.externalmaterials.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.steven.assets.externalmaterials.model.marketdata.FubonMarketData;

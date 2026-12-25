@@ -1,5 +1,6 @@
 package com.steven.assets.externalmaterials.service;
 
+import com.steven.assets.externalmaterials.service.port.MarketDataTransportPort;
 import org.junit.jupiter.api.Test;
 import java.time.*;
 import java.util.*;
@@ -12,7 +13,7 @@ class FubonMarketCalendarPeekTest {
         var closures = mock(TwTyphoonClosureService.class);
         var dgpa = mock(DgpaCalendarAuthority.class);
         var store = mock(StockSourceQuery.class);
-        var service = new MarketDataFetchService(store, closures, "", dgpa);
+        var service = new MarketDataFetchService(store, closures, mock(MarketDataTransportPort.class), dgpa);
         assertThat(service.peekTwHolidaysKnown(2026)).isEmpty();
         when(closures.isClosureCalendarKnown()).thenReturn(true);
         assertThat(service.peekTwHolidaysKnown(2026)).isEmpty();
@@ -31,7 +32,7 @@ class FubonMarketCalendarPeekTest {
         when(closures.closuresForYear(2026)).thenReturn(Map.of("2026-08-28", "closure"));
         var dgpa = mock(DgpaCalendarAuthority.class);
         when(dgpa.fetchHolidays(2026)).thenReturn(Optional.of(Map.of("2026-01-01", "holiday")));
-        var service = new MarketDataFetchService(mock(StockSourceQuery.class), closures, "", dgpa, clock) {
+        var service = new MarketDataFetchService(mock(StockSourceQuery.class), closures, mock(MarketDataTransportPort.class), dgpa, clock) {
             @Override Map<String, String> fetchTwHolidaysFromTwse(int year) { return Map.of(); }
         };
         service.getTwHolidaysKnown(2026);

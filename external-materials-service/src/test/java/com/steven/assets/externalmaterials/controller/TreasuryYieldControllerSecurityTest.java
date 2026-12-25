@@ -1,12 +1,10 @@
 package com.steven.assets.externalmaterials.controller;
 
-import com.steven.assets.externalmaterials.client.TreasuryYieldFetchClient;
 import com.steven.assets.externalmaterials.config.TreasuryYieldAdminFilter;
+import com.steven.assets.externalmaterials.service.TreasuryYieldService;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.util.List;
 
@@ -17,14 +15,9 @@ class TreasuryYieldControllerSecurityTest {
 
     private static final String TOKEN = "test-only-treasury-service-token";
 
-    private final TreasuryYieldFetchClient fetchClient = new TreasuryYieldFetchClient(new ObjectMapper()) {
-        @Override
-        public List<CurveBatch> fetchYear(int year) {
-            return List.of();
-        }
-    };
+    private final TreasuryYieldService service = new TreasuryYieldService(year -> List.of());
     private final MockMvc mvc = MockMvcBuilders
-            .standaloneSetup(new TreasuryYieldController(fetchClient))
+            .standaloneSetup(new TreasuryYieldController(service))
             .addFilters(new TreasuryYieldAdminFilter(TOKEN))
             .build();
 

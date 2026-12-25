@@ -17,8 +17,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -86,7 +86,7 @@ class AlertNotificationDispatcherPurposeTest {
                 .alertType("PRICE_BELOW").threshold(new BigDecimal("1000")).active(true).build();
         when(stockMasterService.resolveNameLocalOnly("2330", "台股")).thenReturn("台積電");
 
-        dispatcher.enqueue(legacy, LocalDateTime.of(2026, 10, 18, 10, 0),
+        dispatcher.enqueue(legacy, Instant.parse("2026-10-18T02:00:00Z"),
                 new BigDecimal("999"), null, null, null, null, null);
 
         Field queueField = AlertNotificationDispatcher.class.getDeclaredField("queue");
@@ -108,13 +108,13 @@ class AlertNotificationDispatcherPurposeTest {
                 .purpose("SELL").build();
         StockAlertTrigger historicalTrigger = StockAlertTrigger.builder()
                 .id(9L).alertId(7L).stockCode("2330").market("台股")
-                .purpose("BUY").triggeredAt(LocalDateTime.of(2026, 10, 16, 10, 0))
+                .purpose("BUY").triggeredAt(Instant.parse("2026-10-16T02:00:00Z"))
                 .price(new BigDecimal("999")).build();
 
         when(emailService.isEnabled()).thenReturn(true);
         when(marketDataService.isTradingDay(eq("台股"), any(LocalDate.class))).thenReturn(true);
-        when(triggerRepo.findByMarketAndTriggeredAtInDay(eq("台股"), any(LocalDateTime.class),
-                any(LocalDateTime.class))).thenReturn(List.of(historicalTrigger));
+        when(triggerRepo.findByMarketAndTriggeredAtInDay(eq("台股"), any(Instant.class),
+                any(Instant.class))).thenReturn(List.of(historicalTrigger));
         when(alertRepo.findById(7L)).thenReturn(Optional.of(currentAlert));
         when(recipientLinkRepo.findActiveTargetsByAlertId(7L))
                 .thenReturn(List.of(new AlertRecipientTarget(4L, "reader@example.com", false)));
@@ -130,5 +130,23 @@ class AlertNotificationDispatcherPurposeTest {
         assertEquals(AlertNotificationDispatcher.ResendStatus.SENT, result.status());
         assertTrue(html.getValue().contains("買進：股價低於 1000"));
         assertTrue(!html.getValue().contains("賣出：股價低於 1000"));
+        assertTrue(html.getValue().contains("2026-10-16 10:00"));
+    }
+
+    @Test
+    void resendWindowIsTheMarketLocalDay() {
+        when(emailService.isEnabled()).thenReturn(true);
+        when(marketDataService.isTradingDay(eq("美股"), any(LocalDate.class))).thenReturn(true);
+        when(triggerRepo.findByMarketAndTriggeredAtInDay(eq("美股"), any(Instant.class), any(Instant.class)))
+                .thenReturn(List.of());
+
+        dispatcher.resendLastTradingDay("美股");
+
+        ArgumentCaptor<Instant> start = ArgumentCaptor.forClass(Instant.class);
+        ArgumentCaptor<Instant> end = ArgumentCaptor.forClass(Instant.class);
+        verify(triggerRepo).findByMarketAndTriggeredAtInDay(eq("美股"), start.capture(), end.capture());
+        var from = start.getValue().atZone(java.time.ZoneId.of("America/New_York"));
+        assertEquals(java.time.LocalTime.MIDNIGHT, from.toLocalTime());
+        assertEquals(from.plusDays(1).toInstant(), end.getValue());
     }
 }

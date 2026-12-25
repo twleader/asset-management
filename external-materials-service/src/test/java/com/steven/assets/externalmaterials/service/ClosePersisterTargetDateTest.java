@@ -2,6 +2,7 @@ package com.steven.assets.externalmaterials.service;
 
 import com.steven.assets.externalmaterials.client.PriceFetchClient;
 import com.steven.assets.externalmaterials.client.TwOfficialCloseClient;
+import com.steven.assets.externalmaterials.model.marketdata.OfficialCloseData;
 import com.steven.assets.externalmaterials.model.marketdata.PriceData;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -71,11 +72,11 @@ class ClosePersisterTargetDateTest {
             return null;
         }).when(source).collectHeldStockCodes(anySet(), anySet(), anySet());
 
-        Map<String, TwOfficialCloseClient.OfficialClose> rows = new LinkedHashMap<>();
-        rows.put("2330", new TwOfficialCloseClient.OfficialClose(
+        Map<String, OfficialCloseData.OfficialClose> rows = new LinkedHashMap<>();
+        rows.put("2330", new OfficialCloseData.OfficialClose(
                 "2330", "台積電", target, new BigDecimal("1200"), new BigDecimal("1210"),
                 new BigDecimal("1195"), new BigDecimal("1205"), 1000L, StockSourceQuery.TWSE_MI_INDEX));
-        when(official.fetch(target)).thenReturn(new TwOfficialCloseClient.OfficialCloseBatch(rows, List.of()));
+        when(official.fetch(target)).thenReturn(new OfficialCloseData.OfficialCloseBatch(rows, List.of()));
         when(source.upsertVerifiedHistory(eq("2330"), eq("台股"), eq(target),
                 any(), any(), any(), any(), any(), eq(StockSourceQuery.TWSE_MI_INDEX))).thenReturn(true);
         when(source.hasTrustedTwClose("2330", target)).thenReturn(true);
@@ -149,11 +150,11 @@ class ClosePersisterTargetDateTest {
             ((Set<String>) invocation.getArgument(0)).add("2330");
             return null;
         }).when(source).collectHeldStockCodes(anySet(), anySet(), anySet());
-        TwOfficialCloseClient.OfficialClose row = new TwOfficialCloseClient.OfficialClose(
+        OfficialCloseData.OfficialClose row = new OfficialCloseData.OfficialClose(
                 "2330", "台積電", target, new BigDecimal("1200"), new BigDecimal("1210"),
                 new BigDecimal("1195"), new BigDecimal("1205"), 1000L,
                 StockSourceQuery.TWSE_MI_INDEX);
-        when(official.fetch(target)).thenReturn(new TwOfficialCloseClient.OfficialCloseBatch(
+        when(official.fetch(target)).thenReturn(new OfficialCloseData.OfficialCloseBatch(
                 Map.of("2330", row), List.of()));
         when(source.upsertVerifiedHistory(eq("2330"), eq("台股"), eq(target),
                 any(), any(), any(), any(), any(), eq(StockSourceQuery.TWSE_MI_INDEX))).thenReturn(true);

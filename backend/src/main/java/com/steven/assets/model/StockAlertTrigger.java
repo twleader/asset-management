@@ -1,10 +1,11 @@
 package com.steven.assets.model;
 
+import com.steven.assets.util.MarketZones;
 import jakarta.persistence.*;
 import lombok.*;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /**
  * 警示觸發歷史紀錄。每次警示條件成立時新增一筆，保留 30 天。
@@ -70,15 +71,12 @@ public class StockAlertTrigger {
     private String purpose = "UNSPECIFIED";
 
     /**
-     * 觸發時間，**存「該股市場」的牆鐘**（台股台北／美股紐約／英股倫敦），
-     * 由 {@code StockAlertService.computeTriggeredAt()} 寫入。
-     *
-     * <p>Requirement 53「naive 欄位一律存台北牆鐘」的**唯二例外之一**（另一個是
-     * {@code StockAlert.lastTriggeredAt}）。<b>不可納入時區校正 migration</b>。
-     * 注意同一列的 {@code createdAt} 是 JVM 牆鐘，兩者相減依市場恆為 −8h／+4h／−1h，這是預期的。
+     * 觸發的時刻，由 {@code StockAlertService.computeTriggeredAt()} 計算。
+     * 對外輸出時以 {@code MarketZones.toLocal(market, …)} 換成該股市場當地時間。
+     * 非交易時段偵測到的觸發會退回最後交易日收盤時刻，因此可能早於 {@code createdAt}。
      */
     @Column(name = "triggered_at", nullable = false)
-    private LocalDateTime triggeredAt;
+    private Instant triggeredAt;
 
     @Column(precision = 10, scale = 4)
     private BigDecimal price;
@@ -103,5 +101,5 @@ public class StockAlertTrigger {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private Instant createdAt = Instant.now();
 }

@@ -198,11 +198,11 @@ class ExportScheduleGdriveTest {
         assertThat(r.isGdriveEnabled()).isFalse();assertThat(r.getGdriveSubpath()).isEqualTo("drive");
     }
     @Test void driveSelfCheckWarningIsEphemeralAndDoesNotReplaceLastUpload() {
-        configured(1,true);var r=row(1,8);r.setGdriveLastStatus("old-upload");r.setGdriveLastRunAt(LocalDateTime.of(2026,1,1,1,0));
+        configured(1,true);var r=row(1,8);r.setGdriveLastStatus("old-upload");r.setGdriveLastRunAt(Instant.parse("2025-12-31T17:00:00Z"));
         when(check.checkLocal("GDriveOutput")).thenReturn("configuration unavailable");
         var result=service.updateForCurrentUser(1L,request(null,false,8,0,"input",true,"drive"));
         assertThat(result.gdriveSelfCheckWarning()).contains("unavailable");assertThat(r.getGdriveLastStatus()).isEqualTo("old-upload");
-        assertThat(r.getGdriveLastRunAt()).isEqualTo(LocalDateTime.of(2026,1,1,1,0));
+        assertThat(r.getGdriveLastRunAt()).isEqualTo(Instant.parse("2025-12-31T17:00:00Z"));
         assertThat(service.getForCurrentUser().gdriveSelfCheckWarning()).isNull();
         service.updateForCurrentUser(1L,request(null,false,8,0,"input",true,"drive"));verify(check,times(1)).checkLocal(anyString());
     }

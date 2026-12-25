@@ -1,4 +1,4 @@
-package com.steven.assets.externalmaterials.client;
+package com.steven.assets.externalmaterials.service;
 
 import com.steven.assets.externalmaterials.model.marketdata.FubonMarketJson;
 import com.steven.assets.externalmaterials.service.FubonIntradayTechnical;

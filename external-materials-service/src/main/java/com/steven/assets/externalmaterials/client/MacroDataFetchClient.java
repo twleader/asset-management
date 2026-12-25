@@ -4,9 +4,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.steven.assets.externalmaterials.model.marketdata.IndexDayData.DailyOhlc;
 import com.steven.assets.externalmaterials.model.marketdata.IndexDayData.DayQuote;
+import com.steven.assets.externalmaterials.model.marketdata.IndexDayData.TwseReturnIndexPoint;
 import com.steven.assets.externalmaterials.service.port.IndexChartSourcePort;
 import com.steven.assets.externalmaterials.service.port.IndexIntradaySourcePort;
-import com.steven.assets.externalmaterials.service.port.TwseIndexSourcePort;
+import com.steven.assets.externalmaterials.service.port.MacroDataSourcePort;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URI;
@@ -35,7 +36,7 @@ import org.springframework.stereotype.Component;
  */
 @Slf4j
 @Component
-public class MacroDataFetchClient implements IndexIntradaySourcePort, IndexChartSourcePort, TwseIndexSourcePort {
+public class MacroDataFetchClient implements IndexIntradaySourcePort, IndexChartSourcePort, MacroDataSourcePort {
 
     private static final ZoneId TAIPEI = ZoneId.of("Asia/Taipei");
 
@@ -93,6 +94,7 @@ public class MacroDataFetchClient implements IndexIntradaySourcePort, IndexChart
      * IMF DataMapper API。後面是 Akamai WAF；UA 設 Mozilla 或 Java-http-client 會被 403。
      * 用 curl shell-out 避免 Java TLS fingerprint 被擋。
      */
+    @Override
     public Map<Integer, BigDecimal> fetchImf(String indicator, String countryCode, int scale) throws Exception {
         ProcessBuilder pb = new ProcessBuilder(
                 "curl", "-sS", "--max-time", "20",
@@ -168,6 +170,7 @@ public class MacroDataFetchClient implements IndexIntradaySourcePort, IndexChart
      * 來源 URL 為 data.gov.tw「國民所得統計-常用資料-年」資料集列出的 XML 下載點；
      * 無 WAF，用一般 HttpClient 即可（不需 curl shell-out）。
      */
+    @Override
     public Map<String, Map<Integer, BigDecimal>> fetchDgbasNationalIncome() {
         Map<Integer, BigDecimal> growth = new LinkedHashMap<>();
         Map<Integer, BigDecimal> gdpUsd = new LinkedHashMap<>();
@@ -385,15 +388,13 @@ public class MacroDataFetchClient implements IndexIntradaySourcePort, IndexChart
         catch (NumberFormatException e) { return null; }
     }
 
-    /** TWSE 發行量加權股價報酬指數（含息）單日收盤點：tradingDate 為 ISO 日期字串。 */
-    public record TwseReturnIndexPoint(String tradingDate, BigDecimal close) {}
-
     /**
      * TWSE 發行量加權股價報酬指數（含息，MI_INDEX type=IND 日報）。
      * 打 MI_INDEX?date=YYYYMMDD&type=IND，於 tables[] 找 fields[0]=="報酬指數" 的表，
      * 於其 data[] 找第一欄=="發行量加權股價報酬指數" 的列，取「收盤指數」欄（第 2 欄，去逗號 → BigDecimal）。
      * stat!="OK" 或找不到（非交易日 / 查無資料）→ 回 null（呼叫端回 204）。
      */
+    @Override
     public TwseReturnIndexPoint fetchTwseReturnIndexDaily(LocalDate date) {
         try {
             String url = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date="
@@ -453,6 +454,7 @@ public class MacroDataFetchClient implements IndexIntradaySourcePort, IndexChart
      * API（range=10y&interval=1d）。Yahoo 用 curl 子程序避開 Java HTTP/2 fingerprint 封鎖，timestamp 依
      * exchangeTimezoneName 轉交易日，避免亞洲／歐洲指數在 UTC 午夜被錯退一天。無資料／不認得 code 回空 list。
      */
+    @Override
     public List<DailyOhlc> fetchUsIndexDaily(String indexCode) {
         if ("TPEX".equals(indexCode)) {
             return fetchTpexIndexDaily();

@@ -141,6 +141,7 @@ Edit-target → what to rebuild. **Only rebuild what changed** (don't `docker co
 | `frontend/src/**`, `frontend/package.json`, `frontend/vite.config.js`, `frontend/nginx.conf` | `frontend` | |
 | `backend/**` (Java / pom.xml / resources / liquibase changelog) | `business-services` | Liquibase auto-runs on startup — schema migrations apply during recreate |
 | `external-materials-service/**` | `external-materials-service` | |
+| `common/**` | `business-services` and `external-materials-service` | Compose passes `./common` as the named build context `common`; a bare `docker build` needs `--build-context common=./common` |
 | `fubon-broker-service/**` | `fubon-broker-service` | preserve read-only secrets and enabled flags |
 | `yuanta-broker-service/**` | `yuanta-broker-service` | preserve read-only secrets and enabled flags |
 | `bff/**` | `bff` | |

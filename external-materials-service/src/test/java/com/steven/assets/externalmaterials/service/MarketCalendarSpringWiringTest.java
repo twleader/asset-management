@@ -1,5 +1,6 @@
 package com.steven.assets.externalmaterials.service;
 
+import com.steven.assets.externalmaterials.service.port.MarketDataTransportPort;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
@@ -7,6 +8,7 @@ import java.time.LocalDate;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 class MarketCalendarSpringWiringTest {
 
@@ -15,7 +17,7 @@ class MarketCalendarSpringWiringTest {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
             DgpaCalendarAuthority dgpa = year -> Optional.empty();
             context.registerBean(MarketDataFetchService.class,
-                    () -> new MarketDataFetchService(null, null, "", dgpa));
+                    () -> new MarketDataFetchService(null, null, mock(MarketDataTransportPort.class), dgpa));
             context.register(MarketCalendar.class);
             context.refresh();
 

@@ -5,7 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /**
  * 今日股市分析（Requirement 31）設定：單列（{@code id=1}），存管理者於頁面選擇的分析模型、
@@ -46,5 +46,5 @@ public class MarketAnalysisSetting {
     private String engine;
 
     @Column(name = "updated_at", nullable = false)
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
 }

@@ -1,14 +1,14 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.NewsRow;
-import com.steven.assets.externalmaterials.client.TwseInfoFetchClient;
 import com.steven.assets.externalmaterials.model.marketdata.FxQuoteBasis;
 import com.steven.assets.externalmaterials.model.marketdata.FxRateQuote;
+import com.steven.assets.externalmaterials.model.marketdata.NewsRow;
 import com.steven.assets.externalmaterials.model.marketdata.PriceData;
 import com.steven.assets.externalmaterials.model.marketdata.StockMarketData.ClosePoint;
 import com.steven.assets.externalmaterials.model.marketdata.StockMarketData.DatedClose;
 import com.steven.assets.externalmaterials.model.marketdata.StockMarketData.IntradayPersistenceResult;
 import com.steven.assets.externalmaterials.model.marketdata.StockMarketData.IntradayQuote;
+import com.steven.assets.externalmaterials.model.marketdata.TwsePublicInfoData;
 import com.steven.assets.externalmaterials.service.port.StockMarketRepository;
 import com.steven.assets.externalmaterials.service.port.StockUniversePort;
 import java.math.BigDecimal;
@@ -420,7 +420,7 @@ public class StockSourceQuery implements StockUniversePort, StockMarketRepositor
 
     @Transactional
     public void upsertExchangeRate(String currency,LocalDate date,BigDecimal buy,BigDecimal sell,
-            com.steven.assets.externalmaterials.client.FxSourceEvidence evidence) {
+            com.steven.assets.externalmaterials.model.marketdata.FxSourceEvidence evidence) {
         if(evidence==null||!evidence.matches(currency,date,buy,sell))throw new IllegalArgumentException("FX_NATIVE_MEMBER_MISMATCH");
         String member=evidence.memberSha(currency,date,buy,sell);
         Long capture=ensureFxCapture(evidence);
@@ -429,20 +429,20 @@ public class StockSourceQuery implements StockUniversePort, StockMarketRepositor
 
     /** One immutable batch body is persisted/read back once, not repeated once per native row. */
     @Transactional
-    public void upsertExchangeRates(String currency,java.util.List<com.steven.assets.externalmaterials.client.ExchangeRateFetchClient.RateBar> rows) {
+    public void upsertExchangeRates(String currency,java.util.List<com.steven.assets.externalmaterials.model.marketdata.ExchangeRateData.RateBar> rows) {
         for(var row:rows)if(row.evidence()==null||!row.evidence().matches(currency,row.rateDate(),row.buyRate(),row.sellRate()))throw new IllegalArgumentException("FX_NATIVE_MEMBER_MISMATCH");
         java.util.Map<String,Long> captures=new java.util.HashMap<>();
         for(var row:rows){var e=row.evidence();String key=e.provider()+":"+e.sha256()+":"+e.sourceUrl()+":"+e.capturedAt();Long id=captures.computeIfAbsent(key,k->ensureFxCapture(e));upsertVerifiedFx(currency,row.rateDate(),row.buyRate(),row.sellRate(),id,e.memberSha(currency,row.rateDate(),row.buyRate(),row.sellRate()));}
     }
 
     private record FxStoredCapture(Long id,String rawBody) {}
-    private Long ensureFxCapture(com.steven.assets.externalmaterials.client.FxSourceEvidence evidence) {
+    private Long ensureFxCapture(com.steven.assets.externalmaterials.model.marketdata.FxSourceEvidence evidence) {
         jdbc.update("""
             INSERT INTO exchange_rate_source_capture(provider,rate_basis,source_url,captured_at,source_sha256,raw_body)
             VALUES(?,?,?,?,?,?) ON CONFLICT(provider,rate_basis,source_sha256,source_url,captured_at) DO NOTHING
             """,evidence.provider(),evidence.rateBasis(),evidence.sourceUrl(),java.sql.Timestamp.from(evidence.capturedAt()),evidence.sha256(),evidence.rawBody());
         FxStoredCapture stored=jdbc.queryForObject("SELECT id,raw_body FROM exchange_rate_source_capture WHERE provider=? AND rate_basis=? AND source_sha256=? AND source_url=? AND captured_at=?",(rs,i)->new FxStoredCapture(rs.getLong("id"),rs.getString("raw_body")),evidence.provider(),evidence.rateBasis(),evidence.sha256(),evidence.sourceUrl(),java.sql.Timestamp.from(evidence.capturedAt()));
-        if(stored==null||!evidence.rawBody().equals(stored.rawBody())||!evidence.sha256().equals(com.steven.assets.externalmaterials.client.FxSourceEvidence.hash(stored.rawBody())))throw new IllegalArgumentException("FX_CAPTURE_RAW_CONFLICT");
+        if(stored==null||!evidence.rawBody().equals(stored.rawBody())||!evidence.sha256().equals(com.steven.assets.externalmaterials.model.marketdata.FxSourceEvidence.hash(stored.rawBody())))throw new IllegalArgumentException("FX_CAPTURE_RAW_CONFLICT");
         return stored.id();
     }
     private void upsertVerifiedFx(String currency,LocalDate date,BigDecimal buy,BigDecimal sell,Long capture,String member) {
@@ -528,7 +528,7 @@ public class StockSourceQuery implements StockUniversePort, StockMarketRepositor
 
     /** Append one typed BFI82U observation; no UPDATE path exists by design. */
     public void appendTwseInstitutionalObservation(
-            TwseInfoFetchClient.InstitutionalObservation observation) {
+            TwsePublicInfoData.InstitutionalObservation observation) {
         if (observation == null || observation.observedAt() == null
                 || observation.provider() == null || observation.status() == null) {
             throw new IllegalArgumentException("institutional observation identity 缺漏");

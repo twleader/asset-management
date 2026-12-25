@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -66,7 +65,7 @@ public class AlertNotificationDispatcher {
 
     private final ConcurrentLinkedQueue<PendingTrigger> queue = new ConcurrentLinkedQueue<>();
 
-    public void enqueue(StockAlert alert, LocalDateTime triggeredAt, BigDecimal price,
+    public void enqueue(StockAlert alert, Instant triggeredAt, BigDecimal price,
                         BigDecimal monthlyMa, BigDecimal quarterlyMa, BigDecimal annualMa,
                         BigDecimal kValue, BigDecimal dValue) {
         try {
@@ -104,7 +103,7 @@ public class AlertNotificationDispatcher {
      * 下游 {@code groupByRecipient} 據此決定查哪一張 join 表。
      */
     public void enqueueGroup(StockAlertGroup group, String conditionLabel,
-                             LocalDateTime triggeredAt, BigDecimal price,
+                             Instant triggeredAt, BigDecimal price,
                              BigDecimal monthlyMa, BigDecimal quarterlyMa, BigDecimal annualMa,
                              BigDecimal kValue, BigDecimal dValue) {
         try {
@@ -252,7 +251,7 @@ public class AlertNotificationDispatcher {
         for (String m : markets) {
             LocalDate day = lastTradingDate(m);
             List<StockAlertTrigger> rows = triggerRepo.findByMarketAndTriggeredAtInDay(
-                    m, day.atStartOfDay(), day.plusDays(1).atStartOfDay());
+                    m, MarketZones.startOfDay(m, day), MarketZones.startOfDay(m, day.plusDays(1)));
             for (StockAlertTrigger t : rows) batch.add(toPending(t));
         }
         if (batch.isEmpty()) return new ResendResult(ResendStatus.NO_EVENTS, 0, 0);
@@ -409,7 +408,7 @@ public class AlertNotificationDispatcher {
               .append(i).append(". ").append(esc(latest.stockName))
               .append(" (").append(esc(latest.stockCode)).append(' ').append(esc(latest.market)).append(") — ")
               .append(esc(formattedPurposeConditions)).append("</div>");
-            sb.append(row("觸發時間", latest.triggeredAt == null ? "-" : TS_FMT.format(latest.triggeredAt)));
+            sb.append(row("觸發時間", latest.triggeredAt == null ? "-" : TS_FMT.format(MarketZones.toLocal(latest.market, latest.triggeredAt))));
             // 觸發股價＝觸發當下價（與圖內 legend 的「最新收盤」語意不同，故保留為文字）。
             // 月線 / 季線 / 年線 / KD 數值已全部入圖（PNG legend），文字不再重複列出。
             sb.append(row("觸發股價", formatNumber(latest.price)));
@@ -560,7 +559,7 @@ public class AlertNotificationDispatcher {
             String stockName,
             String conditionLabel,
             String purpose,
-            LocalDateTime triggeredAt,
+            Instant triggeredAt,
             BigDecimal price,
             BigDecimal monthlyMa,
             BigDecimal quarterlyMa,

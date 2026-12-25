@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.Filter;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /**
  * 交易雷達排程匯出的執行時間點（Requirement 48 追加 / Task 231）。
@@ -63,5 +63,5 @@ public class TradingRadarExportTime {
     private LocalDate lastRunDate;
 
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
 }

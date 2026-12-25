@@ -9,7 +9,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /**
  * Blogger OAuth 憑證與連接狀態（Requirement 102 / Task 366）。<b>全域單例</b>，不是 per-owner 設定——
@@ -52,7 +52,7 @@ public class BlogPublishCredential {
     private String accessToken;
 
     @Column(name = "access_token_expires_at")
-    private LocalDateTime accessTokenExpiresAt;
+    private Instant accessTokenExpiresAt;
 
     @Column(name = "refresh_token", length = 2048)
     private String refreshToken;
@@ -68,8 +68,8 @@ public class BlogPublishCredential {
 
     /** 第一次成功連接的時間；重新連接（re-consent）不覆寫此欄。 */
     @Column(name = "connected_at")
-    private LocalDateTime connectedAt;
+    private Instant connectedAt;
 
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
 }

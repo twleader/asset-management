@@ -1,8 +1,8 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.NewsRow;
 import com.steven.assets.externalmaterials.client.PriceFetchClient;
-import com.steven.assets.externalmaterials.client.PriceFetchClient.KrIntradayQuote;
+import com.steven.assets.externalmaterials.model.marketdata.NewsRow;
+import com.steven.assets.externalmaterials.model.marketdata.PriceBarData.KrIntradayQuote;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

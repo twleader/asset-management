@@ -4,13 +4,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -94,26 +94,32 @@ class MarketZonesTest {
     }
 
     @Nested
-    @DisplayName("nowLocal(market)：與市場牆鐘欄位比較的唯一入口")
-    class NowLocal {
+    @DisplayName("時刻與當地時間互換")
+    class InstantConversion {
 
         @Test
-        @DisplayName("等於該市場時區的現在（容差 5 秒）")
-        void matchesZoneNow() {
-            for (String market : new String[]{"台股", "美股", "英股"}) {
-                LocalDateTime expected = LocalDateTime.now(MarketZones.resolve(market));
-                LocalDateTime actual = MarketZones.nowLocal(market);
-                long deltaSec = Math.abs(Duration.between(expected, actual).getSeconds());
-                assertTrue(deltaSec <= 5, market + " 的 nowLocal() 偏差過大：" + deltaSec + "s");
-            }
+        @DisplayName("美股依夏令與冬令換算，英股與台股各用自己的時區")
+        void convertsByMarket() {
+            assertEquals("2026-07-15T09:35", MarketZones.toLocal("美股", Instant.parse("2026-07-15T13:35:00Z")).toString());
+            assertEquals("2026-01-15T09:35", MarketZones.toLocal("美股", Instant.parse("2026-01-15T14:35:00Z")).toString());
+            assertEquals("2026-07-15T08:00", MarketZones.toLocal("英股", Instant.parse("2026-07-15T07:00:00Z")).toString());
+            assertEquals("2026-07-15T09:00", MarketZones.toLocal("台股", Instant.parse("2026-07-15T01:00:00Z")).toString());
+            assertEquals("2026-07-15T21:35", MarketZones.toTaipei(Instant.parse("2026-07-15T13:35:00Z")).toString());
         }
 
         @Test
-        @DisplayName("台股與美股的牆鐘差 12 或 13 小時（夏令時間）")
-        void taipeiVsNewYorkOffset() {
-            long hours = Math.abs(Duration.between(
-                    MarketZones.nowLocal("美股"), MarketZones.nowLocal("台股")).toHours());
-            assertTrue(hours == 12 || hours == 13, "台北與紐約應差 12（夏令）或 13 小時，實際 " + hours);
+        @DisplayName("null 照常回 null")
+        void keepsNull() {
+            assertNull(MarketZones.toLocal("美股", null));
+            assertNull(MarketZones.toTaipei(null));
+        }
+
+        @Test
+        @DisplayName("日界依市場時區換算")
+        void startOfDayUsesMarketZone() {
+            assertEquals(Instant.parse("2026-07-15T04:00:00Z"), MarketZones.startOfDay("美股", LocalDate.of(2026, 7, 15)));
+            assertEquals(Instant.parse("2026-01-15T05:00:00Z"), MarketZones.startOfDay("美股", LocalDate.of(2026, 1, 15)));
+            assertEquals(Instant.parse("2026-07-14T16:00:00Z"), MarketZones.startOfDay("台股", LocalDate.of(2026, 7, 15)));
         }
     }
 }

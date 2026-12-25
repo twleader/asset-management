@@ -15,17 +15,24 @@ import com.steven.assets.repository.StockPriceHistoryRepository;
 import com.steven.assets.repository.StockRepository;
 import com.steven.assets.repository.TwseIndexDailyHistoryRepository;
 import com.steven.assets.repository.UsIndexDailyHistoryRepository;
+import com.steven.assets.security.CurrentRequestUser;
 import com.steven.assets.security.CurrentUserContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDate;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,8 +44,11 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -73,12 +83,16 @@ class TradingRadarServiceOwnerScopeTest {
     @Mock private FundamentalAnalysisService fundamentalAnalysisService;
     @Mock private EtfNavHistoryRepository etfNavHistoryRepo;
     @Mock private TradingRadarSnapshotStore snapshotStore;
-    @Mock private CurrentUserContext currentUserContext;
+    @Mock private CurrentRequestUser currentRequestUser;
     @Mock private DividendEventEvidenceRepository dividendEventEvidenceRepository;
     @Mock private TreasuryYieldService treasuryYieldService;
     @Mock private TradingRadarListBatchPreloader listBatchPreloader;
 
     private TradingRadarService newService() {
+        return newService(currentRequestUser);
+    }
+
+    private TradingRadarService newService(CurrentRequestUser requestUser) {
         TradingRadarService service = new TradingRadarService(
                 new TradingRadarRuleEngine(),
                 indicatorService,
@@ -101,7 +115,7 @@ class TradingRadarServiceOwnerScopeTest {
                 fundamentalAnalysisService,
                 etfNavHistoryRepo,
                 snapshotStore,
-                currentUserContext,
+                requestUser,
                 dividendEventEvidenceRepository,
                 treasuryYieldService);
         service.setListBatchPreloader(listBatchPreloader);
@@ -144,7 +158,7 @@ class TradingRadarServiceOwnerScopeTest {
     }
 
     @Test
-    void 背景重算走owner_scoped查詢且不觸碰CurrentUserContext() {
+    void 背景重算走owner_scoped查詢且不讀取請求身分() {
         stubCommon();
 
         TradingRadarDto.Response response = newService().recomputeAndStoreForOwner(7L);
@@ -154,9 +168,87 @@ class TradingRadarServiceOwnerScopeTest {
         verify(alertRepo).findDistinctStockCodeMarketByOwnerUserId(7L);
         verify(snapshotRepo, never()).findLatestWithStocks();
         verify(alertRepo, never()).findDistinctStockCodeMarket();
-        verify(currentUserContext, never()).getEffectiveUserId();
+        verify(currentRequestUser, never()).effectiveUserId();
         verify(snapshotStore).saveRecomputed(eq(7L), any());
         verify(snapshotStore, never()).save(anyLong(), any());
+    }
+
+    @AfterEach
+    void clearRequest() {
+        RequestContextHolder.resetRequestAttributes();
+    }
+
+    private static CurrentUserContext bindRequest(Long userId) {
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
+        CurrentUserContext context = new CurrentUserContext();
+        context.setEffectiveUserId(userId);
+        return context;
+    }
+
+    @Test
+    void 有請求且有身分時get保存一次快照() {
+        stubCommon();
+
+        TradingRadarDto.Response response = newService(new CurrentRequestUser(bindRequest(7L))).get();
+
+        verify(snapshotStore).save(7L, response);
+        verifyNoMoreInteractions(snapshotStore);
+    }
+
+    @Test
+    void 有請求但無身分時get不保存快照() {
+        stubCommon();
+
+        assertNotNull(newService(new CurrentRequestUser(bindRequest(null))).get());
+
+        verifyNoInteractions(snapshotStore);
+    }
+
+    @Test
+    void 背景執行緒呼叫get時不讀身分也不保存快照() throws Exception {
+        stubCommon();
+        bindRequest(7L);
+        CurrentUserContext context = mock(CurrentUserContext.class);
+        TradingRadarService service = newService(new CurrentRequestUser(context));
+
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            assertNotNull(executor.submit(() -> service.get()).get(30, TimeUnit.SECONDS));
+        }
+
+        verifyNoInteractions(context, snapshotStore);
+    }
+
+    @Test
+    void Redis寫入失敗時get仍回應() {
+        stubCommon();
+        doThrow(new IllegalStateException("redis down")).when(snapshotStore).save(anyLong(), any());
+
+        assertNotNull(newService(new CurrentRequestUser(bindRequest(7L))).get());
+
+        verify(snapshotStore).save(eq(7L), any());
+    }
+
+    @Test
+    void 讀取身分失敗時get仍回應且不保存快照() {
+        stubCommon();
+        when(currentRequestUser.effectiveUserId()).thenThrow(new IllegalStateException("scope not active"));
+
+        assertNotNull(newService().get());
+
+        verifyNoInteractions(snapshotStore);
+    }
+
+    @Test
+    void 沒有請求時背景重算仍為指定帳號保存一份快照() {
+        stubCommon();
+        CurrentUserContext context = mock(CurrentUserContext.class);
+
+        TradingRadarDto.Response response =
+                newService(new CurrentRequestUser(context)).recomputeAndStoreForOwner(7L);
+
+        verify(snapshotStore).saveRecomputed(7L, response);
+        verifyNoMoreInteractions(snapshotStore);
+        verifyNoInteractions(context);
     }
 
     /**
@@ -195,7 +287,7 @@ class TradingRadarServiceOwnerScopeTest {
         verify(alertRepo, never()).findDistinctStockCodeMarketByOwnerUserId(anyLong());
         verify(snapshotStore, never()).save(anyLong(), any());
         verify(snapshotStore, never()).saveRecomputed(anyLong(), any());
-        verify(currentUserContext, never()).getEffectiveUserId();
+        verify(currentRequestUser, never()).effectiveUserId();
     }
 
     @Test
@@ -209,7 +301,7 @@ class TradingRadarServiceOwnerScopeTest {
         verify(alertRepo).findDistinctStockCodeMarket();
         verify(snapshotStore, never()).save(anyLong(), any());
         verify(snapshotStore, never()).saveRecomputed(anyLong(), any());
-        verify(currentUserContext, never()).getEffectiveUserId();
+        verify(currentRequestUser, never()).effectiveUserId();
     }
 
     @Test
@@ -440,7 +532,7 @@ class TradingRadarServiceOwnerScopeTest {
         assertThat(service.getStockDetailForOwner(8L,"2330","台股").stock().held()).isFalse();
         assertThat(service.getStockDetailForOwner(8L,"2317","台股").stock().held()).isTrue();
         org.assertj.core.api.Assertions.assertThatThrownBy(()->service.getStockDetailForOwner(7L,"2317","台股")).isInstanceOf(IllegalArgumentException.class);
-        org.mockito.Mockito.verifyNoInteractions(currentUserContext);verify(snapshotRepo,never()).findLatestWithStocks();verify(alertRepo,never()).findDistinctStockCodeMarket();
+        org.mockito.Mockito.verifyNoInteractions(currentRequestUser);verify(snapshotRepo,never()).findLatestWithStocks();verify(alertRepo,never()).findDistinctStockCodeMarket();
     }
 
     private final class ProjectionFailingTradingRadarService extends TradingRadarService {
@@ -465,7 +557,7 @@ class TradingRadarServiceOwnerScopeTest {
                     fundamentalAnalysisService,
                     etfNavHistoryRepo,
                     snapshotStore,
-                    currentUserContext,
+                    currentRequestUser,
                     dividendEventEvidenceRepository,
                     treasuryYieldService);
             setListBatchPreloader(listBatchPreloader);

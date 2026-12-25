@@ -2,11 +2,13 @@ package com.steven.assets.model;
 
 import jakarta.persistence.*;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.steven.assets.util.TaipeiTimestampConverter;
 import lombok.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 @Entity
 @Table(name = "stock_dividend_history")
@@ -88,8 +90,10 @@ public class StockDividendHistory {
     @Column(name = "resolution_reason")
     private String resolutionReason;
 
+    /** 本 entity 會直接序列化進 SRPP 輸入包，輸出字串須維持台北時間。 */
+    @JsonSerialize(converter = TaipeiTimestampConverter.class)
     @Column(name = "updated_at", nullable = false)
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
 
     /**
      * anchorDate = {@code min(exDividendDate, exRightsDate)}（Task 357／Requirement 94）——

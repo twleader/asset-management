@@ -1,6 +1,12 @@
 # ── Stage 1: Build ──────────────────────────────────────────
 FROM maven:3.9-eclipse-temurin-25 AS builder
 
+# 共用模組不在 Maven Central，先裝進映像內的本機倉庫（context 由 docker-compose 的 common 提供）
+WORKDIR /common
+COPY --from=common pom.xml .
+COPY --from=common src ./src
+RUN mvn install -Dmaven.test.skip=true -q
+
 WORKDIR /app
 COPY pom.xml .
 RUN mvn dependency:go-offline -q

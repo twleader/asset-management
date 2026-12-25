@@ -13,7 +13,7 @@ import com.steven.assets.repository.StockPriceHistoryRepository;
 import com.steven.assets.repository.StockRepository;
 import com.steven.assets.repository.TwseIndexDailyHistoryRepository;
 import com.steven.assets.repository.UsIndexDailyHistoryRepository;
-import com.steven.assets.security.CurrentUserContext;
+import com.steven.assets.security.CurrentRequestUser;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -97,7 +97,7 @@ class TradingRadarMarketWeeklyWiringTest {
                 mock(FundamentalAnalysisService.class),
                 mock(EtfNavHistoryRepository.class),
                 mock(TradingRadarSnapshotStore.class),
-                mock(CurrentUserContext.class),
+                mock(CurrentRequestUser.class),
                 mock(DividendEventEvidenceRepository.class),
                 mock(TreasuryYieldService.class));
     }

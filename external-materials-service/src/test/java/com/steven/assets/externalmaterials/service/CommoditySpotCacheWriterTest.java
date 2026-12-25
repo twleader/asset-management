@@ -3,6 +3,7 @@ package com.steven.assets.externalmaterials.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.steven.assets.externalmaterials.client.CommodityFetchClient;
+import com.steven.assets.externalmaterials.model.marketdata.CommodityData;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -140,12 +141,12 @@ class CommoditySpotCacheWriterTest {
         assertThat(write.path("lastAdvancedAt").asText()).isEqualTo(correctionPolledAt.toString());
     }
 
-    private static CommodityFetchClient.LiveQuote quote(Instant quoteTime) {
+    private static CommodityData.LiveQuote quote(Instant quoteTime) {
         return quote(quoteTime, new BigDecimal("82.4000"));
     }
 
-    private static CommodityFetchClient.LiveQuote quote(Instant quoteTime, BigDecimal price) {
-        return new CommodityFetchClient.LiveQuote(
+    private static CommodityData.LiveQuote quote(Instant quoteTime, BigDecimal price) {
+        return new CommodityData.LiveQuote(
                 CODE, price, new BigDecimal("81.2500"), new BigDecimal("82.9900"),
                 new BigDecimal("80.7100"), LocalDate.of(2026, 8, 14), quoteTime,
                 CommodityFetchClient.PROVIDER, "https://example");

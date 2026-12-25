@@ -8,8 +8,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -67,7 +67,7 @@ public class IndexExportScheduleExecutionStore {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void complete(IndexExportScheduleCapture input, LocalDateTime completedAt,
+    public void complete(IndexExportScheduleCapture input, Instant completedAt,
                          String localStatus, String driveStatus) {
         if (input == null || input.scheduleId() == null) return;
         IndexExportSchedule schedule = scheduleRepository.findLockedByIdAndOwnerUserId(

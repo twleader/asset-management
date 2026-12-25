@@ -2,17 +2,15 @@ package com.steven.assets.externalmaterials.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.steven.assets.externalmaterials.client.EtfNavFetchClient;
-import com.steven.assets.externalmaterials.client.FubonNormalizedQuoteClient;
 import com.steven.assets.externalmaterials.model.DividendDates;
+import com.steven.assets.externalmaterials.model.marketdata.EtfNavData;
+import com.steven.assets.externalmaterials.service.port.FubonNormalizedQuotePort;
+import com.steven.assets.externalmaterials.service.port.MarketDataTransportPort;
+import com.steven.assets.externalmaterials.service.port.MarketDataTransportPort.TextResponse;
 import com.steven.assets.externalmaterials.service.port.TaiwanHolidaySourcePort;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -50,32 +48,20 @@ import org.springframework.stereotype.Service;
 @Service
 public class MarketDataFetchService implements TaiwanHolidaySourcePort {
 
-    private static final String UA =
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
-            + "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
-
-    // Yahoo crumb / quoteSummary（topHoldings）的反 bot WAF 對長 Chrome UA 一律回 429（Too Many Requests），
-    // 僅短 UA "Mozilla/5.0" 放行（v8/chart 端點則長 UA 可用）。故獨立常數只用於 crumb + quoteSummary。
-    private static final String YAHOO_UA = "Mozilla/5.0";
-
-    private final HttpClient httpClient;
+    private final MarketDataTransportPort transport;
     private final ObjectMapper mapper = new ObjectMapper();
-    private final String finmindToken;
     private final StockSourceQuery store;
     // 颱風假 / 台股臨時休市 override（Task 160）：getTwHolidays 於回傳前 union 進台股假日唯一入口。
     private final TwTyphoonClosureService typhoonClosure;
     private final DgpaCalendarAuthority dgpaCalendarAuthority;
     private final Clock clock;
-    private final ObjectProvider<FubonNormalizedQuoteClient> fubonQuotes;
+    private final ObjectProvider<FubonNormalizedQuotePort> fubonQuotes;
     @Value("${fubon.historical-backfill-only:false}")
     private boolean historicalBackfillOnly;
 
     private volatile String yahooCrumb = null;
     private volatile long yahooCrumbBlockedUntil = 0L;
     private static final long YAHOO_CRUMB_BLOCK_MS = 5 * 60 * 1000L;
-
-    // Yahoo crumb / quoteSummary 改走 curl 子程序（見 getYahooCrumb），cookie 暫存於此檔。
-    private static final String YAHOO_COOKIE_FILE = "/tmp/yahoo-cookies.txt";
 
     // ETF 成分股 12h cache（成分股每日至多變動一次，避免重複打 Yahoo 觸發 429）
     private record CachedEtfHoldings(EtfHoldingsResult result, long expiresAt) {}
@@ -108,46 +94,42 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
     @Autowired
     public MarketDataFetchService(StockSourceQuery store,
                                   TwTyphoonClosureService typhoonClosure,
-                                  @Value("${finmind.token:${FINMIND_TOKEN:}}") String finmindToken,
+                                  MarketDataTransportPort transport,
                                   DgpaCalendarAuthority dgpaCalendarAuthority,
-                                  ObjectProvider<FubonNormalizedQuoteClient> fubonQuotes) {
-        this(store, typhoonClosure, finmindToken, dgpaCalendarAuthority, Clock.systemUTC(), fubonQuotes);
+                                  ObjectProvider<FubonNormalizedQuotePort> fubonQuotes) {
+        this(store, typhoonClosure, transport, dgpaCalendarAuthority, Clock.systemUTC(), fubonQuotes);
     }
 
     /** 舊有純單元測試相容入口；正式 Spring wiring 一律使用可注入的 DGPA port。 */
     public MarketDataFetchService(StockSourceQuery store,
                                   TwTyphoonClosureService typhoonClosure,
-                                  String finmindToken) {
-        this(store, typhoonClosure, finmindToken, year -> Optional.empty(), Clock.systemUTC(), null);
+                                  MarketDataTransportPort transport) {
+        this(store, typhoonClosure, transport, year -> Optional.empty(), Clock.systemUTC(), null);
     }
 
     /** Existing tests and non-Spring callers retain this four-argument constructor. */
     public MarketDataFetchService(StockSourceQuery store, TwTyphoonClosureService typhoonClosure,
-                                  String finmindToken, DgpaCalendarAuthority dgpaCalendarAuthority) {
-        this(store, typhoonClosure, finmindToken, dgpaCalendarAuthority, Clock.systemUTC(), null);
+                                  MarketDataTransportPort transport, DgpaCalendarAuthority dgpaCalendarAuthority) {
+        this(store, typhoonClosure, transport, dgpaCalendarAuthority, Clock.systemUTC(), null);
     }
 
     MarketDataFetchService(StockSourceQuery store,
                            TwTyphoonClosureService typhoonClosure,
-                           String finmindToken,
+                           MarketDataTransportPort transport,
                            DgpaCalendarAuthority dgpaCalendarAuthority,
                            Clock clock) {
-        this(store, typhoonClosure, finmindToken, dgpaCalendarAuthority, clock, null);
+        this(store, typhoonClosure, transport, dgpaCalendarAuthority, clock, null);
     }
 
     MarketDataFetchService(StockSourceQuery store, TwTyphoonClosureService typhoonClosure,
-                           String finmindToken, DgpaCalendarAuthority dgpaCalendarAuthority,
-                           Clock clock, ObjectProvider<FubonNormalizedQuoteClient> fubonQuotes) {
+                           MarketDataTransportPort transport, DgpaCalendarAuthority dgpaCalendarAuthority,
+                           Clock clock, ObjectProvider<FubonNormalizedQuotePort> fubonQuotes) {
         this.store = store;
         this.typhoonClosure = typhoonClosure;
         this.dgpaCalendarAuthority = dgpaCalendarAuthority;
         this.clock = clock;
-        this.finmindToken = finmindToken == null ? "" : finmindToken.trim();
+        this.transport = transport;
         this.fubonQuotes = fubonQuotes;
-        this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(10))
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .build();
     }
 
     public record DividendRateResult(
@@ -244,12 +226,8 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
                 try {
                     String url = "https://www.twse.com.tw/exchangeReport/BWIBBU?response=json&date="
                             + y + "1201&stockNo=" + stockCode;
-                    HttpRequest req = HttpRequest.newBuilder().uri(URI.create(url))
-                            .timeout(Duration.ofSeconds(5))
-                            .header("User-Agent", UA)
-                            .header("Accept", "application/json, */*")
-                            .header("Accept-Encoding", "identity").GET().build();
-                    HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+                    TextResponse resp = transport.get(url, Duration.ofSeconds(5), Map.of(
+                            "Accept", "application/json, */*", "Accept-Encoding", "identity"));
                     if (resp.statusCode() != 200) continue;
                     JsonNode root = mapper.readTree(resp.body());
                     JsonNode fields = root.path("fields");
@@ -298,8 +276,7 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
             String startDate = LocalDate.now().minusYears(4).toString();
             String url = "https://api.finmindtrade.com/api/v4/data?dataset=" + dataset
                     + "&data_id=" + stockCode + "&start_date=" + startDate;
-            HttpResponse<String> resp = httpClient.send(
-                    finmindRequest(url, 10), HttpResponse.BodyHandlers.ofString());
+            TextResponse resp = transport.getFinMind(url, Duration.ofSeconds(10));
             if (resp.statusCode() != 200) {
                 log.warn("FinMind({}) {} 回應 {}", dataset, stockCode, resp.statusCode());
                 return Optional.empty();
@@ -385,12 +362,7 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
         try {
             String url = "https://query2.finance.yahoo.com/v8/finance/chart/"
                     + yahooTicker + "?interval=1d&range=1y&events=div";
-            ProcessBuilder pb = new ProcessBuilder("curl", "-s",
-                    "-H", "User-Agent: Mozilla/5.0", url);
-            pb.redirectErrorStream(true);
-            Process proc = pb.start();
-            String body = new String(proc.getInputStream().readAllBytes());
-            proc.waitFor();
+            String body = transport.fetchYahooChart(url, true);
             JsonNode result = mapper.readTree(body).path("chart").path("result").path(0);
             if (result.isMissingNode()) return Optional.empty();
             double price = result.path("meta").path("regularMarketPrice").asDouble(0);
@@ -498,8 +470,7 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
         try {
             String url = "https://api.finmindtrade.com/api/v4/data?dataset=TaiwanETFHoldings"
                     + "&data_id=" + stockCode;
-            HttpResponse<String> resp = httpClient.send(
-                    finmindRequest(url, 15), HttpResponse.BodyHandlers.ofString());
+            TextResponse resp = transport.getFinMind(url, Duration.ofSeconds(15));
             if (resp.statusCode() != 200) {
                 return new EtfHoldingsResult(stockCode, market, true, "FinMind", null,
                         "FinMind 回應 " + resp.statusCode(), List.of());
@@ -560,7 +531,7 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
         Map<String, String> map = new HashMap<>();
         // 上櫃先載、上市後載（同名時上市優先覆蓋）
         try {
-            String body = runCurl("-s", "-m", "25", "-A", UA,
+            String body = transport.fetchStockNameList(
                     "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes");
             for (JsonNode n : mapper.readTree(body)) {
                 String code = n.path("SecuritiesCompanyCode").asText("").trim();
@@ -569,7 +540,7 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
             }
         } catch (Exception e) { log.warn("TPEX 股名清單載入失敗: {}", e.getMessage()); }
         try {
-            String body = runCurl("-s", "-m", "25", "-A", UA,
+            String body = transport.fetchStockNameList(
                     "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL");
             for (JsonNode n : mapper.readTree(body)) {
                 String code = n.path("Code").asText("").trim();
@@ -598,7 +569,7 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
             String crumb = getYahooCrumb();
             String url = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/" + symbol
                     + "?modules=topHoldings&crumb=" + URLEncoder.encode(crumb, StandardCharsets.UTF_8);
-            String body = yahooApiGet(url);
+            String body = transport.fetchYahooWithCookie(url);
             JsonNode root = mapper.readTree(body);
             JsonNode result = root.path("quoteSummary").path("result");
             if (!result.isArray() || result.isEmpty()) return null;
@@ -607,7 +578,7 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
                 symbol = stockCode + ".TWO";
                 url = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/" + symbol
                         + "?modules=topHoldings&crumb=" + URLEncoder.encode(crumb, StandardCharsets.UTF_8);
-                body = yahooApiGet(url);
+                body = transport.fetchYahooWithCookie(url);
                 root = mapper.readTree(body);
                 arr = root.path("quoteSummary").path("result").get(0)
                         .path("topHoldings").path("holdings");
@@ -651,13 +622,13 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
      *
      * @param symbol 美股代號（如 VOO）
      */
-    public EtfNavFetchClient.EtfNav getUsEtfNav(String symbol) {
+    public EtfNavData.EtfNav getUsEtfNav(String symbol) {
         try {
             String crumb = getYahooCrumb();
             String url = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/" + symbol
                     + "?modules=summaryDetail,price&crumb="
                     + URLEncoder.encode(crumb, StandardCharsets.UTF_8);
-            JsonNode result = mapper.readTree(yahooApiGet(url)).path("quoteSummary").path("result");
+            JsonNode result = mapper.readTree(transport.fetchYahooWithCookie(url)).path("quoteSummary").path("result");
             if (!result.isArray() || result.isEmpty()) return null;
             JsonNode node = result.get(0);
 
@@ -676,7 +647,7 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
                 asOf = java.time.Instant.ofEpochSecond(epoch)
                         .atZone(java.time.ZoneId.of("America/New_York")).toLocalDate().toString();
             }
-            return new EtfNavFetchClient.EtfNav(symbol, "美股", nav, null, asOf, "Yahoo Finance");
+            return new EtfNavData.EtfNav(symbol, "美股", nav, null, asOf, "Yahoo Finance");
         } catch (Exception e) {
             log.warn("美股 ETF 淨值查詢失敗 {}: {}", symbol, e.getMessage());
             if (e.getMessage() != null && (e.getMessage().contains("401") || e.getMessage().contains("429"))) {
@@ -699,7 +670,7 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
             String crumb = getYahooCrumb();
             String requestUrl = canonicalUrl + "&crumb="
                     + URLEncoder.encode(crumb, StandardCharsets.UTF_8);
-            JsonNode result = mapper.readTree(yahooApiGet(requestUrl))
+            JsonNode result = mapper.readTree(transport.fetchYahooWithCookie(requestUrl))
                     .path("quoteSummary").path("result");
             if (!result.isArray()) {
                 return new YahooValuationFetch(false, null, "invalid quoteSummary response");
@@ -749,12 +720,7 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
             int range = Math.max(1, Math.min(years, 20));
             String url = "https://query2.finance.yahoo.com/v8/finance/chart/"
                     + yahooTicker + "?interval=1d&range=" + range + "y&events=div";
-            ProcessBuilder pb = new ProcessBuilder("curl", "-s",
-                    "-H", "User-Agent: Mozilla/5.0", url);
-            pb.redirectErrorStream(true);
-            Process proc = pb.start();
-            String body = new String(proc.getInputStream().readAllBytes());
-            proc.waitFor();
+            String body = transport.fetchYahooChart(url, true);
             JsonNode divs = mapper.readTree(body)
                     .path("chart").path("result").path(0).path("events").path("dividends");
             if (!divs.isObject() || divs.isEmpty()) {
@@ -791,8 +757,7 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
             String startDate = LocalDate.now().minusYears(years).toString();
             String url = "https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockDividend"
                     + "&data_id=" + stockCode + "&start_date=" + startDate;
-            HttpResponse<String> resp = httpClient.send(
-                    finmindRequest(url, 15), HttpResponse.BodyHandlers.ofString());
+            TextResponse resp = transport.getFinMind(url, Duration.ofSeconds(15));
             if (resp.statusCode() != 200) {
                 return new DividendHistoryResult(stockCode, "台股", "FinMind",
                         "FinMind 回應 " + resp.statusCode(), List.of());
@@ -1071,11 +1036,9 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
 
     Map<String, String> fetchTwHolidaysFromTwse(int year) {
         try {
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create("https://www.twse.com.tw/holidaySchedule/holidaySchedule?response=json&date=" + year))
-                    .timeout(Duration.ofSeconds(15))
-                    .header("User-Agent", UA).header("Accept", "application/json").GET().build();
-            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+            TextResponse resp = transport.get(
+                    "https://www.twse.com.tw/holidaySchedule/holidaySchedule?response=json&date=" + year,
+                    Duration.ofSeconds(15), Map.of("Accept", "application/json"));
             if (resp.statusCode() != 200) return Map.of();
             Map<String, String> holidays = parseTwseHolidayReport(year, resp.body());
             log.info("TWSE holidays fetched for {}: {} entries", year, holidays.size());
@@ -1155,7 +1118,7 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
     String fetchFubonTwName(String code) {
         if (fubonQuotes == null) return "";
         try {
-            FubonNormalizedQuoteClient client = fubonQuotes.getIfAvailable();
+            FubonNormalizedQuotePort client = fubonQuotes.getIfAvailable();
             if (client == null) return "";
             return client.fetch(List.of(code)).observations().stream()
                     .map(observation -> observation.result()).filter(r -> code.equals(r.stockCode()) && "台股".equals(r.market()))
@@ -1166,8 +1129,7 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
 
     String fetchExchangeTwName(String url, String code) {
         try {
-            HttpResponse<String> resp = httpClient.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(15))
-                    .header("User-Agent", UA).GET().build(), HttpResponse.BodyHandlers.ofString());
+            TextResponse resp = transport.get(url, Duration.ofSeconds(15), Map.of());
             if (resp.statusCode() != 200) return "";
             return parseExchangeTwName(mapper.readTree(resp.body()), code);
         } catch (Exception ignored) { }
@@ -1188,8 +1150,7 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
     String fetchYahooTwName(String ticker) {
         try {
             String url = "https://query2.finance.yahoo.com/v8/finance/chart/" + ticker + "?interval=1d&range=1d";
-            Process proc = new ProcessBuilder("curl", "-s", "-H", "User-Agent: Mozilla/5.0", url).start();
-            String body = new String(proc.getInputStream().readAllBytes()); proc.waitFor();
+            String body = transport.fetchYahooChart(url, false);
             JsonNode meta = mapper.readTree(body).path("chart").path("result").path(0).path("meta");
             return parseYahooTwName(meta, ticker);
         } catch (Exception ignored) { return ""; }
@@ -1229,12 +1190,7 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
         try {
             String url = "https://query2.finance.yahoo.com/v8/finance/chart/" + yahooTicker
                     + "?interval=1d&range=1d";
-            ProcessBuilder pb = new ProcessBuilder("curl", "-s",
-                    "-H", "User-Agent: Mozilla/5.0", url);
-            pb.redirectErrorStream(true);
-            Process proc = pb.start();
-            String body = new String(proc.getInputStream().readAllBytes());
-            proc.waitFor();
+            String body = transport.fetchYahooChart(url, true);
             JsonNode meta = mapper.readTree(body)
                     .path("chart").path("result").path(0).path("meta");
             String name = meta.path("shortName").asText("").trim();
@@ -1248,20 +1204,13 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
 
     // ─── HTTP helpers / Yahoo crumb ───────────────────────────────────────────
 
-    /**
-     * 取得 Yahoo crumb。改用 curl 子程序（而非 Java HttpClient）：Yahoo 的反 bot WAF 會依 TLS/HTTP
-     * 指紋辨識 Java HttpClient 並對 getcrumb / quoteSummary 一律回 429（同容器、同 IP 的 curl 卻正常）。
-     * 流程：fc.yahoo.com prime A1/A3 cookie 到 cookie 檔（回 404 但 Set-Cookie）→ /v1/test/getcrumb 取 crumb。
-     */
+    /** 取得 Yahoo crumb：成功值長期沿用，失敗後暫停一段時間不再嘗試。 */
     private synchronized String getYahooCrumb() throws Exception {
         if (yahooCrumb != null) return yahooCrumb;
         if (System.currentTimeMillis() < yahooCrumbBlockedUntil) {
             throw new RuntimeException("Yahoo Finance crumb negative cache 中");
         }
-        // prime cookie 到檔案（fc.yahoo.com 回 404 但帶 Set-Cookie: A1/A3）
-        runCurl("-s", "-c", YAHOO_COOKIE_FILE, "-A", YAHOO_UA, "https://fc.yahoo.com");
-        String crumb = runCurl("-s", "-b", YAHOO_COOKIE_FILE, "-A", YAHOO_UA,
-                "https://query2.finance.yahoo.com/v1/test/getcrumb").trim();
+        String crumb = transport.fetchYahooCrumb().trim();
         if (!crumb.isBlank() && !crumb.contains(" ") && crumb.length() <= 50
                 && !crumb.startsWith("{") && !crumb.contains("Too Many")) {
             yahooCrumb = crumb;
@@ -1271,51 +1220,9 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
         throw new RuntimeException("無法取得 Yahoo Finance crumb");
     }
 
-    /** 以 curl 子程序抓 Yahoo quoteSummary（帶 prime 過的 cookie 檔 + 短 UA）；回傳 response body。 */
-    private String yahooApiGet(String url) throws Exception {
-        return runCurl("-s", "-b", YAHOO_COOKIE_FILE, "-A", YAHOO_UA, url);
-    }
-
-    /** 執行 curl 並回傳 stdout（合併 stderr）。 */
-    private String runCurl(String... args) throws Exception {
-        List<String> cmd = new ArrayList<>(args.length + 1);
-        cmd.add("curl");
-        for (String a : args) cmd.add(a);
-        ProcessBuilder pb = new ProcessBuilder(cmd);
-        pb.redirectErrorStream(true);
-        Process proc = pb.start();
-        String out = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        proc.waitFor();
-        return out;
-    }
-
     private String get(String url) throws Exception {
-        HttpResponse<String> resp = httpClient.send(buildRequest(url), HttpResponse.BodyHandlers.ofString());
+        TextResponse resp = transport.getPage(url);
         if (resp.statusCode() != 200) throw new RuntimeException("HTTP " + resp.statusCode());
         return resp.body();
-    }
-
-    private HttpRequest buildRequest(String url) {
-        HttpRequest.Builder b = HttpRequest.newBuilder().uri(URI.create(url))
-                .timeout(Duration.ofSeconds(20))
-                .header("User-Agent", UA)
-                .header("Accept", "application/json, text/html, */*")
-                .header("Accept-Language", "zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7")
-                .header("Accept-Encoding", "identity")
-                .header("Referer", "https://finance.yahoo.com/");
-        return b.GET().build();
-    }
-
-    private HttpRequest finmindRequest(String url, int timeoutSec) {
-        HttpRequest.Builder b = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(timeoutSec))
-                .header("User-Agent", UA)
-                .header("Accept", "application/json")
-                .header("Accept-Encoding", "identity");
-        if (!finmindToken.isEmpty()) {
-            b.header("Authorization", "Bearer " + finmindToken);
-        }
-        return b.GET().build();
     }
 }

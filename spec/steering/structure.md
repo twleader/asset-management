@@ -10,6 +10,8 @@
 
 ```
 asset-management/
+├── pom.xml                        # Maven 聚合專案，不是各服務的 parent
+├── common/                        # backend 與 external-materials-service 共用的純 Java 計算（無 Spring、無 IO）；變更時須提高版本號
 ├── backend/                       # business-services（領域邏輯 + JPA）
 ├── bff/                           # BFF（Spring Cloud Gateway + 聚合 controller）
 ├── external-materials-service/    # 抓價 / NAV / 配息子系統

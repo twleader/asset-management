@@ -1,7 +1,7 @@
 package com.steven.assets.externalmaterials.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.steven.assets.externalmaterials.client.NewsRow;
+import com.steven.assets.externalmaterials.model.marketdata.NewsRow;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;

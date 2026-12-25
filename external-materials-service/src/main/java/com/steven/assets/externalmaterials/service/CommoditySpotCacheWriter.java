@@ -3,7 +3,7 @@ package com.steven.assets.externalmaterials.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.steven.assets.externalmaterials.client.CommodityFetchClient;
+import com.steven.assets.externalmaterials.model.marketdata.CommodityData;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -84,7 +84,7 @@ public class CommoditySpotCacheWriter {
      *       更新為本輪 {@code polledAt}，{@code status=LIVE}。</li>
      * </ul>
      */
-    public boolean applyLiveTick(CommodityFetchClient.LiveQuote quote, Instant polledAt) {
+    public boolean applyLiveTick(CommodityData.LiveQuote quote, Instant polledAt) {
         if (quote == null || quote.commodityCode() == null || quote.price() == null
                 || quote.quoteTime() == null || polledAt == null) {
             return false;

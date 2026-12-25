@@ -1,9 +1,11 @@
 package com.steven.assets.externalmaterials.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.steven.assets.externalmaterials.client.NewsFetchClient;
-import com.steven.assets.externalmaterials.client.NewsRow;
-import com.steven.assets.externalmaterials.client.TwseInfoFetchClient;
+import com.steven.assets.externalmaterials.model.marketdata.NewsRow;
+import com.steven.assets.externalmaterials.model.marketdata.TwsePublicInfoData;
+import com.steven.assets.externalmaterials.service.port.GdriveUploader;
+import com.steven.assets.externalmaterials.service.port.NewsSourcePort;
+import com.steven.assets.externalmaterials.service.port.TwsePublicInfoSourcePort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -87,8 +89,8 @@ public class NewsPoller {
      */
     private static final String DEFAULT_EXPORT_SUBPATH = "Project/SRPP/data/input";
 
-    private final NewsFetchClient newsClient;
-    private final TwseInfoFetchClient twseClient;
+    private final NewsSourcePort newsClient;
+    private final TwsePublicInfoSourcePort twseClient;
     private final MarketSnapshotFetchClient snapshotClient;
     private final KrIntradayFetchClient krIntradayClient;
     private final MaCrossSnapshotClient maCrossClient;
@@ -341,7 +343,7 @@ public class NewsPoller {
     private ManualRunResult run(String trigger) {
         List<NewsRow> rows = new ArrayList<>();
         rows.addAll(newsClient.fetchAll());
-        TwseInfoFetchClient.FetchResult twseResult = twseClient.fetchAllTyped();
+        TwsePublicInfoData.FetchResult twseResult = twseClient.fetchAllTyped();
         if (twseResult != null) {
             rows.addAll(twseResult.newsRows());
             if (twseResult.institutionalObservation() != null) {

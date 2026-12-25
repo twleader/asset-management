@@ -68,7 +68,7 @@ class IndependentAssetGainExportPostgresTest {
     @MockitoBean CurrentUserContext user;
     static final AtomicLong OWNERS=new AtomicLong(40000);
     static final LocalDate D1=LocalDate.of(2026,9,15), D2=D1.plusDays(1);
-    static final LocalDateTime COMPLETED=D2.atTime(12,0);
+    static final Instant COMPLETED=D2.atTime(12,0).atZone(ZoneId.of("Asia/Taipei")).toInstant();
     Long owner;
     @BeforeEach void setup() throws Exception {
         owner=OWNERS.incrementAndGet();when(user.hasUser()).thenReturn(true);when(user.getEffectiveUserId()).thenReturn(owner);
@@ -102,7 +102,7 @@ class IndependentAssetGainExportPostgresTest {
     Object capture(Kind k,Long id,LocalDate day){List<?> r=invokeDue(k,id,day);assertThat(r).hasSize(1);return r.getFirst();}
     List<?> invokeDue(Kind k,Long id,LocalDate day){return (List<?>)invoke(store(k),"due",id,owner,day,LocalTime.MAX);}
     Object manual(Kind k,Long id){return ((Optional<?>)invoke(store(k),"manual",id,owner)).orElseThrow();}
-    void complete(Kind k,Object input,LocalDateTime at,String local,String remote){invoke(store(k),"complete",input,at,local,remote);}
+    void complete(Kind k,Object input,Instant at,String local,String remote){invoke(store(k),"complete",input,at,local,remote);}
     void edit(Kind k,Long id,Consumer<Object> edit){tx(()->{Object row=em.find(k.model,id);edit.accept(row);return null;});}
     void scheduled(Kind k,Object capture){invoke(AopTestUtils.getUltimateTargetObject(service(k)),"runScheduled",capture);}
     void fakeWriter(Supplier<DualFormatExportWriter.DualResult> f)throws Exception{when(writer.write(anyLong(),any(Path.class),anyString(),nullable(byte[].class),nullable(byte[].class),anyBoolean(),nullable(String.class)))
@@ -154,7 +154,7 @@ class IndependentAssetGainExportPostgresTest {
     @ParameterizedTest @EnumSource(Kind.class)
     void lateD1ResultAfterD2DoesNotRollGuardOrNewerCompletionBackward(Kind k){
         Long id=seed(k,0);Object d1=capture(k,id,D1),d2=capture(k,id,D2);
-        complete(k,d2,COMPLETED,"new","drive-new");complete(k,d1,COMPLETED.minusHours(1),"old","drive-old");
+        complete(k,d2,COMPLETED,"new","drive-new");complete(k,d1,COMPLETED.minusSeconds(3600),"old","drive-old");
         var r=read(k,id);assertThat(r.get("lastRunDate")).isEqualTo(D2);assertThat(r.get("lastRunStatus")).isEqualTo("new");
         assertThat(r.get("gdriveLastStatus")).isEqualTo("drive-new");
     }
@@ -201,9 +201,9 @@ class IndependentAssetGainExportPostgresTest {
     }
     @ParameterizedTest @EnumSource(Kind.class)
     void columnLimitsAreEnforcedWithoutRollingBackDateGuard(Kind k){Long id=seed(k,0);Object c=capture(k,id,D1);
-        edit(k,id,p->set(p,"updatedAt",COMPLETED.plusHours(1)));complete(k,c,COMPLETED,"x".repeat(900),"y".repeat(900));
+        edit(k,id,p->set(p,"updatedAt",COMPLETED.plusSeconds(3600)));complete(k,c,COMPLETED,"x".repeat(900),"y".repeat(900));
         var r=read(k,id);assertThat(r.get("lastRunDate")).isEqualTo(D1);assertThat(r.get("lastRunStatus").toString()).hasSize(500);assertThat(r.get("gdriveLastStatus").toString()).hasSize(512);
-        assertThat(r.get("updatedAt")).isEqualTo(COMPLETED.plusHours(1));
+        assertThat(r.get("updatedAt")).isEqualTo(COMPLETED.plusSeconds(3600));
     }
     @ParameterizedTest @EnumSource(Kind.class)
     void deniedInitialCreateRollsBackAndDoesNotLeaveAPlaceholder(Kind k){when(drive.resolveUpdate(anyLong(),nullable(Boolean.class),nullable(String.class),anyBoolean(),nullable(String.class))).thenThrow(new AdminRequiredException("denied"));
@@ -225,7 +225,7 @@ class IndependentAssetGainExportPostgresTest {
     @ParameterizedTest @EnumSource(Kind.class)
     void separateRowsHaveNoSharedSummaryOrExecutionState(Kind k){Long first=seed(k,8),second=seed(k,9);
         Object a=capture(k,first,D2),b=capture(k,second,D2);
-        complete(k,a,COMPLETED.plusHours(1),"newer-first",null);complete(k,b,COMPLETED,"older-second",null);
+        complete(k,a,COMPLETED.plusSeconds(3600),"newer-first",null);complete(k,b,COMPLETED,"older-second",null);
         assertThat(read(k,first).get("lastRunStatus")).isEqualTo("newer-first");assertThat(read(k,second).get("lastRunStatus")).isEqualTo("older-second");
         assertThat(read(k,second).get("lastRunDate")).isEqualTo(D2);
     }

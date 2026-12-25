@@ -31,4 +31,7 @@ public final class IndexDayData {
                     date == null ? null : date.atStartOfDay(java.time.ZoneId.of("Asia/Taipei")).toInstant());
         }
     }
+
+    /** TWSE 發行量加權股價報酬指數（含息）單日收盤點：tradingDate 為 ISO 日期字串。 */
+    public record TwseReturnIndexPoint(String tradingDate, BigDecimal close) {}
 }

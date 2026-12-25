@@ -1,5 +1,6 @@
 package com.steven.assets.service;
 
+import com.steven.assets.util.MarketZones;
 import com.steven.assets.dto.AssetTransactionExportDto;
 import com.steven.assets.model.AssetTransactionExportSchedule;
 import com.steven.assets.repository.AssetTransactionExportScheduleRepository;
@@ -16,8 +17,8 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -152,7 +153,7 @@ public class AssetTransactionExportScheduleService {
             // HTTP 情境：assetTransactionsDoc() 由 TenantFilterAspect 自動 owner-scoped 到當前使用者。
             // 一次查詢取得 doc，再 render 兩種格式——兩份檔內容一致的唯一保證。
             var r = writeDual(s, ownerId, excelExportService.assetTransactionsDoc());
-            s.setLastRunAt(LocalDateTime.now(TW_ZONE));
+            s.setLastRunAt(Instant.now());
             s.setLastRunStatus(truncate(r.localStatus(), STATUS_MAX));
             applyGdriveStatus(s, r);
             settingRepo.save(s);
@@ -167,7 +168,7 @@ public class AssetTransactionExportScheduleService {
                     .jsonGdrivePath(r.jsonGdrivePath())
                     .build();
         } catch (IOException | RuntimeException e) {
-            s.setLastRunAt(LocalDateTime.now(TW_ZONE));
+            s.setLastRunAt(Instant.now());
             s.setLastRunStatus(truncate("失敗：" + e.getMessage(), STATUS_MAX));
             syncGdrive(s, null); // 本機失敗＝完全不上傳，但已啟用時仍須寫狀態欄說明原因
             settingRepo.save(s);
@@ -244,7 +245,7 @@ public class AssetTransactionExportScheduleService {
         } finally {
             // 成功或失敗都設 guard，避免命中分鐘後每 poll 重試整天。
             s.setLastRunDate(today);
-            s.setLastRunAt(LocalDateTime.now(TW_ZONE));
+            s.setLastRunAt(Instant.now());
             settingRepo.save(s);
         }
     }
@@ -298,7 +299,7 @@ public class AssetTransactionExportScheduleService {
         s.setGdriveSubpath(drive.subpath());
         // 刻意不碰 lastRun*／gdriveLastRunAt／gdriveLastStatus：那是執行結果，不是使用者設定。
         // 啟用當下的自檢結果同樣不寫那兩欄（Task 247.3.4），只走當次回應。
-        s.setUpdatedAt(LocalDateTime.now(TW_ZONE));
+        s.setUpdatedAt(Instant.now());
         return drive.selfCheckWarning();
     }
 
@@ -368,7 +369,7 @@ public class AssetTransactionExportScheduleService {
     private void applyGdriveStatus(AssetTransactionExportSchedule s,
                                    com.steven.assets.service.export.DualFormatExportWriter.DualResult r) {
         if (r.gdriveStatus() == null) return;
-        s.setGdriveLastRunAt(LocalDateTime.now(TW_ZONE));
+        s.setGdriveLastRunAt(Instant.now());
         s.setGdriveLastStatus(truncate(r.gdriveStatus(), GDRIVE_STATUS_MAX));
     }
 
@@ -399,13 +400,13 @@ public class AssetTransactionExportScheduleService {
                 .runHour(s.getRunHour())
                 .runMinute(s.getRunMinute())
                 .outputSubpath(s.getOutputSubpath())
-                .lastRunAt(s.getLastRunAt() == null ? null : s.getLastRunAt().format(TS_FMT))
+                .lastRunAt(s.getLastRunAt() == null ? null : MarketZones.toTaipei(s.getLastRunAt()).format(TS_FMT))
                 .lastRunStatus(s.getLastRunStatus())
                 // 讀取一律不驗證 Drive 子路徑：DB 值可能被繞過 API 直改，若讀取也擲例外，設定頁會 500
                 // 而使用者沒有任何入口能把它改回正常值——唯一的修正入口被自己鎖死。存檔時才驗。
                 .gdriveEnabled(s.isGdriveEnabled())
                 .gdriveSubpath(s.getGdriveSubpath())
-                .gdriveLastRunAt(s.getGdriveLastRunAt() == null ? null : s.getGdriveLastRunAt().format(TS_FMT))
+                .gdriveLastRunAt(s.getGdriveLastRunAt() == null ? null : MarketZones.toTaipei(s.getGdriveLastRunAt()).format(TS_FMT))
                 .gdriveLastStatus(s.getGdriveLastStatus())
                 .build();
     }
@@ -424,7 +425,7 @@ public class AssetTransactionExportScheduleService {
         if (!s.isGdriveEnabled()) return null;
         GdriveOutputSupport.SyncResult r =
                 gdrive.syncQuietly(s.getOwnerUserId(), s.getGdriveSubpath(), localFile);
-        s.setGdriveLastRunAt(LocalDateTime.now(TW_ZONE));
+        s.setGdriveLastRunAt(Instant.now());
         s.setGdriveLastStatus(truncate(r.status(), GDRIVE_STATUS_MAX));
         return r;
     }

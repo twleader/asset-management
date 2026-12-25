@@ -1,5 +1,6 @@
 package com.steven.assets.dto;
 
+import com.steven.assets.util.MarketZones;
 import com.steven.assets.model.AppUser;
 
 import java.time.LocalDateTime;
@@ -24,7 +25,7 @@ public class UserDto {
     ) {
         public static UserResponse from(AppUser u, boolean protectedAdmin) {
             return new UserResponse(u.getId(), u.getEmail(), u.getName(), u.getPicture(),
-                    u.getRole(), u.getStatus(), protectedAdmin, u.getCreatedAt());
+                    u.getRole(), u.getStatus(), protectedAdmin, MarketZones.toTaipei(u.getCreatedAt()));
         }
     }
 

@@ -1,15 +1,20 @@
 package com.steven.assets.externalmaterials.service;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.sql.SQLException;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -47,5 +52,20 @@ class CrawlerExportPathQueryTest {
         when(jdbc.queryForObject(anyString(), eq(Boolean.class))).thenReturn(null);
 
         assertThat(query.anyGdriveEnabled()).isFalse();
+    }
+
+    @Test
+    void 上傳時間以UTC的OffsetDateTime寫入() {
+        ArgumentCaptor<Object> args = ArgumentCaptor.forClass(Object.class);
+        OffsetDateTime before = OffsetDateTime.now(ZoneOffset.UTC);
+
+        query.recordGdriveResult("news", "成功");
+
+        verify(jdbc).update(startsWith("UPDATE crawler_export_setting"), args.capture(), args.capture(), args.capture());
+        assertThat(args.getAllValues().get(0)).isInstanceOfSatisfying(OffsetDateTime.class, at -> {
+            assertThat(at.getOffset()).isEqualTo(ZoneOffset.UTC);
+            assertThat(at).isBetween(before, OffsetDateTime.now(ZoneOffset.UTC));
+        });
+        assertThat(args.getAllValues().subList(1, 3)).containsExactly("成功", "news");
     }
 }

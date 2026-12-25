@@ -1,7 +1,7 @@
 package com.steven.assets.service;
 
+import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.List;
 
 /** Immutable execution inputs; never retain a managed aggregate across export I/O. */
@@ -17,7 +17,7 @@ public record CapturedExport(Long scheduleId, Long ownerId, Long childId, Intege
     public static String truncate(String s, int max) {
         return s == null || s.length() <= max ? s : s.substring(0, max - 1) + "…";
     }
-    public static boolean notOlder(LocalDateTime completed, LocalDateTime current) {
+    public static boolean notOlder(Instant completed, Instant current) {
         return current == null || !completed.isBefore(current);
     }
 }

@@ -15,6 +15,8 @@ echo ""
 
 # 啟動 Backend
 echo "📦 啟動 Spring Boot Backend..."
+# backend 依賴共用模組 common，先裝進本機倉庫
+mvn -q -f "$SCRIPT_DIR/common/pom.xml" install -Dmaven.test.skip=true || { echo "❌ common 建置失敗"; exit 1; }
 cd "$SCRIPT_DIR/backend"
 mvn spring-boot:run -q > /tmp/asset-backend.log 2>&1 &
 BACKEND_PID=$!
@@ -43,9 +45,6 @@ echo "║                                              ║"
 echo "║  🌐 前端界面:   http://localhost:5173        ║"
 echo "║  🔧 後端 API:   http://localhost:8080        ║"
 echo "║  🗄️  H2 Console: http://localhost:8080/h2-console ║"
-echo "║                                              ║"
-echo "║  📥 首次使用：點選「資產快照」→「匯入Excel」║"
-echo "║     選擇 ~/Downloads/資產總值.xlsx           ║"
 echo "╚══════════════════════════════════════════════╝"
 echo ""
 echo "按 Ctrl+C 停止所有服務"

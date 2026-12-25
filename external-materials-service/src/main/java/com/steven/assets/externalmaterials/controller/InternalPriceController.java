@@ -44,9 +44,9 @@ public class InternalPriceController {
     private final ClosePersister closePersister;
     private final HistoricalBackfillService historicalBackfill;
     private final ExchangeRatePoller exchangeRatePoller;
-    private final com.steven.assets.externalmaterials.client.PriceFetchClient priceFetch;
+    private final com.steven.assets.externalmaterials.service.port.IntradayBarSourcePort priceFetch;
     private final MarketDataFetchService marketData;
-    private final com.steven.assets.externalmaterials.client.MacroDataFetchClient macro;
+    private final com.steven.assets.externalmaterials.service.port.MacroDataSourcePort macro;
     private final com.steven.assets.externalmaterials.service.IntradaySessionQueryService intradaySessionQuery;
     private final com.steven.assets.externalmaterials.service.TwTyphoonClosureService typhoonClosure;
     private final com.steven.assets.externalmaterials.service.EtfNavPoller etfNavPoller;
@@ -323,9 +323,9 @@ public class InternalPriceController {
 
     /** TWSE 發行量加權股價報酬指數（含息）單日收盤；非交易日 / 查無回 204。 */
     @GetMapping("/macro/twse-return-index")
-    public org.springframework.http.ResponseEntity<com.steven.assets.externalmaterials.client.MacroDataFetchClient.TwseReturnIndexPoint>
+    public org.springframework.http.ResponseEntity<com.steven.assets.externalmaterials.model.marketdata.IndexDayData.TwseReturnIndexPoint>
         twseReturnIndex(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        com.steven.assets.externalmaterials.client.MacroDataFetchClient.TwseReturnIndexPoint point =
+        com.steven.assets.externalmaterials.model.marketdata.IndexDayData.TwseReturnIndexPoint point =
                 macro.fetchTwseReturnIndexDaily(date);
         return point == null
                 ? org.springframework.http.ResponseEntity.noContent().build()
@@ -390,7 +390,7 @@ public class InternalPriceController {
 
     /** 盤中 5 分鐘 K 線（StockAlertService 警示觸發補抓用）。 */
     @GetMapping("/intraday-5m")
-    public java.util.List<com.steven.assets.externalmaterials.client.PriceFetchClient.IntradayBar> intraday5m(
+    public java.util.List<com.steven.assets.externalmaterials.model.marketdata.PriceBarData.IntradayBar> intraday5m(
             @RequestParam String code,
             @RequestParam String market,
             @RequestParam(defaultValue = "5") int daysBack) {

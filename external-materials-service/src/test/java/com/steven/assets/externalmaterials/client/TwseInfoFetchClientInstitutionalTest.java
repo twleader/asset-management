@@ -1,5 +1,6 @@
 package com.steven.assets.externalmaterials.client;
 
+import com.steven.assets.externalmaterials.model.marketdata.TwsePublicInfoData;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -28,7 +29,7 @@ class TwseInfoFetchClientInstitutionalTest {
         Instant observedAt = Instant.parse("2026-08-07T10:10:00Z");
         String sourceUrl = "https://www.twse.com.tw/rwd/zh/fund/BFI82U?response=json&date=20260807";
 
-        TwseInfoFetchClient.InstitutionalObservation result = new TwseInfoFetchClient()
+        TwsePublicInfoData.InstitutionalObservation result = new TwseInfoFetchClient()
                 .parseInstitutionalResponse(body, observedAt, sourceUrl);
 
         assertThat(result.available()).isTrue();
@@ -48,7 +49,7 @@ class TwseInfoFetchClientInstitutionalTest {
     void unavailableResponseIsExplicitAndNeverZeroFilled() throws Exception {
         Instant observedAt = Instant.parse("2026-08-07T10:10:00Z");
 
-        TwseInfoFetchClient.InstitutionalObservation result = new TwseInfoFetchClient()
+        TwsePublicInfoData.InstitutionalObservation result = new TwseInfoFetchClient()
                 .parseInstitutionalResponse(
                         "{\"stat\":\"很抱歉，沒有符合條件的資料!\",\"data\":[]}",
                         observedAt,
@@ -70,7 +71,7 @@ class TwseInfoFetchClientInstitutionalTest {
                 ]}
                 """;
 
-        TwseInfoFetchClient.InstitutionalObservation result = new TwseInfoFetchClient()
+        TwsePublicInfoData.InstitutionalObservation result = new TwseInfoFetchClient()
                 .parseInstitutionalResponse(body, Instant.parse("2026-08-07T10:10:00Z"),
                         "https://example.invalid/BFI82U");
 

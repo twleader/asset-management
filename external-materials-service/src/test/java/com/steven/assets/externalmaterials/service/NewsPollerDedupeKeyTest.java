@@ -1,6 +1,6 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.NewsRow;
+import com.steven.assets.externalmaterials.model.marketdata.NewsRow;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 

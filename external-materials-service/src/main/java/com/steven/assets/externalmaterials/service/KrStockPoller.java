@@ -1,7 +1,7 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.PriceFetchClient;
-import com.steven.assets.externalmaterials.client.PriceFetchClient.HistoricalBar;
+import com.steven.assets.externalmaterials.model.marketdata.PriceBarData.HistoricalBar;
+import com.steven.assets.externalmaterials.service.port.KrPriceSourcePort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -34,7 +34,7 @@ public class KrStockPoller {
     /** 韓股參考個股：三星電子、SK 海力士（Yahoo symbol 加 .KS 由 PriceFetchClient 處理）。 */
     private static final List<String> KR_CODES = List.of("005930", "000660");
 
-    private final PriceFetchClient priceFetch;
+    private final KrPriceSourcePort priceFetch;
     private final StockSourceQuery store;
 
     @Value("${kr-stock.enabled:true}")

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import com.steven.assets.util.MarketZones;
 import com.steven.assets.dto.BackupDto;
 import com.steven.assets.model.BackupRecord;
 import com.steven.assets.model.BackupSetting;
@@ -13,9 +14,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.hibernate.Session;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -29,6 +32,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Instant;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -70,6 +74,7 @@ public class BackupService {
     private final BackupRecordRepository recordRepo;
     private final BackupRemoteClient remoteClient;
     private final BackupDatabaseProcess databaseProcess;
+    private final BackupFormatCutover formatCutover;
     private final ObjectMapper mapper;
     private final Path pendingDir;
     private final TransactionOperations indexTransaction;
@@ -91,8 +96,9 @@ public class BackupService {
             BackupRecordRepository recordRepo,
             BackupRemoteClient remoteClient,
             BackupDatabaseProcess databaseProcess,
+            BackupFormatCutover formatCutover,
             PlatformTransactionManager transactionManager) {
-        this(marketDataService, settingRepo, recordRepo, remoteClient, databaseProcess, DEFAULT_PENDING_DIR,
+        this(marketDataService, settingRepo, recordRepo, remoteClient, databaseProcess, formatCutover, DEFAULT_PENDING_DIR,
                 new TransactionTemplate(transactionManager));
         this.transactionManager = transactionManager;
     }
@@ -103,8 +109,9 @@ public class BackupService {
             BackupRecordRepository recordRepo,
             BackupRemoteClient remoteClient,
             BackupDatabaseProcess databaseProcess,
+            BackupFormatCutover formatCutover,
             Path pendingDir) {
-        this(marketDataService, settingRepo, recordRepo, remoteClient, databaseProcess, pendingDir,
+        this(marketDataService, settingRepo, recordRepo, remoteClient, databaseProcess, formatCutover, pendingDir,
                 TransactionOperations.withoutTransaction());
     }
 
@@ -114,9 +121,10 @@ public class BackupService {
             BackupRecordRepository recordRepo,
             BackupRemoteClient remoteClient,
             BackupDatabaseProcess databaseProcess,
+            BackupFormatCutover formatCutover,
             Path pendingDir,
             TransactionOperations indexTransaction) {
-        this(marketDataService, settingRepo, recordRepo, remoteClient, databaseProcess, pendingDir,
+        this(marketDataService, settingRepo, recordRepo, remoteClient, databaseProcess, formatCutover, pendingDir,
                 indexTransaction, () -> ZonedDateTime.now(DISPLAY_ZONE),
                 task -> Thread.ofVirtual().name("backup-daily-startup-recovery").start(task));
     }
@@ -127,6 +135,7 @@ public class BackupService {
             BackupRecordRepository recordRepo,
             BackupRemoteClient remoteClient,
             BackupDatabaseProcess databaseProcess,
+            BackupFormatCutover formatCutover,
             Path pendingDir,
             TransactionOperations indexTransaction,
             Supplier<ZonedDateTime> taipeiNow,
@@ -136,6 +145,7 @@ public class BackupService {
         this.recordRepo = recordRepo;
         this.remoteClient = remoteClient;
         this.databaseProcess = databaseProcess;
+        this.formatCutover = formatCutover;
         this.pendingDir = pendingDir;
         this.indexTransaction = indexTransaction;
         this.taipeiNow = taipeiNow;
@@ -284,7 +294,7 @@ public class BackupService {
                 .dailyRetention(DEFAULT_DAILY_RETENTION)
                 .weeklyRetention(DEFAULT_WEEKLY_RETENTION)
                 .backupEnabled(Boolean.TRUE)
-                .updatedAt(LocalDateTime.now(DISPLAY_ZONE))
+                .updatedAt(Instant.now())
                 .build()));
     }
 
@@ -313,7 +323,7 @@ public class BackupService {
         if (backupEnabled != null) {
             setting.setBackupEnabled(backupEnabled);
         }
-        setting.setUpdatedAt(LocalDateTime.now(DISPLAY_ZONE));
+        setting.setUpdatedAt(Instant.now());
 
         // Repository 自己的 transaction 在 return 前 commit；rotation 不得反轉已保存的設定。
         String intended = "manual=" + manual + ",daily=" + daily + ",weekly=" + weekly
@@ -397,6 +407,7 @@ public class BackupService {
             return null;
         }
         LocalDateTime now = current.toLocalDateTime();
+        Instant startedAt = current.toInstant();
         Path dumpFile = createPrivateDumpFile(prefix + now.format(TS_FMT) + "_");
         String filename = dumpFile.getFileName().toString();
         boolean preserveSource = false;
@@ -425,9 +436,9 @@ public class BackupService {
                                 .folder(folder)
                                 .filename(filename)
                                 .sizeBytes(size)
-                                .modifiedAt(now)
+                                .modifiedAt(startedAt)
                                 .autoPreRestore(autoPreRestore)
-                                .createdAt(now)
+                                .createdAt(startedAt)
                                 .build());
                         return BackupDto.CreateResponse.builder()
                                 .filename(filename)
@@ -734,7 +745,7 @@ public class BackupService {
                         .folder(record.getFolder())
                         .filename(record.getFilename())
                         .sizeBytes(record.getSizeBytes())
-                        .modifiedAt(record.getModifiedAt())
+                        .modifiedAt(MarketZones.toTaipei(record.getModifiedAt()))
                         .autoPreRestore(Boolean.TRUE.equals(record.getAutoPreRestore()))
                         .build())
                 .toList();
@@ -776,7 +787,7 @@ public class BackupService {
                 }
                 if (!absent.isEmpty()) requireDynamicAnchor(session, indexed, keys);
                 int inserted = 0;
-                LocalDateTime now = LocalDateTime.now(DISPLAY_ZONE);
+                Instant now = Instant.now();
                 for (RemoteBackupFile remote : collected) {
                     if (recordRepo.findByFolderAndFilename(remote.folder(), remote.filename()).isEmpty()) {
                         recordRepo.save(BackupRecord.builder()
@@ -916,10 +927,12 @@ public class BackupService {
         } catch (IllegalArgumentException unavailable) {
             throw new BackupLegacyUnavailableException();
         }
-        if (!path.active() || executeIndexTransaction(status ->
-                recordRepo.findByFolderAndFilename(folder, filename)).isEmpty()) {
+        BackupRecord source = !path.active() ? null : executeIndexTransaction(status ->
+                recordRepo.findByFolderAndFilename(folder, filename)).orElse(null);
+        if (source == null) {
             throw new BackupLegacyUnavailableException();
         }
+        requireCurrentTimestampFormat(source);
 
         // Keep the entire preflight within 570 seconds, preserving 900 + 30 for pg_restore and cleanup.
         RestorePreflight preflight = BackupWorkflowDeadline.within(Duration.ofSeconds(570), () -> {
@@ -973,6 +986,23 @@ public class BackupService {
             } catch (IOException ignored) {
                 log.warn("還原暫存檔清理失敗: {}", filename);
             }
+        }
+    }
+
+    /**
+     * 舊格式備份會把時間欄位換回無時區型別，其他服務仍在寫入時會存進錯誤時刻，因此只能離線還原。
+     * 無法確認備份時間或轉換時間時一律拒絕。
+     */
+    private void requireCurrentTimestampFormat(BackupRecord source) {
+        Instant convertedAt;
+        try {
+            convertedAt = executeIndexTransaction(status -> formatCutover.timestampsConvertedAt()).orElse(null);
+        } catch (DataAccessException | TransactionException unreadable) {
+            throw new BackupOfflineRestoreRequiredException();
+        }
+        if (convertedAt == null || source.getModifiedAt() == null
+                || source.getModifiedAt().isBefore(convertedAt)) {
+            throw new BackupOfflineRestoreRequiredException();
         }
     }
 
@@ -1057,13 +1087,13 @@ public class BackupService {
         }
     }
 
-    private static LocalDateTime parseRcloneTime(String iso) {
+    private static Instant parseRcloneTime(String iso) {
         if (iso == null || iso.isBlank()) {
             throw new IllegalArgumentException("remote timestamp missing");
         }
-        return ZonedDateTime.parse(iso).withZoneSameInstant(DISPLAY_ZONE).toLocalDateTime();
+        return ZonedDateTime.parse(iso).toInstant();
     }
 
-    private record RemoteBackupFile(String folder, String filename, long size, LocalDateTime modifiedAt) {}
+    private record RemoteBackupFile(String folder, String filename, long size, Instant modifiedAt) {}
     private record RestorePreflight(BackupDto.CreateResponse rescue, Path localFile) {}
 }

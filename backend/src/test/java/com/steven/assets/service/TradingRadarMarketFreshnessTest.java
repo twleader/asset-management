@@ -11,7 +11,7 @@ import com.steven.assets.repository.StockPriceHistoryRepository;
 import com.steven.assets.repository.StockRepository;
 import com.steven.assets.repository.TwseIndexDailyHistoryRepository;
 import com.steven.assets.repository.UsIndexDailyHistoryRepository;
-import com.steven.assets.security.CurrentUserContext;
+import com.steven.assets.security.CurrentRequestUser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -67,9 +67,9 @@ class TradingRadarMarketFreshnessTest {
     @Mock private FundamentalAnalysisService fundamentalAnalysisService;
     @Mock private EtfNavHistoryRepository etfNavHistoryRepo;
     // Task 230：get() 回應前會 fail-soft 寫一筆 per-owner Redis 快照；本測試無 request context，
-    // 該寫入路徑不會被觸發（RequestContextHolder 為 null），mock 僅供建構子。
+    // 該寫入路徑不會被觸發（CurrentRequestUser 回傳空值），mock 僅供建構子。
     @Mock private TradingRadarSnapshotStore snapshotStore;
-    @Mock private CurrentUserContext currentUserContext;
+    @Mock private CurrentRequestUser currentRequestUser;
     @Mock private DividendEventEvidenceRepository dividendEventEvidenceRepository;
     @Mock private TreasuryYieldService treasuryYieldService;
 
@@ -96,7 +96,7 @@ class TradingRadarMarketFreshnessTest {
                 fundamentalAnalysisService,
                 etfNavHistoryRepo,
                 snapshotStore,
-                currentUserContext,
+                currentRequestUser,
                 dividendEventEvidenceRepository,
                 treasuryYieldService);
     }

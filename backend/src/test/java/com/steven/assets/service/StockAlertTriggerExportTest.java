@@ -23,6 +23,7 @@ import org.mockito.quality.Strictness;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -120,10 +121,10 @@ class StockAlertTriggerExportTest {
 
         service.exportForTrigger(OWNER_A);
 
-        ArgumentCaptor<LocalDateTime> since = ArgumentCaptor.forClass(LocalDateTime.class);
+        ArgumentCaptor<Instant> since = ArgumentCaptor.forClass(Instant.class);
         verify(triggerRepo).findByOwnerAndCreatedAtAfter(eq(OWNER_A), since.capture());
         // 3 個台北日曆日＝今日 ＋ 前 2 日；刻意不是「now − 72 小時」（那會讓同一筆觸發隨匯出時刻忽隱忽現）
-        assertThat(since.getValue()).isEqualTo(today.minusDays(2).atStartOfDay());
+        assertThat(since.getValue()).isEqualTo(today.minusDays(2).atStartOfDay(TW).toInstant());
     }
 
     @Test
@@ -233,6 +234,29 @@ class StockAlertTriggerExportTest {
         assertThat(n.get("groupId").asLong()).isEqualTo(201L);
         // 分隔符字面值為「 且 」（前後各一個半形空白），與警示頁／觀察頁／email／補發四條路徑同源
         assertThat(n.get("condition").asText()).isEqualTo("K 值低於 15 且 股價低於 900");
+    }
+
+    // ===== 704.3 時間字串與 entity 改用 Instant 之前逐字相同 =====
+
+    @Test
+    void 時間字串維持市場當地與台北時間且沿用LocalDateTime的省略規則() throws Exception {
+        enabled(OWNER_A);
+        LocalDateTime[][] cases = {
+                {LocalDateTime.of(2026, 7, 15, 9, 35), LocalDateTime.of(2026, 7, 15, 21, 35, 12, 123_456_000)},
+                {LocalDateTime.of(2026, 1, 15, 16, 0), LocalDateTime.of(2026, 1, 16, 5, 5, 0, 120_000_000)},
+        };
+        when(triggerRepo.findByOwnerAndCreatedAtAfter(eq(OWNER_A), any())).thenReturn(List.of(
+                trigger(1L, 101L, null, "VOO", "美股", cases[0][0], cases[0][1]),
+                trigger(2L, 101L, null, "VOO", "美股", cases[1][0], cases[1][1])));
+        when(alertRepo.findById(101L)).thenReturn(Optional.of(alert(101L, OWNER_A, "PRICE_BELOW", "500")));
+
+        service.exportForTrigger(OWNER_A);
+
+        JsonNode rows = readJson(OWNER_A).get("triggers");
+        assertThat(rows.get(0).get("triggeredAt").asText()).isEqualTo("2026-07-15T09:35");
+        assertThat(rows.get(0).get("createdAt").asText()).isEqualTo("2026-07-15T21:35:12.123456");
+        assertThat(rows.get(1).get("triggeredAt").asText()).isEqualTo("2026-01-15T16:00");
+        assertThat(rows.get(1).get("createdAt").asText()).isEqualTo("2026-01-16T05:05:00.120");
     }
 
     // ===== 254.10.7 JSON 形狀：數值為 number、指標不足為 null =====
@@ -370,7 +394,7 @@ class StockAlertTriggerExportTest {
         verifyJsonUploads(1);
 
         // 擺一個哨兵值，代表「前一次真正成功的落點與時刻」
-        LocalDateTime sentinel = LocalDateTime.of(2026, 7, 28, 20, 30);
+        Instant sentinel = Instant.parse("2026-07-28T12:30:00Z");
         s.setGdriveLastRunAt(sentinel);
         s.setGdriveLastStatus("成功：GDriveOutput:投資理財/資產管理/舊檔.json（12345 bytes）");
 
@@ -465,12 +489,14 @@ class StockAlertTriggerExportTest {
                 .build();
     }
 
+    /** triggeredAt 以該市場當地時間、createdAt 以台北時間指定，換成時刻後放入 entity。 */
     private static StockAlertTrigger trigger(Long id, Long alertId, Long groupId, String code, String market,
                                               LocalDateTime triggeredAt, LocalDateTime createdAt) {
         return StockAlertTrigger.builder()
                 .id(id).alertId(alertId).groupId(groupId)
                 .stockCode(code).market(market)
-                .triggeredAt(triggeredAt).createdAt(createdAt)
+                .triggeredAt(triggeredAt.atZone(com.steven.assets.util.MarketZones.resolve(market)).toInstant())
+                .createdAt(createdAt.atZone(TW).toInstant())
                 .price(new BigDecimal("100.0000"))
                 .build();
     }

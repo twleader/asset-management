@@ -2,6 +2,8 @@ package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.model.marketdata.NewsRow;
+import com.steven.assets.externalmaterials.service.port.NewsSourcePort;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -37,7 +39,7 @@ import java.util.regex.Pattern;
  */
 @Slf4j
 @Component
-public class NewsFetchClient {
+public class NewsFetchClient implements NewsSourcePort {
 
     /** 玩股網 WantGoo 頭條/各分類新聞 JSON API；回 {news:[{id,headline,summary,time(epoch ms)}]}。 */
     private static final String WANTGOO_URL =
@@ -82,6 +84,7 @@ public class NewsFetchClient {
     private final ObjectMapper mapper = new ObjectMapper();
 
     /** 抓全部權威新聞來源，逐來源 graceful，回合併後的清單。 */
+    @Override
     public List<NewsRow> fetchAll() {
         List<NewsRow> out = new ArrayList<>();
         // 純財經來源（玩股網／MoneyDJ）：Task 240 起套「三條凌駕 FINANCE 的否決集」（財經軼事／發票彩券／

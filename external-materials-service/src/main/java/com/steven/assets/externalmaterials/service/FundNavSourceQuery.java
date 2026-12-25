@@ -5,8 +5,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -47,14 +48,14 @@ public class FundNavSourceQuery {
                 "SELECT id FROM fund_nav WHERE fund_code=? AND nav_date=?",
                 ps -> { ps.setString(1, fundCode); ps.setObject(2, navDate); },
                 rs -> rs.next() ? rs.getLong(1) : null);
-        Instant now = Instant.now();
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         if (existing != null) {
             jdbc.update("UPDATE fund_nav SET nav=?, source=?, fetched_at=? WHERE id=?",
-                    nav, source, java.time.LocalDateTime.ofInstant(now, java.time.ZoneOffset.UTC), existing);
+                    nav, source, now, existing);
         } else {
             jdbc.update("INSERT INTO fund_nav (fund_code, nav_date, nav, source, fetched_at) "
                     + "VALUES (?, ?, ?, ?, ?)",
-                    fundCode, navDate, nav, source, java.time.LocalDateTime.ofInstant(now, java.time.ZoneOffset.UTC));
+                    fundCode, navDate, nav, source, now);
         }
     }
 
@@ -67,14 +68,14 @@ public class FundNavSourceQuery {
                 "SELECT id FROM fund_dividend_history WHERE fund_code=? AND base_date=?",
                 ps -> { ps.setString(1, fundCode); ps.setObject(2, baseDate); },
                 rs -> rs.next() ? rs.getLong(1) : null);
-        Instant now = Instant.now();
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         if (existing != null) {
             jdbc.update("UPDATE fund_dividend_history SET amount=?, currency=?, frequency=?, fetched_at=? WHERE id=?",
-                    amount, currency, frequency, java.time.LocalDateTime.ofInstant(now, java.time.ZoneOffset.UTC), existing);
+                    amount, currency, frequency, now, existing);
         } else {
             jdbc.update("INSERT INTO fund_dividend_history (fund_code, base_date, amount, currency, frequency, fetched_at) "
                     + "VALUES (?, ?, ?, ?, ?, ?)",
-                    fundCode, baseDate, amount, currency, frequency, java.time.LocalDateTime.ofInstant(now, java.time.ZoneOffset.UTC));
+                    fundCode, baseDate, amount, currency, frequency, now);
         }
     }
 }

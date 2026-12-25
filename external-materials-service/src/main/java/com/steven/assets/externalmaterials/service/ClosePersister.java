@@ -2,11 +2,12 @@ package com.steven.assets.externalmaterials.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.steven.assets.externalmaterials.client.PriceFetchClient;
-import com.steven.assets.externalmaterials.client.TwOfficialCloseClient.OfficialClose;
-import com.steven.assets.externalmaterials.client.TwOfficialCloseClient.OfficialCloseBatch;
-import com.steven.assets.externalmaterials.client.TwOfficialCloseClient;
+import com.steven.assets.externalmaterials.model.marketdata.OfficialCloseData.OfficialClose;
+import com.steven.assets.externalmaterials.model.marketdata.OfficialCloseData.OfficialCloseBatch;
+import com.steven.assets.externalmaterials.model.marketdata.PriceBarData;
 import com.steven.assets.externalmaterials.model.marketdata.PriceData.PriceResult;
+import com.steven.assets.externalmaterials.service.port.ClosingPriceSourcePort;
+import com.steven.assets.externalmaterials.service.port.TwOfficialCloseSourcePort;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
@@ -46,12 +47,12 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class ClosePersister {
 
-    private final PriceFetchClient client;
+    private final ClosingPriceSourcePort client;
     private final StockSourceQuery source;
     private final StringRedisTemplate redis;
     private final PriceCacheWriter cacheWriter;
     private final MarketCalendar calendar;
-    private final TwOfficialCloseClient twOfficialCloseClient;
+    private final TwOfficialCloseSourcePort twOfficialCloseClient;
     private VooCompletedEvidenceProducer vooCompletedEvidenceProducer;
     private UsPriceBasisProducer usPriceBasis;
 
@@ -492,10 +493,10 @@ public class ClosePersister {
         int ok = 0, miss = 0;
         for (String code : uk) {
             try {
-                java.util.List<PriceFetchClient.HistoricalBar> bars =
+                java.util.List<PriceBarData.HistoricalBar> bars =
                         client.fetchUkHistoricalRange(code, today, today);
                 if (bars.isEmpty()) { miss++; continue; }
-                PriceFetchClient.HistoricalBar bar = bars.get(bars.size() - 1);
+                PriceBarData.HistoricalBar bar = bars.get(bars.size() - 1);
                 if (!bar.tradingDate().equals(today)) { miss++; continue; }
                 boolean wrote = source.upsertVerifiedHistory(code, "英股", today,
                         bar.open(), bar.high(), bar.low(), bar.close(), bar.volume(), YAHOO_UK_CLOSE);

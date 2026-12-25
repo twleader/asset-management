@@ -1,4 +1,4 @@
-package com.steven.assets.externalmaterials.service;
+package com.steven.assets.externalmaterials.client;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

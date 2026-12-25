@@ -1,6 +1,7 @@
 package com.steven.assets.externalmaterials.service;
 
 import com.steven.assets.externalmaterials.client.TwseInfoFetchClient;
+import com.steven.assets.externalmaterials.model.marketdata.TwsePublicInfoData;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.PreparedStatementSetter;
@@ -25,7 +26,7 @@ class MarketObservationWriterTest {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         StockSourceQuery source = new StockSourceQuery(jdbc);
         Instant observedAt = Instant.parse("2026-08-07T10:10:00Z");
-        var observation = new TwseInfoFetchClient.InstitutionalObservation(
+        var observation = new TwsePublicInfoData.InstitutionalObservation(
                 LocalDate.of(2026, 8, 7),
                 new BigDecimal("100"), new BigDecimal("-20"), new BigDecimal("15"),
                 new BigDecimal("95"), "TWSE_BFI82U", "https://example.test/BFI82U",

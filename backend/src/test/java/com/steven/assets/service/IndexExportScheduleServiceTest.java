@@ -27,8 +27,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -332,7 +332,7 @@ class IndexExportScheduleServiceTest {
         assertThat(response.gdriveStatus()).isNull();
         ArgumentCaptor<IndexExportScheduleCapture> captureArg = ArgumentCaptor.forClass(IndexExportScheduleCapture.class);
         ArgumentCaptor<String> status = ArgumentCaptor.forClass(String.class);
-        verify(store).complete(captureArg.capture(), any(LocalDateTime.class), status.capture(), eq(null));
+        verify(store).complete(captureArg.capture(), any(Instant.class), status.capture(), eq(null));
         assertThat(captureArg.getValue().attemptDate()).isNull();
         assertThat(status.getValue()).contains("SPX 成功", "TWSE 失敗").hasSizeLessThanOrEqualTo(500);
         verify(excelExportService, times(1)).indexDailyDoc(eq("SPX"), any(), any());

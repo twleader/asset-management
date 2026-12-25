@@ -2,6 +2,8 @@ package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.model.marketdata.FxSpotQuote;
+import com.steven.assets.externalmaterials.service.port.UsdTwdMarketQuoteSourcePort;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -24,7 +26,7 @@ import java.util.Optional;
  */
 @Slf4j
 @Component
-public class YahooFxFetchClient {
+public class YahooFxFetchClient implements UsdTwdMarketQuoteSourcePort {
 
     private static final String USD_TWD_URL =
             "https://query1.finance.yahoo.com/v8/finance/chart/TWD=X?interval=1d&range=5d";
@@ -32,11 +34,13 @@ public class YahooFxFetchClient {
     private final ObjectMapper mapper = new ObjectMapper();
 
     /** 取 USD/TWD 當日中間價（regularMarketPrice）；失敗回 empty。 */
+    @Override
     public Optional<BigDecimal> fetchUsdTwdMid() {
         return fetchUsdTwdQuote().map(FxSpotQuote::spotBuy);
     }
 
     /** 取 USD/TWD 中間價與 Yahoo provider timestamp。 */
+    @Override
     public Optional<FxSpotQuote> fetchUsdTwdQuote() {
         try {
             Optional<String> response = CurlProcessSupport.get(USD_TWD_URL);

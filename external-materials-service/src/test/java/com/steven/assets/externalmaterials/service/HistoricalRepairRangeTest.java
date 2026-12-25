@@ -3,7 +3,7 @@ package com.steven.assets.externalmaterials.service;
 import com.steven.assets.externalmaterials.client.CommodityFetchClient;
 import com.steven.assets.externalmaterials.client.ExchangeRateFetchClient;
 import com.steven.assets.externalmaterials.client.PriceFetchClient;
-import com.steven.assets.externalmaterials.client.PriceFetchClient.HistoricalBar;
+import com.steven.assets.externalmaterials.model.marketdata.PriceBarData.HistoricalBar;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 

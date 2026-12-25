@@ -1,10 +1,12 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.CommodityFetchClient;
-import com.steven.assets.externalmaterials.client.ExchangeRateFetchClient;
-import com.steven.assets.externalmaterials.client.PriceFetchClient;
-import com.steven.assets.externalmaterials.client.PriceFetchClient.HistoricalBar;
+import com.steven.assets.externalmaterials.model.marketdata.CommodityData;
+import com.steven.assets.externalmaterials.model.marketdata.ExchangeRateData;
 import com.steven.assets.externalmaterials.model.marketdata.FxQuoteBasis;
+import com.steven.assets.externalmaterials.model.marketdata.PriceBarData.HistoricalBar;
+import com.steven.assets.externalmaterials.service.port.CommodityPriceSourcePort;
+import com.steven.assets.externalmaterials.service.port.ExchangeRateHistorySourcePort;
+import com.steven.assets.externalmaterials.service.port.HistoricalPriceSourcePort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,9 +43,9 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class HistoricalBackfillService {
 
-    private final PriceFetchClient priceFetch;
-    private final ExchangeRateFetchClient rateFetch;
-    private final CommodityFetchClient commodityFetch;
+    private final HistoricalPriceSourcePort priceFetch;
+    private final ExchangeRateHistorySourcePort rateFetch;
+    private final CommodityPriceSourcePort commodityFetch;
     private final StockSourceQuery store;
     private final MarketDataFetchService etfFetch;
     private UsPriceBasisProducer usPriceBasis;
@@ -130,7 +132,7 @@ public class HistoricalBackfillService {
                 }
 
                 // 油價／金價十年每日收盤（Requirement 40）：無資料或最早日晚於 since 就補滿十年
-                for (String code : CommodityFetchClient.SYMBOLS.keySet()) {
+                for (String code : CommodityData.SYMBOLS.keySet()) {
                     LocalDate minDate = store.findMinCommodityDate(code).orElse(null);
                     if (minDate == null || since.isBefore(minDate)) {
                         log.info("啟動補齊 {} 收盤價 (minDate={}，補至 {})", code, minDate, since);
@@ -375,7 +377,7 @@ public class HistoricalBackfillService {
             log.info("{} 匯率原生spot批次匯入 {} 筆",currency,fetched.size());
             return fetched.size();
         }
-        for (ExchangeRateFetchClient.RateBar r : fetched) {
+        for (ExchangeRateData.RateBar r : fetched) {
             if(r.evidence()!=null)store.upsertExchangeRate(currency, r.rateDate(), r.buyRate(), r.sellRate(),r.evidence());
             else store.upsertExchangeRate(currency, r.rateDate(), r.buyRate(), r.sellRate());
             count++;
@@ -402,7 +404,7 @@ public class HistoricalBackfillService {
 
     private int upsertCommodities(String code, LocalDate since) {
         int count = 0;
-        for (CommodityFetchClient.CommodityBar b : commodityFetch.fetchRange(code, since, LocalDate.now())) {
+        for (CommodityData.CommodityBar b : commodityFetch.fetchRange(code, since, LocalDate.now())) {
             store.upsertCommodityPrice(
                     code,
                     b.priceDate(),

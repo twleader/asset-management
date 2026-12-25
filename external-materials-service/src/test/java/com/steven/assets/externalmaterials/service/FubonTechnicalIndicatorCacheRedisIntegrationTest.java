@@ -5,6 +5,7 @@ import com.steven.assets.externalmaterials.config.FubonScheduledMarketTokenFilte
 import com.steven.assets.externalmaterials.controller.FubonTechnicalIndicatorController;
 import com.steven.assets.externalmaterials.model.marketdata.FubonMarketJson;
 import com.steven.assets.externalmaterials.model.marketdata.FubonTechnicalCache;
+import com.steven.assets.externalmaterials.service.port.MarketDataTransportPort;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -168,7 +169,7 @@ class FubonTechnicalIndicatorCacheRedisIntegrationTest {
         when(closures.isClosureCalendarKnown()).thenReturn(true);
         var dgpa = mock(DgpaCalendarAuthority.class);
         var source = mock(StockSourceQuery.class);
-        var authority = new MarketDataFetchService(source, closures, "", dgpa) {
+        var authority = new MarketDataFetchService(source, closures, mock(MarketDataTransportPort.class), dgpa) {
             @Override Map<String, String> fetchTwHolidaysFromTwse(int year) {
                 throw new AssertionError("GET must never warm the authority");
             }

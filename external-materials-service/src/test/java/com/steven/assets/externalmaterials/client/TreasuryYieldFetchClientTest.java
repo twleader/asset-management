@@ -1,6 +1,7 @@
 package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.model.marketdata.TreasuryCurveData;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -33,7 +34,7 @@ class TreasuryYieldFetchClientTest {
 
         assertThat(batch.complete()).isTrue();
         assertThat(batch.provider()).isEqualTo("US_TREASURY");
-        assertThat(batch.tenors()).extracting(TreasuryYieldFetchClient.TenorQuote::tenor)
+        assertThat(batch.tenors()).extracting(TreasuryCurveData.TenorQuote::tenor)
                 .containsExactly("M3", "Y5", "Y10", "Y30");
         assertThat(value(batch, "M3")).isEqualByComparingTo("0.0000");
         assertThat(value(batch, "Y5")).isEqualByComparingTo("4.7450");
@@ -61,7 +62,7 @@ class TreasuryYieldFetchClientTest {
             throw new IllegalStateException("unexpected URL " + url);
         });
 
-        List<TreasuryYieldFetchClient.CurveBatch> batches = client.fetchYear(2025);
+        List<TreasuryCurveData.CurveBatch> batches = client.fetchYear(2025);
 
         assertThat(calls).hasSize(5); // 一次 official + 四條 Yahoo historical；不是逐 date 重抓
         assertThat(batches).hasSize(2);
@@ -71,10 +72,10 @@ class TreasuryYieldFetchClientTest {
         assertThat(official.tenors()).hasSize(3);
         assertThat(fallback.complete()).isTrue();
         assertThat(fallback.tenors()).hasSize(4);
-        assertThat(fallback.tenors()).extracting(TreasuryYieldFetchClient.TenorQuote::sourceUrl)
+        assertThat(fallback.tenors()).extracting(TreasuryCurveData.TenorQuote::sourceUrl)
                 .allMatch(url -> url.contains("query2.finance.yahoo.com/v8/finance/chart/%5E"));
         assertThat(new HashSet<>(fallback.tenors().stream()
-                .map(TreasuryYieldFetchClient.TenorQuote::sourceUrl).toList())).hasSize(4);
+                .map(TreasuryCurveData.TenorQuote::sourceUrl).toList())).hasSize(4);
         assertThat(fallback.tenors()).allMatch(q -> q.sourceUrl().contains(switch (q.tenor()) {
             case "M3" -> "IRX";
             case "Y5" -> "FVX";
@@ -122,7 +123,7 @@ class TreasuryYieldFetchClientTest {
         return new TreasuryYieldFetchClient(new ObjectMapper(), CLOCK, transport);
     }
 
-    private static BigDecimal value(TreasuryYieldFetchClient.CurveBatch batch, String tenor) {
+    private static BigDecimal value(TreasuryCurveData.CurveBatch batch, String tenor) {
         return batch.tenors().stream().filter(q -> tenor.equals(q.tenor())).findFirst().orElseThrow().yieldPercent();
     }
 

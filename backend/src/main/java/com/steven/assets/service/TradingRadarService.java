@@ -21,7 +21,7 @@ import com.steven.assets.repository.StockPriceHistoryRepository;
 import com.steven.assets.repository.StockRepository;
 import com.steven.assets.repository.TwseIndexDailyHistoryRepository;
 import com.steven.assets.repository.UsIndexDailyHistoryRepository;
-import com.steven.assets.security.CurrentUserContext;
+import com.steven.assets.security.CurrentRequestUser;
 import com.steven.assets.service.srpp.report.VooCompletedEvidence;
 import com.steven.assets.security.UnauthenticatedException;
 import com.steven.assets.util.MarketZones;
@@ -30,7 +30,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
-import org.springframework.web.context.request.RequestContextHolder;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -137,7 +136,7 @@ public class TradingRadarService {
     private final EtfNavHistoryRepository etfNavHistoryRepo;
     private final EtfNavObservationRepository etfNavObservationRepository;
     private final TradingRadarSnapshotStore snapshotStore;
-    private final CurrentUserContext currentUserContext;
+    private final CurrentRequestUser currentRequestUser;
     private final DividendEventEvidenceRepository dividendEventEvidenceRepository;
     private final TreasuryYieldService treasuryYieldService;
     private final TradingRadarMarketFeaturePort marketFeaturePort;
@@ -177,14 +176,14 @@ public class TradingRadarService {
             FundamentalAnalysisService fundamentalAnalysisService,
             EtfNavHistoryRepository etfNavHistoryRepo,
             TradingRadarSnapshotStore snapshotStore,
-            CurrentUserContext currentUserContext,
+            CurrentRequestUser currentRequestUser,
             DividendEventEvidenceRepository dividendEventEvidenceRepository,
             TreasuryYieldService treasuryYieldService) {
         this(ruleEngine, indicatorService, adjustedPriceService, assembler, assetClassifier,
                 twseRepo, usIndexDailyHistoryRepo, priceHistoryRepo, dividendHistoryRepo,
                 priceQueryService, taiexDisplayPriceService, snapshotRepo, alertRepo, stockRepo,
                 marketDataService, marketContextService, fundamentalAnalysisService,
-                etfNavHistoryRepo, snapshotStore, currentUserContext,
+                etfNavHistoryRepo, snapshotStore, currentRequestUser,
                 dividendEventEvidenceRepository, treasuryYieldService, null, null, null);
     }
 
@@ -208,7 +207,7 @@ public class TradingRadarService {
             FundamentalAnalysisService fundamentalAnalysisService,
             EtfNavHistoryRepository etfNavHistoryRepo,
             TradingRadarSnapshotStore snapshotStore,
-            CurrentUserContext currentUserContext,
+            CurrentRequestUser currentRequestUser,
             DividendEventEvidenceRepository dividendEventEvidenceRepository,
             TreasuryYieldService treasuryYieldService,
             TradingRadarMarketFeaturePort marketFeaturePort,
@@ -217,7 +216,7 @@ public class TradingRadarService {
                 twseRepo, usIndexDailyHistoryRepo, priceHistoryRepo, dividendHistoryRepo,
                 priceQueryService, taiexDisplayPriceService, snapshotRepo, alertRepo, stockRepo,
                 marketDataService, marketContextService, fundamentalAnalysisService,
-                etfNavHistoryRepo, snapshotStore, currentUserContext,
+                etfNavHistoryRepo, snapshotStore, currentRequestUser,
                 dividendEventEvidenceRepository, treasuryYieldService, marketFeaturePort,
                 bondYieldBetaEvidencePort, null, null);
     }
@@ -242,7 +241,7 @@ public class TradingRadarService {
             FundamentalAnalysisService fundamentalAnalysisService,
             EtfNavHistoryRepository etfNavHistoryRepo,
             TradingRadarSnapshotStore snapshotStore,
-            CurrentUserContext currentUserContext,
+            CurrentRequestUser currentRequestUser,
             DividendEventEvidenceRepository dividendEventEvidenceRepository,
             TreasuryYieldService treasuryYieldService,
             TradingRadarMarketFeaturePort marketFeaturePort,
@@ -252,7 +251,7 @@ public class TradingRadarService {
                 twseRepo, usIndexDailyHistoryRepo, priceHistoryRepo, dividendHistoryRepo,
                 priceQueryService, taiexDisplayPriceService, snapshotRepo, alertRepo, stockRepo,
                 marketDataService, marketContextService, fundamentalAnalysisService,
-                etfNavHistoryRepo, snapshotStore, currentUserContext,
+                etfNavHistoryRepo, snapshotStore, currentRequestUser,
                 dividendEventEvidenceRepository, treasuryYieldService, marketFeaturePort,
                 bondYieldBetaEvidencePort, stockStyleThresholdProvider, null, null, null);
     }
@@ -278,7 +277,7 @@ public class TradingRadarService {
             FundamentalAnalysisService fundamentalAnalysisService,
             EtfNavHistoryRepository etfNavHistoryRepo,
             TradingRadarSnapshotStore snapshotStore,
-            CurrentUserContext currentUserContext,
+            CurrentRequestUser currentRequestUser,
             DividendEventEvidenceRepository dividendEventEvidenceRepository,
             TreasuryYieldService treasuryYieldService,
             TradingRadarMarketFeaturePort marketFeaturePort,
@@ -289,7 +288,7 @@ public class TradingRadarService {
                 twseRepo, usIndexDailyHistoryRepo, priceHistoryRepo, dividendHistoryRepo,
                 priceQueryService, taiexDisplayPriceService, snapshotRepo, alertRepo, stockRepo,
                 marketDataService, marketContextService, fundamentalAnalysisService, etfNavHistoryRepo,
-                snapshotStore, currentUserContext, dividendEventEvidenceRepository, treasuryYieldService,
+                snapshotStore, currentRequestUser, dividendEventEvidenceRepository, treasuryYieldService,
                 marketFeaturePort, bondYieldBetaEvidencePort, stockStyleThresholdProvider,
                 etfNavObservationRepository, null, null);
     }
@@ -315,7 +314,7 @@ public class TradingRadarService {
             FundamentalAnalysisService fundamentalAnalysisService,
             EtfNavHistoryRepository etfNavHistoryRepo,
             TradingRadarSnapshotStore snapshotStore,
-            CurrentUserContext currentUserContext,
+            CurrentRequestUser currentRequestUser,
             DividendEventEvidenceRepository dividendEventEvidenceRepository,
             TreasuryYieldService treasuryYieldService,
             TradingRadarMarketFeaturePort marketFeaturePort,
@@ -343,7 +342,7 @@ public class TradingRadarService {
         this.fundamentalAnalysisService = fundamentalAnalysisService;
         this.etfNavHistoryRepo = etfNavHistoryRepo;
         this.snapshotStore = snapshotStore;
-        this.currentUserContext = currentUserContext;
+        this.currentRequestUser = currentRequestUser;
         this.dividendEventEvidenceRepository = dividendEventEvidenceRepository;
         this.treasuryYieldService = treasuryYieldService;
         this.marketFeaturePort = marketFeaturePort;
@@ -611,9 +610,7 @@ public class TradingRadarService {
 
         // Requirement 48：每次頁面計算把結果存為 per-owner Redis 快照供匯出（fail-soft、僅登入的 HTTP 請求）。
         try {
-            if (RequestContextHolder.getRequestAttributes() != null && currentUserContext.hasUser()) {
-                snapshotStore.save(currentUserContext.getEffectiveUserId(), response);
-            }
+            currentRequestUser.effectiveUserId().ifPresent(ownerId -> snapshotStore.save(ownerId, response));
         } catch (Exception e) {
             log.warn("交易雷達快照寫入失敗（不影響頁面）：{}", e.toString());
         }
@@ -783,9 +780,7 @@ public class TradingRadarService {
     }
 
     private List<Target> ownerTargets(Set<String> skipped) {
-        if (!currentUserContext.hasUser()) throw new UnauthenticatedException();
-        Long owner = currentUserContext.getEffectiveUserId();
-        if (owner == null) throw new UnauthenticatedException();
+        Long owner = currentRequestUser.effectiveUserId().orElseThrow(UnauthenticatedException::new);
         Map<String, Target> targets = new LinkedHashMap<>();
         loadLatestHoldings(targets, skipped, owner);
         loadWatchList(targets, skipped, owner);
@@ -998,7 +993,7 @@ public class TradingRadarService {
     }
 
     /**
-     * 背景產檔前的重算（Task 260）：顯式 owner、不觸碰 request-scoped 的 CurrentUserContext，
+     * 背景產檔前的重算（Task 260）：顯式 owner、不讀取請求狀態，
      * 重算後 append 一筆快照供當日匯出。
      */
     @Transactional(readOnly = true)
@@ -1013,7 +1008,7 @@ public class TradingRadarService {
      *
      * @param ownerId {@code null} 代表走 request-scoped {@code ownerFilter}（HTTP 路徑，
      *                無 owner 查詢方法）；非 null 代表顯式 owner 查詢（背景路徑，owner-scoped
-     *                查詢方法），不得依賴 {@link CurrentUserContext}。
+     *                查詢方法），不得依賴 {@link CurrentRequestUser}。
      */
     private TradingRadarDto.Response assemble(Long ownerId) {
         return assemble(ownerId, Instant.now());

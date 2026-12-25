@@ -11,8 +11,6 @@ import org.springframework.stereotype.Service;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -36,7 +34,6 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class BlogOAuthService {
 
-    private static final ZoneId TAIPEI = ZoneId.of("Asia/Taipei");
     private static final java.time.Duration STATE_TTL = java.time.Duration.ofMinutes(10);
     private static final String AUTH_BASE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
     private static final String TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -190,15 +187,15 @@ public class BlogOAuthService {
                 .orElseGet(() -> BlogPublishCredential.builder().id(1L).build());
         cred.setBlogId(blogId);
         cred.setAccessToken(accessToken);
-        cred.setAccessTokenExpiresAt(LocalDateTime.now(TAIPEI).plusSeconds(expiresIn));
+        cred.setAccessTokenExpiresAt(Instant.now().plusSeconds(expiresIn));
         cred.setRefreshToken(refreshToken);
         cred.setAccountLabel(displayName);
         cred.setBlogUrl(BLOG_URL);
         cred.setNeedsReconnect(false);
         if (cred.getConnectedAt() == null) {
-            cred.setConnectedAt(LocalDateTime.now(TAIPEI));
+            cred.setConnectedAt(Instant.now());
         }
-        cred.setUpdatedAt(LocalDateTime.now(TAIPEI));
+        cred.setUpdatedAt(Instant.now());
         credentialRepo.save(cred);
 
         return new CallbackResult(true, null);
@@ -239,8 +236,8 @@ public class BlogOAuthService {
         if (cred.isNeedsReconnect()) {
             throw new IllegalStateException("Blogger 授權已失效，請於設定頁重新連接");
         }
-        LocalDateTime expiresAt = cred.getAccessTokenExpiresAt();
-        if (expiresAt != null && expiresAt.isAfter(LocalDateTime.now(TAIPEI).plusSeconds(60))) {
+        Instant expiresAt = cred.getAccessTokenExpiresAt();
+        if (expiresAt != null && expiresAt.isAfter(Instant.now().plusSeconds(60))) {
             return cred.getAccessToken();
         }
 
@@ -276,7 +273,7 @@ public class BlogOAuthService {
         String newAccessToken = json.path("access_token").asText(null);
         long expiresIn = json.path("expires_in").isMissingNode() ? 3600L : json.path("expires_in").asLong(3600L);
         cred.setAccessToken(newAccessToken);
-        cred.setAccessTokenExpiresAt(LocalDateTime.now(TAIPEI).plusSeconds(expiresIn));
+        cred.setAccessTokenExpiresAt(Instant.now().plusSeconds(expiresIn));
         // Google 的 refresh grant 回應通常不含 refresh_token；缺漏時保留原值，不得整包覆寫成 null。
         String newRefreshToken = json.path("refresh_token").asText(null);
         if (newRefreshToken != null && !newRefreshToken.isBlank()) {

@@ -19,7 +19,7 @@ import lombok.Setter;
 import org.hibernate.annotations.Filter;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -64,7 +64,7 @@ public class ExchangeRateExportSchedule {
     private LocalDate lastRunDate;
 
     @Column(name = "last_run_at")
-    private LocalDateTime lastRunAt;
+    private Instant lastRunAt;
 
     @Column(name = "last_run_status", length = 500)
     private String lastRunStatus;
@@ -80,11 +80,11 @@ public class ExchangeRateExportSchedule {
     private String gdriveSubpath;
 
     @Column(name = "gdrive_last_run_at")
-    private LocalDateTime gdriveLastRunAt;
+    private Instant gdriveLastRunAt;
 
     @Column(name = "gdrive_last_status", length = 512)
     private String gdriveLastStatus;
 
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
 }

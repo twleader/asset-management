@@ -2,7 +2,10 @@ package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.model.marketdata.OfficialCloseData.OfficialClose;
+import com.steven.assets.externalmaterials.model.marketdata.OfficialCloseData.OfficialCloseBatch;
 import com.steven.assets.externalmaterials.service.StockSourceQuery;
+import com.steven.assets.externalmaterials.service.port.TwOfficialCloseSourcePort;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -18,7 +21,7 @@ import java.util.Map;
 /** 以指定交易日抓取 TWSE／TPEx 官方全市場日收盤。 */
 @Slf4j
 @Component
-public class TwOfficialCloseClient {
+public class TwOfficialCloseClient implements TwOfficialCloseSourcePort {
 
     static final String TWSE_URL =
             "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=%s&type=ALLBUT0999&response=json";
@@ -36,28 +39,7 @@ public class TwOfficialCloseClient {
         this.curl = curl;
     }
 
-    public record OfficialClose(
-            String code,
-            String name,
-            LocalDate tradingDate,
-            BigDecimal open,
-            BigDecimal high,
-            BigDecimal low,
-            BigDecimal close,
-            Long volume,
-            String source
-    ) {}
-
-    public record OfficialCloseBatch(
-            Map<String, OfficialClose> rows,
-            List<String> sourceFailures
-    ) {
-        public OfficialCloseBatch {
-            rows = Collections.unmodifiableMap(new LinkedHashMap<>(rows));
-            sourceFailures = List.copyOf(sourceFailures);
-        }
-    }
-
+    @Override
     public OfficialCloseBatch fetch(LocalDate targetDate) {
         LinkedHashMap<String, OfficialClose> rows = new LinkedHashMap<>();
         List<String> failures = new ArrayList<>();

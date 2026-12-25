@@ -1,5 +1,6 @@
 package com.steven.assets.util;
 
+import java.time.Instant;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -43,9 +44,19 @@ public final class MarketZones {
         return LocalDate.now(resolve(market));
     }
 
-    /** 該市場時區的「現在」（牆鐘）。與 {@code lastTriggeredAt} / {@code triggeredAt} 等市場牆鐘欄位比較時必須用本方法。 */
-    public static LocalDateTime nowLocal(String market) {
-        return LocalDateTime.now(resolve(market));
+    /** 時刻 → 該市場當地時間，供對外輸出警示觸發時間；null 回 null。 */
+    public static LocalDateTime toLocal(String market, Instant at) {
+        return at == null ? null : LocalDateTime.ofInstant(at, resolve(market));
+    }
+
+    /** 時刻 → 台北時間，供對外輸出一般時間欄位；null 回 null。 */
+    public static LocalDateTime toTaipei(Instant at) {
+        return at == null ? null : LocalDateTime.ofInstant(at, TW_ZONE);
+    }
+
+    /** 該市場某日 00:00 的時刻。 */
+    public static Instant startOfDay(String market, LocalDate date) {
+        return date.atStartOfDay(resolve(market)).toInstant();
     }
 
     /** 該市場開盤時刻（市場當地時間）。 */

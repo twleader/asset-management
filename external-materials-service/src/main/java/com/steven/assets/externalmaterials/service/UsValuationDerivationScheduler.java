@@ -1,6 +1,6 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.StockFundamentalFetchClient;
+import com.steven.assets.externalmaterials.service.port.StockFundamentalSourcePort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>一輪固定兩個步驟，<b>順序不可顛倒</b>：</p>
  * <ol>
  *   <li><b>確保 EDGAR 季報歷史足夠</b>——對範圍內每個標的直接呼叫
- *       {@link StockFundamentalFetchClient#fetchSecEdgarFacts(String)} 並 append。</li>
+ *       {@link StockFundamentalSourcePort#fetchSecEdgarFacts(String)} 並 append。</li>
  *   <li><b>逐日推導並落地</b>——{@link UsValuationDerivationService#deriveAll()}。</li>
  * </ol>
  *
@@ -58,7 +58,7 @@ public class UsValuationDerivationScheduler {
     /** 開機自癒的延遲，比照 {@code IndexDailyRefreshScheduler.selfHealStaleOnStartup()} 等依賴就緒。 */
     static final long STARTUP_DELAY_MILLIS = 30_000L;
 
-    private final StockFundamentalFetchClient client;
+    private final StockFundamentalSourcePort client;
     private final FundamentalObservationStore store;
     private final UsValuationDerivationService derivation;
     private final AtomicBoolean running = new AtomicBoolean(false);

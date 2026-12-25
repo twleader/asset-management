@@ -51,7 +51,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -379,7 +378,7 @@ public class MarketAnalysisService {
         if (engine != null) {
             s.setEngine(engine);
         }
-        s.setUpdatedAt(LocalDateTime.now());
+        s.setUpdatedAt(Instant.now());
         settingRepo.save(s);
         log.info("今日股市分析：設定更新（engine={}, model={}, effort={}, enabled={}）",
                 s.getEngine(), s.getModel(), s.getEffort(), s.getEnabled());

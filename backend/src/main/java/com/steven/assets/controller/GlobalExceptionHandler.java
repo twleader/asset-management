@@ -8,6 +8,7 @@ import com.steven.assets.service.FubonLentHoldingService;
 import com.steven.assets.service.BackupIndexCommitUncertainException;
 import com.steven.assets.service.BackupIndexRollbackConfirmedException;
 import com.steven.assets.service.BackupLegacyUnavailableException;
+import com.steven.assets.service.BackupOfflineRestoreRequiredException;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -90,6 +91,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BackupIndexRollbackConfirmedException.class)
     public ProblemDetail handleBackupIndexRollbackConfirmed(BackupIndexRollbackConfirmedException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(BackupOfflineRestoreRequiredException.class)
+    public ProblemDetail handleBackupOfflineRestoreRequired(BackupOfflineRestoreRequiredException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
     }
 

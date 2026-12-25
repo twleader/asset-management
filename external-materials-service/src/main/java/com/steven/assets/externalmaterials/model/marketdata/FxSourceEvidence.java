@@ -1,4 +1,4 @@
-package com.steven.assets.externalmaterials.client;
+package com.steven.assets.externalmaterials.model.marketdata;
 
 import com.fasterxml.jackson.databind.*;
 import java.math.BigDecimal;
@@ -10,6 +10,8 @@ import java.util.*;
 
 /** Original public response captured by an existing history writer, never by the 2-second live cache. */
 public final class FxSourceEvidence {
+ private static final java.time.format.DateTimeFormatter MEGA_UPDATE_FORMAT=java.time.format.DateTimeFormatter
+  .ofPattern("uuuuMMddHHmmss").withResolverStyle(java.time.format.ResolverStyle.STRICT);
  private final String provider,sourceUrl,rawBody,sha;
  private final Instant capturedAt;
  private volatile Map<String,BigDecimal[]> members;
@@ -50,11 +52,16 @@ public final class FxSourceEvidence {
     } else if(provider.equals("BANK_OF_TAIWAN")) {
      for(String line:rawBody.replace("\uFEFF","").split("\r?\n")){String[] c=line.trim().split(",");if(c.length>=14&&c[0].trim().equals("USD"))put(out,"USD",capturedAt.atZone(ZoneId.of("Asia/Taipei")).toLocalDate(),new BigDecimal(c[3].trim()),new BigDecimal(c[13].trim()));}
     } else {
-     for(JsonNode row:new ObjectMapper().enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION).readTree(rawBody).path("rates")) {String code=row.path("currKey").asText().split("\\|")[0];Instant time=MegaFxFetchClient.parseUpdate(row.path("update").asText());if(time!=null)put(out,code,time.atZone(ZoneId.of("Asia/Taipei")).toLocalDate(),value(row.path("spot").path("bid")),value(row.path("spot").path("ask")));}
+     for(JsonNode row:new ObjectMapper().enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION).readTree(rawBody).path("rates")) {String code=row.path("currKey").asText().split("\\|")[0];Instant time=parseMegaUpdate(row.path("update").asText());if(time!=null)put(out,code,time.atZone(ZoneId.of("Asia/Taipei")).toLocalDate(),value(row.path("spot").path("bid")),value(row.path("spot").path("ask")));}
     }
    }catch(java.io.IOException malformed){throw new IllegalArgumentException("FX_RAW_INVALID",malformed);}
    members=Map.copyOf(out);return members;
   }
+ }
+ /** 兆豐牌告的更新時間（台北時間 yyyyMMddHHmmss）；空白或格式不符回傳空值。 */
+ public static Instant parseMegaUpdate(String raw){
+  if(raw==null||raw.isBlank())return null;
+  try{return LocalDateTime.parse(raw.trim(),MEGA_UPDATE_FORMAT).atZone(ZoneId.of("Asia/Taipei")).toInstant();}catch(RuntimeException ex){return null;}
  }
  private static BigDecimal value(JsonNode n){if(n.isBoolean()||n.isNull()||n.isMissingNode())return null;try{return new BigDecimal(n.asText());}catch(NumberFormatException invalid){return null;}}
  private static void put(Map<String,BigDecimal[]> out,String code,LocalDate date,BigDecimal buy,BigDecimal sell){

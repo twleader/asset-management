@@ -1,7 +1,6 @@
 package com.steven.assets.externalmaterials.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.steven.assets.externalmaterials.client.FubonMarketConfigState;
 import com.steven.assets.externalmaterials.model.marketdata.TaiwanRadarRules;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -23,7 +22,7 @@ public class FubonHistoricalBackfillRunner implements ApplicationRunner, ExitCod
     private static final long HISTORY_REQUEST_PACING_MILLIS = 1_250;
     private final String enabled;
     private final String oneShotOnly;
-    private final FubonMarketConfigState access;
+    private final FubonMarketAccess access;
     private final FubonRadarScope radar;
     private final MarketCalendar calendar;
     private final FubonMarketDataPort client;
@@ -38,7 +37,7 @@ public class FubonHistoricalBackfillRunner implements ApplicationRunner, ExitCod
 
     public FubonHistoricalBackfillRunner(@Value("${fubon.historical-backfill-enabled:false}") String enabled,
             @Value("${fubon.historical-backfill-only:false}") String oneShotOnly,
-            FubonMarketConfigState access, FubonRadarScope radar, MarketCalendar calendar,
+            FubonMarketAccess access, FubonRadarScope radar, MarketCalendar calendar,
             FubonMarketDataPort client, FubonHistoricalDailyCandleStore dailyFacts,
             FubonMarketDataHistoryStore minuteFacts, StockSourceQuery stockHistory,
             FubonHistoricalBackfillReceiptStore receipts, FubonHistoricalBackfillCampaignLock campaignLock,

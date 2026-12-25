@@ -1,9 +1,9 @@
 package com.steven.assets.externalmaterials.service;
 
 import com.steven.assets.externalmaterials.client.BotFxFetchClient;
-import com.steven.assets.externalmaterials.client.FxSpotQuote;
 import com.steven.assets.externalmaterials.client.MegaFxFetchClient;
 import com.steven.assets.externalmaterials.client.YahooFxFetchClient;
+import com.steven.assets.externalmaterials.model.marketdata.FxSpotQuote;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

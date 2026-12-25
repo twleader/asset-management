@@ -2,6 +2,10 @@ package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.model.marketdata.NewsRow;
+import com.steven.assets.externalmaterials.model.marketdata.TwsePublicInfoData.FetchResult;
+import com.steven.assets.externalmaterials.model.marketdata.TwsePublicInfoData.InstitutionalObservation;
+import com.steven.assets.externalmaterials.service.port.TwsePublicInfoSourcePort;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -18,6 +22,11 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 
+import static com.steven.assets.externalmaterials.model.marketdata.TwsePublicInfoData.INSTITUTIONAL_PROVIDER;
+import static com.steven.assets.externalmaterials.model.marketdata.TwsePublicInfoData.INSTITUTIONAL_AVAILABLE;
+import static com.steven.assets.externalmaterials.model.marketdata.TwsePublicInfoData.INSTITUTIONAL_UNAVAILABLE;
+import static com.steven.assets.externalmaterials.model.marketdata.TwsePublicInfoData.INSTITUTIONAL_AVAILABILITY_BASIS;
+
 /**
  * 證交所公開資訊抓取（Task 149.21）：三大法人買賣金額（BFI82U）＋大盤成交統計（FMTQIK）。
  * 皆為官方 JSON，較新聞面更「硬」的量化訊號（外資/投信買賣超、成交量能），供市場分析研判當日資金流向。
@@ -25,14 +34,9 @@ import java.util.List;
  */
 @Slf4j
 @Component
-public class TwseInfoFetchClient {
+public class TwseInfoFetchClient implements TwsePublicInfoSourcePort {
 
     private static final ZoneId TW = ZoneId.of("Asia/Taipei");
-    public static final String INSTITUTIONAL_PROVIDER = "TWSE_BFI82U";
-    public static final String INSTITUTIONAL_AVAILABLE = "AVAILABLE";
-    public static final String INSTITUTIONAL_UNAVAILABLE = "UNAVAILABLE";
-    public static final String INSTITUTIONAL_AVAILABILITY_BASIS =
-            "OBSERVED_AT_NO_PUBLISHED_TIMESTAMP";
 
     /** 三大法人買賣金額統計表（www.twse.com.tw RWD 版，支援 ?date=；openapi 版在 2026 維護期會 302→HTML）。 */
     private static final String BFI82U_TPL =
@@ -47,50 +51,13 @@ public class TwseInfoFetchClient {
             .build();
     private final ObjectMapper mapper = new ObjectMapper();
 
-    /**
-     * BFI82U 的 typed numeric 結果。這份 record 是法人數值落庫的唯一來源；新聞標題只是
-     * 同一份結果的顯示 projection，永遠不得再反向解析成數值。
-     */
-    public record InstitutionalObservation(
-            LocalDate tradingDate,
-            BigDecimal foreignNet,
-            BigDecimal trustNet,
-            BigDecimal dealerNet,
-            BigDecimal totalNet,
-            String provider,
-            String sourceUrl,
-            Instant observedAt,
-            Instant sourceAvailableAt,
-            String availabilityBasis,
-            String status,
-            String errorReason,
-            String detail) {
-
-        public boolean available() {
-            return INSTITUTIONAL_AVAILABLE.equals(status)
-                    && tradingDate != null
-                    && foreignNet != null
-                    && trustNet != null
-                    && dealerNet != null
-                    && totalNet != null;
-        }
-    }
-
-    /** One TWSE request bundle so callers can persist typed evidence without re-fetching or parsing news. */
-    public record FetchResult(
-            List<NewsRow> newsRows,
-            InstitutionalObservation institutionalObservation) {
-        public FetchResult {
-            newsRows = newsRows == null ? List.of() : List.copyOf(newsRows);
-        }
-    }
-
     /** 抓 TWSE 公開資訊，逐項 graceful，回合併清單（通常各 1 則）。 */
     public List<NewsRow> fetchAll() {
         return fetchAllTyped().newsRows();
     }
 
     /** 抓同一批公開資訊並同時回傳法人 typed numeric observation。 */
+    @Override
     public FetchResult fetchAllTyped() {
         List<NewsRow> out = new ArrayList<>();
         InstitutionalObservation observation = fetchInstitutionalObservation();

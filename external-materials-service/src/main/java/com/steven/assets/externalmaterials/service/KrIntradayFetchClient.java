@@ -1,8 +1,8 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.NewsRow;
-import com.steven.assets.externalmaterials.client.PriceFetchClient;
-import com.steven.assets.externalmaterials.client.PriceFetchClient.KrIntradayQuote;
+import com.steven.assets.externalmaterials.model.marketdata.NewsRow;
+import com.steven.assets.externalmaterials.model.marketdata.PriceBarData.KrIntradayQuote;
+import com.steven.assets.externalmaterials.service.port.KrPriceSourcePort;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -76,16 +76,16 @@ public class KrIntradayFetchClient {
 
     private record Symbol(String yahooSymbol, String displayName) {}
 
-    private final PriceFetchClient priceFetch;
+    private final KrPriceSourcePort priceFetch;
     private final Clock clock;
 
     @Autowired
-    public KrIntradayFetchClient(PriceFetchClient priceFetch) {
+    public KrIntradayFetchClient(KrPriceSourcePort priceFetch) {
         this(priceFetch, Clock.system(TW_ZONE));
     }
 
     /** 測試用：注入固定 {@link Clock} 以模擬時點（時段閘門與 KST 今日皆由它推導）。 */
-    KrIntradayFetchClient(PriceFetchClient priceFetch, Clock clock) {
+    KrIntradayFetchClient(KrPriceSourcePort priceFetch, Clock clock) {
         this.priceFetch = priceFetch;
         this.clock = clock;
     }

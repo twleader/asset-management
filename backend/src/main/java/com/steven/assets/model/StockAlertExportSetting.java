@@ -7,8 +7,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.Filter;
 
-import java.time.LocalDateTime;
-import java.time.ZoneId;
+import java.time.Instant;
 
 /**
  * 警示觸發即時匯出 JSON 的 per-user 設定（Requirement 54 / Task 254）。
@@ -27,9 +26,7 @@ import java.time.ZoneId;
  * Drive 狀態欄與本機狀態欄<b>分離</b>：「本機成功、Drive 失敗」是正常且必須可分辨的狀態，若共用一欄，
  * 本機明明寫成功卻顯示失敗，使用者會誤以為本機檔案沒產生而去做不必要的排查。
  *
- * <p>四個時間欄型別為 {@link LocalDateTime}，與既有<b>八支 owner-scoped</b> 匯出設定 entity 一致。
- * 第九支 {@code CrawlerExportSetting} 用 {@code Instant}——那是無 owner 的全域設定表且有 business
- * （Hibernate）與 ext（JdbcTemplate）兩個寫入端，型別選擇的前提與本表不同，不要照它。
+ * <p>四個時間欄都是時刻，輸出時才換成台北時間。
  */
 @Entity
 @Table(name = "stock_alert_export_setting", uniqueConstraints = @UniqueConstraint(
@@ -40,8 +37,6 @@ import java.time.ZoneId;
 @AllArgsConstructor
 @Builder
 public class StockAlertExportSetting {
-
-    private static final ZoneId TW_ZONE = ZoneId.of("Asia/Taipei");
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -66,9 +61,9 @@ public class StockAlertExportSetting {
     @Builder.Default
     private String outputSubpath = "input";
 
-    /** 最後一次匯出時間（台北牆鐘）。<b>「最後一次」而非「今天那一次」</b>——一天可能寫入多次。 */
+    /** 最後一次匯出時間。<b>「最後一次」而非「今天那一次」</b>——一天可能寫入多次。 */
     @Column(name = "last_run_at")
-    private LocalDateTime lastRunAt;
+    private Instant lastRunAt;
 
     /** 最後一次本機匯出結果 */
     @Column(name = "last_run_status", length = 512)
@@ -90,7 +85,7 @@ public class StockAlertExportSetting {
      * 真正成功的落點，並把時間寫成一個根本沒發生過上傳的時刻。
      */
     @Column(name = "gdrive_last_run_at")
-    private LocalDateTime gdriveLastRunAt;
+    private Instant gdriveLastRunAt;
 
     /** 最後一次 Drive 上傳結果（成功／逾時／失敗／跳過），由 {@code GdriveOutputSupport} 產生並截斷至 512 字元 */
     @Column(name = "gdrive_last_status", length = 512)
@@ -98,9 +93,9 @@ public class StockAlertExportSetting {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
-    private LocalDateTime createdAt = LocalDateTime.now(TW_ZONE);
+    private Instant createdAt = Instant.now();
 
     @Column(name = "updated_at", nullable = false)
     @Builder.Default
-    private LocalDateTime updatedAt = LocalDateTime.now(TW_ZONE);
+    private Instant updatedAt = Instant.now();
 }

@@ -1,7 +1,7 @@
 package com.steven.assets.service;
 
+import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.List;
 
 /** Immutable schedule state passed from a short database transaction to export I/O. */
@@ -32,7 +32,7 @@ public record IndexExportScheduleCapture(Long scheduleId, Long ownerId, String n
         return value == null || value.length() <= max ? value : value.substring(0, max - 1) + "…";
     }
 
-    public static boolean notOlder(LocalDateTime completed, LocalDateTime current) {
+    public static boolean notOlder(Instant completed, Instant current) {
         return current == null || !completed.isBefore(current);
     }
 }

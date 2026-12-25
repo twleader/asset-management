@@ -3,8 +3,10 @@ package com.steven.assets.externalmaterials.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.steven.assets.externalmaterials.client.NewsFetchClient;
-import com.steven.assets.externalmaterials.client.NewsRow;
+import com.steven.assets.externalmaterials.model.marketdata.NewsRow;
 import com.steven.assets.externalmaterials.client.TwseInfoFetchClient;
+import com.steven.assets.externalmaterials.model.marketdata.TwsePublicInfoData;
+import com.steven.assets.externalmaterials.service.port.GdriveUploader;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -186,13 +188,13 @@ class NewsPollerManualExportTest {
     void 同一輪Twse抓取只寫入一次typed法人Observation(@TempDir Path dir) {
         outputTo(dir);
         Instant observedAt = Instant.parse("2026-08-09T02:00:00Z");
-        var observation = new TwseInfoFetchClient.InstitutionalObservation(
+        var observation = new TwsePublicInfoData.InstitutionalObservation(
                 TODAY, new BigDecimal("100"), new BigDecimal("-20"),
                 new BigDecimal("15"), new BigDecimal("95"),
                 "TWSE_BFI82U", "https://example.test/BFI82U", observedAt, null,
                 "OBSERVED_AT_NO_PUBLISHED_TIMESTAMP", "AVAILABLE", null, "typed");
         when(twseClient.fetchAllTyped()).thenReturn(
-                new TwseInfoFetchClient.FetchResult(List.of(), observation));
+                new TwsePublicInfoData.FetchResult(List.of(), observation));
 
         poller.fetchAndExportNow();
 

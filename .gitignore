@@ -6,6 +6,7 @@
 
 # Java build output
 backend/target/
+common/target/
 bff/target/
 external-materials-service/target/
 

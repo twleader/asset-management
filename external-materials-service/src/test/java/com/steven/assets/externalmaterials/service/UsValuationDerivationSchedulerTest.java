@@ -1,6 +1,7 @@
 package com.steven.assets.externalmaterials.service;
 
 import com.steven.assets.externalmaterials.client.StockFundamentalFetchClient;
+import com.steven.assets.externalmaterials.model.marketdata.StockFundamentalData;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 
@@ -29,7 +30,7 @@ class UsValuationDerivationSchedulerTest {
         FundamentalObservationStore store = mock(FundamentalObservationStore.class);
         UsValuationDerivationService derivation = mock(UsValuationDerivationService.class);
         when(store.secEdgarUsStockCodes()).thenReturn(List.of("AMZN", "MSFT"));
-        when(client.fetchSecEdgarFacts(anyString())).thenReturn(StockFundamentalFetchClient.Bundle.EMPTY);
+        when(client.fetchSecEdgarFacts(anyString())).thenReturn(StockFundamentalData.Bundle.EMPTY);
         when(store.append(any())).thenReturn(new FundamentalObservationStore.WriteCount(0, 3, 0, 0));
         when(derivation.deriveAll()).thenReturn(
                 new UsValuationDerivationService.Summary(2, 10, 0, 0, List.of()));
@@ -55,7 +56,7 @@ class UsValuationDerivationSchedulerTest {
         UsValuationDerivationService derivation = mock(UsValuationDerivationService.class);
         when(store.secEdgarUsStockCodes()).thenReturn(List.of("AMZN", "MSFT"));
         when(client.fetchSecEdgarFacts("AMZN")).thenThrow(new IllegalStateException("SEC 429"));
-        when(client.fetchSecEdgarFacts("MSFT")).thenReturn(StockFundamentalFetchClient.Bundle.EMPTY);
+        when(client.fetchSecEdgarFacts("MSFT")).thenReturn(StockFundamentalData.Bundle.EMPTY);
         when(store.append(any())).thenReturn(new FundamentalObservationStore.WriteCount(0, 1, 0, 0));
         when(derivation.deriveAll()).thenReturn(
                 new UsValuationDerivationService.Summary(2, 4, 0, 0, List.of()));

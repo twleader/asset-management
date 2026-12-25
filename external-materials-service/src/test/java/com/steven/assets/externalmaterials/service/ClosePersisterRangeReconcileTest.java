@@ -2,6 +2,7 @@ package com.steven.assets.externalmaterials.service;
 
 import com.steven.assets.externalmaterials.client.PriceFetchClient;
 import com.steven.assets.externalmaterials.client.TwOfficialCloseClient;
+import com.steven.assets.externalmaterials.model.marketdata.OfficialCloseData;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -63,13 +64,13 @@ class ClosePersisterRangeReconcileTest {
         Thread.interrupted();
     }
 
-    private static TwOfficialCloseClient.OfficialCloseBatch batch(LocalDate d, String... codes) {
-        Map<String, TwOfficialCloseClient.OfficialClose> rows = new LinkedHashMap<>();
+    private static OfficialCloseData.OfficialCloseBatch batch(LocalDate d, String... codes) {
+        Map<String, OfficialCloseData.OfficialClose> rows = new LinkedHashMap<>();
         for (String c : codes) {
-            rows.put(c, new TwOfficialCloseClient.OfficialClose(c, c, d, new BigDecimal("40"), new BigDecimal("41"),
+            rows.put(c, new OfficialCloseData.OfficialClose(c, c, d, new BigDecimal("40"), new BigDecimal("41"),
                     new BigDecimal("39"), new BigDecimal("40.5"), 1000L, StockSourceQuery.TWSE_MI_INDEX));
         }
-        return new TwOfficialCloseClient.OfficialCloseBatch(rows, List.of());
+        return new OfficialCloseData.OfficialCloseBatch(rows, List.of());
     }
 
     @Test

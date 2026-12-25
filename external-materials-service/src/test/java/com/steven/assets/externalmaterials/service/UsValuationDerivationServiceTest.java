@@ -2,6 +2,7 @@ package com.steven.assets.externalmaterials.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.steven.assets.externalmaterials.client.StockFundamentalFetchClient;
+import com.steven.assets.externalmaterials.model.marketdata.StockFundamentalData;
 import com.steven.assets.externalmaterials.model.marketdata.StockMarketData;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -49,32 +50,9 @@ class UsValuationDerivationServiceTest {
 
     // ── (a) 累計→單季還原與 TTM ────────────────────────────────────────────────
 
-    /**
-     * 與 backend {@code FundamentalAnalysisService.standaloneValue(int, BigDecimal, BigDecimal)}
-     * 逐列相同的契約表。兩個 module 無法互相呼叫，這張表就是把兩份複本釘在一起的唯一手段
-     * （本專案已有 {@code expectedFinancialPeriodIndex} 兩份複本走樣的前例）。
-     */
-    @Test
-    void standaloneValueMirrorsBackendContractRowByRow() {
-        assertThat(UsValuationDerivationService.standaloneValue(1, bd("3.00"), null))
-                .isEqualByComparingTo("3.00");
-        // Q1 直接取累計，前季值即使存在也不參與（會計年度重新起算）
-        assertThat(UsValuationDerivationService.standaloneValue(1, bd("3.00"), bd("99.00")))
-                .isEqualByComparingTo("3.00");
-        assertThat(UsValuationDerivationService.standaloneValue(2, bd("5.00"), bd("3.00")))
-                .isEqualByComparingTo("2.00");
-        assertThat(UsValuationDerivationService.standaloneValue(4, bd("5.00"), bd("9.00")))
-                .isEqualByComparingTo("-4.00");
-        // Q2–Q4 缺前一季時必須是 null，不得退化成「把累計當單季」
-        assertThat(UsValuationDerivationService.standaloneValue(2, bd("5.00"), null)).isNull();
-        assertThat(UsValuationDerivationService.standaloneValue(3, null, bd("1.00"))).isNull();
-        assertThat(UsValuationDerivationService.standaloneValue(0, bd("1.00"), bd("1.00"))).isNull();
-        assertThat(UsValuationDerivationService.standaloneValue(5, bd("1.00"), bd("1.00"))).isNull();
-    }
-
     @Test
     void ttmSumsFourConsecutiveStandaloneQuartersAcrossTheFiscalYearBoundary() {
-        List<StockFundamentalFetchClient.Valuation> rows = UsValuationDerivationService.derive(
+        List<StockFundamentalData.Valuation> rows = UsValuationDerivationService.derive(
                 "AMZN", growingQuarters(), closes("2025-01-20", "2025-05-09", "100.00"), List.of());
 
         // 2024Q4 於 2025-01-30 收盤後申報，當日與之前只有三季可見 → 湊不出 TTM → 不落列
@@ -93,7 +71,7 @@ class UsValuationDerivationServiceTest {
         List<FundamentalObservationStore.QuarterFact> quarters = new ArrayList<>(twoYearsFlatQuarters());
         quarters.removeIf(q -> q.fiscalYear() == 2024 && q.fiscalQuarter() == 4);
 
-        List<StockFundamentalFetchClient.Valuation> rows = UsValuationDerivationService.derive(
+        List<StockFundamentalData.Valuation> rows = UsValuationDerivationService.derive(
                 "MSFT", quarters, closes("2024-11-01", "2026-03-06", "100.00"), List.of());
 
         // 2025Q1 可見時，最新四季是 2025Q1／2024Q3／Q2／Q1 —— 期別不連續 → 不落列
@@ -117,7 +95,7 @@ class UsValuationDerivationServiceTest {
      */
     @Test
     void lossQuarterStillLandsARowWithNullPeAndExplicitLossFlag() {
-        StockFundamentalFetchClient.Valuation loss = UsValuationDerivationService.buildRow(
+        StockFundamentalData.Valuation loss = UsValuationDerivationService.buildRow(
                 "COIN", LocalDate.of(2025, 5, 2), bd("100.00"),
                 bd("-2.00"), bd("-2000000000"), EQUITY, null,
                 filed("2025-04-24"), List.of(COMPANY_FACTS_URL));
@@ -127,14 +105,14 @@ class UsValuationDerivationServiceTest {
         assertThat(loss.peLossFlag()).isTrue();
 
         // TTM EPS 恰為 0 同樣算虧損（除以零不可行），不得回 0 或漏列
-        StockFundamentalFetchClient.Valuation zero = UsValuationDerivationService.buildRow(
+        StockFundamentalData.Valuation zero = UsValuationDerivationService.buildRow(
                 "COIN", LocalDate.of(2025, 5, 2), bd("100.00"),
                 bd("0.00"), bd("0"), EQUITY, null, filed("2025-04-24"), List.of(COMPANY_FACTS_URL));
         assertThat(zero.peRatio()).isNull();
         assertThat(zero.peLossFlag()).isTrue();
 
         // 有正 TTM EPS 時旗標必須是明確的 FALSE，不能留 null
-        StockFundamentalFetchClient.Valuation profit = UsValuationDerivationService.buildRow(
+        StockFundamentalData.Valuation profit = UsValuationDerivationService.buildRow(
                 "COIN", LocalDate.of(2025, 5, 2), bd("100.00"),
                 bd("4.00"), bd("4000000000"), EQUITY, null, filed("2025-04-24"), List.of(COMPANY_FACTS_URL));
         assertThat(profit.peLossFlag()).isFalse();
@@ -150,12 +128,12 @@ class UsValuationDerivationServiceTest {
     @Test
     void perShareBasisChangeTruncatesTheUsableSegmentInsteadOfPollutingThePercentile() {
         LocalDate splitDay = LocalDate.of(2025, 2, 14);
-        List<StockFundamentalFetchClient.Valuation> rows = UsValuationDerivationService.derive(
+        List<StockFundamentalData.Valuation> rows = UsValuationDerivationService.derive(
                 "NVDA", splitQuarters("0.10"), closes("2024-06-03", "2026-08-14", "100.00"), List.of());
 
         // 對照組：同樣的申報日程但沒有分割時，2024Q4 申報（2025-01-30 收盤後）的次一交易日就開始落列。
         // 兩者相減即為閘門實際砍掉的區段，證明它不是無作用的裝飾。
-        List<StockFundamentalFetchClient.Valuation> unsplit = UsValuationDerivationService.derive(
+        List<StockFundamentalData.Valuation> unsplit = UsValuationDerivationService.derive(
                 "NVDA", twoYearsFlatQuarters(), closes("2024-06-03", "2026-08-14", "100.00"), List.of());
         assertThat(unsplit.get(0).tradingDate()).isEqualTo(LocalDate.of(2025, 1, 31));
 
@@ -203,7 +181,7 @@ class UsValuationDerivationServiceTest {
         assertThat(maxStep).isLessThan(UsValuationDerivationService.BASIS_CHANGE_MIN_RATIO);
 
         // 端到端：4:1 fixture 的落地序列一樣只從分割後開始
-        List<StockFundamentalFetchClient.Valuation> rows = UsValuationDerivationService.derive(
+        List<StockFundamentalData.Valuation> rows = UsValuationDerivationService.derive(
                 "NVDA", splitQuarters("0.25"), closes("2024-06-03", "2026-08-14", "100.00"), List.of());
         assertThat(rows).isNotEmpty();
         assertThat(rows.get(0).tradingDate()).isAfter(LocalDate.of(2025, 2, 14));
@@ -226,9 +204,9 @@ class UsValuationDerivationServiceTest {
                 .toList();
 
         List<StockMarketData.ClosePoint> prices = closes("2024-11-01", "2026-03-06", "100.00");
-        List<StockFundamentalFetchClient.Valuation> baseline =
+        List<StockFundamentalData.Valuation> baseline =
                 UsValuationDerivationService.derive("AVGO", intact, prices, List.of());
-        List<StockFundamentalFetchClient.Valuation> gated =
+        List<StockFundamentalData.Valuation> gated =
                 UsValuationDerivationService.derive("AVGO", holed, prices, List.of());
 
         // 完好時 2024Q4 一申報（次一交易日）就開始落列
@@ -252,9 +230,9 @@ class UsValuationDerivationServiceTest {
         assertThat(UsValuationDerivationService.derivedShares(bd("0.00"), bd("1000000000"))).isNull();
 
         List<StockMarketData.ClosePoint> prices = closes("2024-11-01", "2026-03-06", "100.00");
-        List<StockFundamentalFetchClient.Valuation> baseline =
+        List<StockFundamentalData.Valuation> baseline =
                 UsValuationDerivationService.derive("AMZN", twoYearsFlatQuarters(), prices, List.of());
-        List<StockFundamentalFetchClient.Valuation> gated =
+        List<StockFundamentalData.Valuation> gated =
                 UsValuationDerivationService.derive("AMZN", lossQuarterInTheMiddle(), prices, List.of());
 
         assertThat(baseline.get(0).tradingDate()).isEqualTo(LocalDate.of(2025, 1, 31));
@@ -274,7 +252,7 @@ class UsValuationDerivationServiceTest {
      */
     @Test
     void tradingDaysBeforeAFilingCannotSeeThatQuarterAndNeitherCanTheFilingDayItself() {
-        List<StockFundamentalFetchClient.Valuation> rows = UsValuationDerivationService.derive(
+        List<StockFundamentalData.Valuation> rows = UsValuationDerivationService.derive(
                 "AMZN", growingQuarters(), closes("2025-01-20", "2025-05-09", "100.00"), List.of());
 
         // 2025Q1（單季 EPS 2.00）於 2025-04-24 收盤後申報：前一交易日仍只能用到 2024Q4 為止的 TTM 4.00
@@ -309,7 +287,7 @@ class UsValuationDerivationServiceTest {
                 .isEqualTo(filed("2025-10-31"));
 
         List<StockMarketData.ClosePoint> prices = closes("2024-10-01", "2026-08-14", "100.00");
-        List<StockFundamentalFetchClient.Valuation> rows =
+        List<StockFundamentalData.Valuation> rows =
                 UsValuationDerivationService.derive("MSFT", quarters, prices, List.of());
 
         // 2025-06-02：單調化後 2024Q4 已可見，最新四季 2025Q1/2024Q4/Q3/Q2 → TTM 5.00。
@@ -427,7 +405,7 @@ class UsValuationDerivationServiceTest {
     @Test
     void derivedRowsCarryTheDividendYieldFromTheResolvedSeries() {
         List<StockMarketData.ClosePoint> prices = closes("2025-01-20", "2025-05-09", "100.00");
-        List<StockFundamentalFetchClient.Valuation> rows = UsValuationDerivationService.derive(
+        List<StockFundamentalData.Valuation> rows = UsValuationDerivationService.derive(
                 "MSFT", growingQuarters(), prices, List.of(
                         dividend("2024-05-15", "0.75"), dividend("2024-08-15", "0.75"),
                         dividend("2024-11-21", "0.83"), dividend("2025-02-20", "0.83")));
@@ -436,13 +414,13 @@ class UsValuationDerivationServiceTest {
         assertThat(on(rows, "2025-03-03").dividendYieldPct()).isEqualByComparingTo("3.1600");
 
         // 查無任何除息紀錄的標的：該欄必須是 null，不得寫 0 冒充「不配息」
-        List<StockFundamentalFetchClient.Valuation> none =
+        List<StockFundamentalData.Valuation> none =
                 UsValuationDerivationService.derive("AMZN", growingQuarters(), prices, List.of());
         assertThat(on(none, "2025-03-03")).isNotNull();
         assertThat(on(none, "2025-03-03").dividendYieldPct()).isNull();
 
         // 視窗內有不可解的除息日：該列仍落地，但殖利率為 null（fail closed）
-        List<StockFundamentalFetchClient.Valuation> unresolved = UsValuationDerivationService.derive(
+        List<StockFundamentalData.Valuation> unresolved = UsValuationDerivationService.derive(
                 "XYZ", growingQuarters(), prices, List.of(
                         dividend("2025-02-20", "0.50"), dividend("2025-02-20", "2.00")));
         assertThat(on(unresolved, "2025-03-03")).isNotNull();
@@ -455,7 +433,7 @@ class UsValuationDerivationServiceTest {
     @Test
     void priceToBookUsesUsdWithoutThousandConversionAndFailsClosedOnUnusableInputs() {
         // 推導股數＝40 億 USD ÷ 4.00 ＝ 10 億股；每股淨值＝2,000 億 ÷ 10 億 ＝ 200；PB ＝ 100 / 200
-        StockFundamentalFetchClient.Valuation row = UsValuationDerivationService.buildRow(
+        StockFundamentalData.Valuation row = UsValuationDerivationService.buildRow(
                 "GOOGL", LocalDate.of(2025, 6, 2), bd("100.00"),
                 bd("4.00"), bd("4000000000"), EQUITY, null, filed("2025-04-24"), List.of(COMPANY_FACTS_URL));
         assertThat(row.pbRatio()).isEqualByComparingTo("0.5000");
@@ -479,11 +457,11 @@ class UsValuationDerivationServiceTest {
 
     @Test
     void landedRowsCarryDerivedProviderBasisAndUncollapsedAvailability() {
-        List<StockFundamentalFetchClient.Valuation> rows = UsValuationDerivationService.derive(
+        List<StockFundamentalData.Valuation> rows = UsValuationDerivationService.derive(
                 "MSFT", pathologicalFiledQuarters(), closes("2024-10-01", "2026-08-14", "100.00"), List.of());
 
-        StockFundamentalFetchClient.Valuation row = on(rows, "2025-06-02");
-        assertThat(row.provider()).isEqualTo(StockFundamentalFetchClient.SEC_DERIVED);
+        StockFundamentalData.Valuation row = on(rows, "2025-06-02");
+        assertThat(row.provider()).isEqualTo(StockFundamentalData.SEC_DERIVED);
         assertThat(row.availabilityBasis()).isEqualTo(UsValuationDerivationService.AVAILABILITY_BASIS);
         assertThat(row.market()).isEqualTo("美股");
         assertThat(row.sourceUrls())
@@ -495,7 +473,7 @@ class UsValuationDerivationServiceTest {
         assertThat(row.sourceAvailableAt()).isBefore(collapsed);
         assertThat(row.sourceAvailableAt()).isEqualTo(
                 UsValuationDerivationService.marketCloseInstant(LocalDate.of(2025, 6, 2)));
-        assertThat(rows.stream().map(StockFundamentalFetchClient.Valuation::sourceAvailableAt).distinct().count())
+        assertThat(rows.stream().map(StockFundamentalData.Valuation::sourceAvailableAt).distinct().count())
                 .isEqualTo(rows.size());
     }
 
@@ -509,13 +487,13 @@ class UsValuationDerivationServiceTest {
     @Test
     @SuppressWarnings({"unchecked", "rawtypes"})
     void rerunningTheSameDerivationAppendsNothingTheSecondTime() {
-        List<StockFundamentalFetchClient.Valuation> first = UsValuationDerivationService.derive(
+        List<StockFundamentalData.Valuation> first = UsValuationDerivationService.derive(
                 "AMZN", growingQuarters(), closes("2025-01-20", "2025-05-09", "100.00"), List.of());
-        List<StockFundamentalFetchClient.Valuation> second = UsValuationDerivationService.derive(
+        List<StockFundamentalData.Valuation> second = UsValuationDerivationService.derive(
                 "AMZN", growingQuarters(), closes("2025-01-20", "2025-05-09", "100.00"), List.of());
         assertThat(second).isEqualTo(first);
 
-        StockFundamentalFetchClient.Bundle bundle = new StockFundamentalFetchClient.Bundle(
+        StockFundamentalData.Bundle bundle = new StockFundamentalData.Bundle(
                 List.of(first.get(first.size() - 1)), List.of(), List.of());
 
         JdbcTemplate empty = mock(JdbcTemplate.class);
@@ -563,8 +541,8 @@ class UsValuationDerivationServiceTest {
         assertThat(result.deleted()).isEqualTo(402);
         // 刪除後不得再以「已落地日期」過濾，否則整段舊基準區間永遠補不回來
         verify(store, never()).derivedValuationDates(anyString());
-        ArgumentCaptor<StockFundamentalFetchClient.Bundle> written =
-                ArgumentCaptor.forClass(StockFundamentalFetchClient.Bundle.class);
+        ArgumentCaptor<StockFundamentalData.Bundle> written =
+                ArgumentCaptor.forClass(StockFundamentalData.Bundle.class);
         verify(store).append(written.capture());
         assertThat(written.getValue().valuations().get(0).tradingDate())
                 .isEqualTo(LocalDate.of(2026, 1, 30));
@@ -585,10 +563,10 @@ class UsValuationDerivationServiceTest {
                 .thenReturn(closes("2025-01-20", "2025-05-09", "100.00"));
         when(dividendHistory.activeCashDividends("AMZN", US_MARKET)).thenReturn(List.of());
 
-        List<StockFundamentalFetchClient.Valuation> series = UsValuationDerivationService.derive(
+        List<StockFundamentalData.Valuation> series = UsValuationDerivationService.derive(
                 "AMZN", growingQuarters(), closes("2025-01-20", "2025-05-09", "100.00"), List.of());
         List<LocalDate> allDays = series.stream()
-                .map(StockFundamentalFetchClient.Valuation::tradingDate).toList();
+                .map(StockFundamentalData.Valuation::tradingDate).toList();
         LocalDate hole = allDays.get(3);
         Set<LocalDate> landed = new HashSet<>(allDays);
         landed.remove(hole);
@@ -600,11 +578,11 @@ class UsValuationDerivationServiceTest {
         new UsValuationDerivationService(store, stockSource, dividendHistory).deriveForCode("AMZN");
 
         verify(store, never()).deleteDerivedValuationSeries(anyString());
-        ArgumentCaptor<StockFundamentalFetchClient.Bundle> written =
-                ArgumentCaptor.forClass(StockFundamentalFetchClient.Bundle.class);
+        ArgumentCaptor<StockFundamentalData.Bundle> written =
+                ArgumentCaptor.forClass(StockFundamentalData.Bundle.class);
         verify(store).append(written.capture());
         List<LocalDate> pending = written.getValue().valuations().stream()
-                .map(StockFundamentalFetchClient.Valuation::tradingDate).toList();
+                .map(StockFundamentalData.Valuation::tradingDate).toList();
         List<LocalDate> expected = new ArrayList<>(
                 allDays.subList(allDays.size() - UsValuationDerivationService.RECOMPUTE_TRADING_DAYS,
                         allDays.size()));
@@ -830,7 +808,7 @@ class UsValuationDerivationServiceTest {
     }
 
     /** 落地序列中相鄰交易日 PE 的最大倍數變化；分割污染的症狀就是這個值出現倍數級跳階。 */
-    private static BigDecimal maxAdjacentPeRatio(List<StockFundamentalFetchClient.Valuation> rows) {
+    private static BigDecimal maxAdjacentPeRatio(List<StockFundamentalData.Valuation> rows) {
         BigDecimal max = BigDecimal.ONE;
         for (int i = 1; i < rows.size(); i++) {
             BigDecimal previous = rows.get(i - 1).peRatio();
@@ -845,8 +823,8 @@ class UsValuationDerivationServiceTest {
         return max;
     }
 
-    private static StockFundamentalFetchClient.Valuation on(
-            List<StockFundamentalFetchClient.Valuation> rows, String date) {
+    private static StockFundamentalData.Valuation on(
+            List<StockFundamentalData.Valuation> rows, String date) {
         LocalDate day = LocalDate.parse(date);
         return rows.stream().filter(row -> row.tradingDate().equals(day)).findFirst().orElse(null);
     }

@@ -1,6 +1,7 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.StockFundamentalFetchClient;
+import com.steven.assets.common.finance.StandaloneQuarter;
+import com.steven.assets.externalmaterials.model.marketdata.StockFundamentalData;
 import com.steven.assets.externalmaterials.model.marketdata.StockMarketData;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -39,7 +40,7 @@ import org.springframework.stereotype.Component;
  *   <li>{@code stock_dividend_history}（{@code market='美股'}、{@code event_status='ACTIVE'}）：現金股利。</li>
  * </ul>
  * <pre>
- * 單季值(Q)   = 累計(Q) − 累計(Q−1)，Q1 直接取累計          （見 {@link #standaloneValue}）
+ * 單季值(Q)   = 累計(Q) − 累計(Q−1)，Q1 直接取累計          （見 {@link StandaloneQuarter#value}）
  * TTM         = 最近 4 個「連續」季度單季值加總；缺季或不連續 → 該日不落列
  * pe_ratio    = 收盤 ÷ TTM EPS；TTM EPS ≤ 0 → NULL ＋ pe_loss_flag=true（<b>該列仍寫入</b>）
  * 推導股數     = TTM 母公司淨利 ÷ TTM EPS（分子分母必須同一組 TTM 季度）
@@ -58,10 +59,8 @@ import org.springframework.stereotype.Component;
  *       受架構鐵則「❌ business-services 直接打外部行情／NAV／配息 API（一律經 external-materials）」約束。</li>
  * </ol>
  * <p><b>但不要把第 2 點當成第 1 點的替代理由</b>：本類別的推導計算<b>不發任何 HTTP</b>（只讀三張既有表），
- * 那條鐵則管不到它——放在這裡的真正理由是第 1 點。代價是單季還原邏輯在 backend 與本服務各有一份
- * （兩個 module 無法互相呼叫），故 {@link #standaloneValue} 以相同輸入的斷言與 backend
- * {@code FundamentalAnalysisService.standaloneValue} 釘在一起；本專案已有
- * {@code expectedFinancialPeriodIndex} 兩份複本走樣的前例。business-services 對本功能的唯一改動是
+ * 那條鐵則管不到它——放在這裡的真正理由是第 1 點。單季還原公式與 backend 共用
+ * {@link StandaloneQuarter}。business-services 對本功能的唯一改動是
  * provider 白名單與 {@code latestLoss} 排除兩處，不得新增任何對外 HTTP。</p>
  *
  * <h2>(ii) 為何刻意 denormalization（可由來源重算的值仍落地保存）</h2>
@@ -120,13 +119,6 @@ import org.springframework.stereotype.Component;
  * {@code DistributionAdjustedPriceService.SPLIT_FORWARD_MIN = 2.0}，是留餘裕給 EPS 只有兩位小數造成的
  * 推導股數雜訊（該餘裕隨 EPS 絕對值變動，EPS 落在 ±0.0x 時可達 ±25%，這也是非正 EPS 直接判為變動點的
  * 原因之一）。<b>本類別不宣稱、也不得被引用來宣稱這些取值能提升報酬或降低風險。</b></p>
- *
- * <h2>與 backend 的鏡像關係</h2>
- * <p>{@link #standaloneValue(int, BigDecimal, BigDecimal)} 是 backend
- * {@code com.steven.assets.service.FundamentalAnalysisService.standaloneValue(int, BigDecimal, BigDecimal)}
- * 的<b>語意鏡像</b>（兩個 module 無法互相呼叫）。兩份複本走樣在本專案已有前例
- * （{@code expectedFinancialPeriodIndex}），故 {@code UsValuationDerivationServiceTest} 以相同輸入的
- * 契約表把兩者釘在一起，改動任一邊都必須同步。</p>
  */
 @Slf4j
 @Component
@@ -217,7 +209,7 @@ public class UsValuationDerivationService {
                 dividendHistory.activeCashDividends(code, US_MARKET);
 
         Derivation derivation = deriveDetailed(code, quarters, closes, dividends);
-        List<StockFundamentalFetchClient.Valuation> series = derivation.rows();
+        List<StockFundamentalData.Valuation> series = derivation.rows();
         if (series.isEmpty()) {
             // 空序列有兩種完全相反的成因，不能一視同仁：
             // (i) 閘門真的偵測到每股基準變動（相鄰單季推導股數比值 ≥ BASIS_CHANGE_MIN_RATIO）。分割剛發生
@@ -249,12 +241,12 @@ public class UsValuationDerivationService {
         }
 
         LocalDate recomputeFrom = series.get(Math.max(0, series.size() - RECOMPUTE_TRADING_DAYS)).tradingDate();
-        List<StockFundamentalFetchClient.Valuation> pending = series.stream()
+        List<StockFundamentalData.Valuation> pending = series.stream()
                 .filter(row -> !alreadyLanded.contains(row.tradingDate())
                         || !row.tradingDate().isBefore(recomputeFrom))
                 .toList();
         int written = store.append(
-                new StockFundamentalFetchClient.Bundle(pending, List.of(), List.of())).valuations();
+                new StockFundamentalData.Bundle(pending, List.of(), List.of())).valuations();
         return new CodeResult(code, written, deleted, null);
     }
 
@@ -264,7 +256,7 @@ public class UsValuationDerivationService {
      * 一輪推導的完整結果。{@code basisChangeDetected} 是<b>閘門判斷</b>而非序列內容：即使
      * {@code rows} 為空（新基準季數不足四季），它仍可能為 {@code true}，那正是必須刪除舊基準序列的情形。
      */
-    record Derivation(List<StockFundamentalFetchClient.Valuation> rows, boolean basisChangeDetected) {
+    record Derivation(List<StockFundamentalData.Valuation> rows, boolean basisChangeDetected) {
         static final Derivation EMPTY = new Derivation(List.of(), false);
     }
 
@@ -275,7 +267,7 @@ public class UsValuationDerivationService {
      * @param closes    該標的美股日收盤，由舊到新（{@code close_price>0}）
      * @param dividends 該標的 ACTIVE 現金股利事件（順序不拘）
      */
-    static List<StockFundamentalFetchClient.Valuation> derive(
+    static List<StockFundamentalData.Valuation> derive(
             String stockCode,
             List<FundamentalObservationStore.QuarterFact> quarters,
             List<StockMarketData.ClosePoint> closes,
@@ -307,11 +299,11 @@ public class UsValuationDerivationService {
         Map<Integer, BigDecimal> standaloneIncome = new HashMap<>();
         for (int period : periodsDesc) {
             FundamentalObservationStore.QuarterFact row = byPeriod.get(period);
-            // period−1 在同一會計年度內恰為前一季；Q1 不查前季（standaloneValue 直接取累計）。
+            // period−1 在同一會計年度內恰為前一季；Q1 不查前季（StandaloneQuarter 直接取累計）。
             FundamentalObservationStore.QuarterFact previous = byPeriod.get(period - 1);
-            standaloneEps.put(period, standaloneValue(row.fiscalQuarter(), row.cumulativeEps(),
+            standaloneEps.put(period, StandaloneQuarter.value(row.fiscalQuarter(), row.cumulativeEps(),
                     previous == null ? null : previous.cumulativeEps()));
-            standaloneIncome.put(period, standaloneValue(row.fiscalQuarter(),
+            standaloneIncome.put(period, StandaloneQuarter.value(row.fiscalQuarter(),
                     decimal(row.cumulativeNetIncomeParent()),
                     previous == null ? null : decimal(previous.cumulativeNetIncomeParent())));
         }
@@ -328,7 +320,7 @@ public class UsValuationDerivationService {
                 .sorted(Comparator.comparing(StockMarketData.ClosePoint::date))
                 .toList();
 
-        List<StockFundamentalFetchClient.Valuation> out = new ArrayList<>();
+        List<StockFundamentalData.Valuation> out = new ArrayList<>();
         for (StockMarketData.ClosePoint point : ascending) {
             if (point.close() == null || point.close().signum() <= 0) continue;
             LocalDate day = point.date();
@@ -371,7 +363,7 @@ public class UsValuationDerivationService {
      * {@code filed}</b>：MSFT 三個 Q4 的 raw filed 都是同一天，用它會讓整段推導列的可見時點塌成同一天，
      * 任何過去決策時點的 walk-forward／holdout 都會整組取不到這些列。</p>
      */
-    static StockFundamentalFetchClient.Valuation buildRow(
+    static StockFundamentalData.Valuation buildRow(
             String stockCode,
             LocalDate day,
             BigDecimal close,
@@ -384,30 +376,16 @@ public class UsValuationDerivationService {
         boolean loss = ttmEps.signum() <= 0;
         BigDecimal pe = loss ? null : close.divide(ttmEps, OUTPUT_SCALE, RoundingMode.HALF_UP);
         BigDecimal pb = priceToBook(close, ttmEps, ttmNetIncome, equityParent);
-        return new StockFundamentalFetchClient.Valuation(
+        return new StockFundamentalData.Valuation(
                 stockCode, US_MARKET, day,
                 fitNumeric(stockCode, day, "pe_ratio", pe),
                 fitNumeric(stockCode, day, "pb_ratio", pb),
                 fitNumeric(stockCode, day, "dividend_yield_pct", dividendYieldPct),
                 loss ? Boolean.TRUE : Boolean.FALSE,
-                StockFundamentalFetchClient.SEC_DERIVED,
+                StockFundamentalData.SEC_DERIVED,
                 sourceUrls,
                 later(newestEffectiveAvailableAt, marketCloseInstant(day)),
                 AVAILABILITY_BASIS);
-    }
-
-    /**
-     * 年度累計值轉單季；Q2–Q4 缺前一季時必須是 {@code null}。
-     *
-     * <p><b>backend {@code FundamentalAnalysisService.standaloneValue(int, BigDecimal, BigDecimal)}
-     * 的語意鏡像</b>——兩個 module 無法互相呼叫，只能以相同語意實作並用測試把兩份複本釘在一起。
-     * 改這裡就要同步改那裡（反之亦然）。</p>
-     */
-    static BigDecimal standaloneValue(int quarter, BigDecimal cumulative, BigDecimal previousCumulative) {
-        if (cumulative == null) return null;
-        if (quarter == 1) return cumulative;
-        if (quarter < 1 || quarter > 4 || previousCumulative == null) return null;
-        return cumulative.subtract(previousCumulative);
     }
 
     /**

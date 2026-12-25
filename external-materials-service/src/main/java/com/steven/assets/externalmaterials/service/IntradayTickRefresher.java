@@ -1,8 +1,8 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.PriceFetchClient;
-import com.steven.assets.externalmaterials.client.PriceFetchClient.IntradayBar;
-import com.steven.assets.externalmaterials.client.PriceFetchClient.TickBar;
+import com.steven.assets.externalmaterials.model.marketdata.PriceBarData.IntradayBar;
+import com.steven.assets.externalmaterials.model.marketdata.PriceBarData.TickBar;
+import com.steven.assets.externalmaterials.service.port.IntradayBarSourcePort;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,7 +44,7 @@ import java.util.concurrent.TimeUnit;
 @Service
 public class IntradayTickRefresher {
 
-    private final PriceFetchClient client;
+    private final IntradayBarSourcePort client;
     private final IntradayTickStore tickStore;
     private final StockSourceQuery source;
     private final MarketClock clock;
@@ -56,13 +56,13 @@ public class IntradayTickRefresher {
 
     @Autowired
     public IntradayTickRefresher(
-            PriceFetchClient client, IntradayTickStore tickStore,
+            IntradayBarSourcePort client, IntradayTickStore tickStore,
             StockSourceQuery source, MarketClock clock) {
         this(client, tickStore, source, clock, Duration.ofSeconds(60), Duration.ofSeconds(8));
     }
 
     IntradayTickRefresher(
-            PriceFetchClient client, IntradayTickStore tickStore,
+            IntradayBarSourcePort client, IntradayTickStore tickStore,
             StockSourceQuery source, MarketClock clock,
             Duration selfHealCooldown, Duration selfHealWait) {
         this.client = client;

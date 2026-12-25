@@ -1,6 +1,6 @@
 package com.steven.assets.externalmaterials.service;
 
-import com.steven.assets.externalmaterials.client.NewsRow;
+import com.steven.assets.externalmaterials.model.marketdata.NewsRow;
 import com.steven.assets.externalmaterials.model.marketdata.StockMarketData.ClosePoint;
 import java.math.BigDecimal;
 import java.time.LocalDate;

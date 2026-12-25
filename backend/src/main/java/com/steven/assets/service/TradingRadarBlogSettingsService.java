@@ -1,5 +1,6 @@
 package com.steven.assets.service;
 
+import com.steven.assets.util.MarketZones;
 import com.steven.assets.dto.TradingRadarBlogDto;
 import com.steven.assets.model.TradingRadarExportSetting;
 import com.steven.assets.repository.TradingRadarExportSettingRepository;
@@ -34,7 +35,7 @@ public class TradingRadarBlogSettingsService {
                 destination.accountLabel(),
                 destination.blogUrl(),
                 setting != null && setting.isBlogEnabled(),
-                setting == null || setting.getBlogLastRunAt() == null ? null : setting.getBlogLastRunAt().toString(),
+                setting == null || setting.getBlogLastRunAt() == null ? null : MarketZones.toTaipei(setting.getBlogLastRunAt()).toString(),
                 setting == null ? null : setting.getBlogLastStatus(),
                 setting == null ? null : setting.getBlogLastPostUrl());
     }

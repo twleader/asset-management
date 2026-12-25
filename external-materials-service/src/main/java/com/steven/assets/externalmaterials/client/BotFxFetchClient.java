@@ -1,5 +1,8 @@
 package com.steven.assets.externalmaterials.client;
 
+import com.steven.assets.externalmaterials.model.marketdata.FxSourceEvidence;
+import com.steven.assets.externalmaterials.model.marketdata.FxSpotQuote;
+import com.steven.assets.externalmaterials.service.port.BankFxSpotSourcePort;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -16,8 +19,9 @@ import java.util.Optional;
  */
 @Slf4j
 @Component
-public class BotFxFetchClient {
+public class BotFxFetchClient implements BankFxSpotSourcePort {
 
+    @Override
     public Optional<FxSpotQuote> fetchSpot(String currency) {
         try {
             Optional<String> response = CurlProcessSupport.get(

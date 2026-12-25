@@ -2,8 +2,11 @@ package com.steven.assets.externalmaterials.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.steven.assets.externalmaterials.model.marketdata.ExchangeRateData.RateBar;
 import com.steven.assets.externalmaterials.model.marketdata.FxQuoteBasis;
 import com.steven.assets.externalmaterials.model.marketdata.FxRateQuote;
+import com.steven.assets.externalmaterials.model.marketdata.FxSourceEvidence;
+import com.steven.assets.externalmaterials.service.port.ExchangeRateHistorySourcePort;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -28,7 +31,7 @@ import java.util.List;
  */
 @Slf4j
 @Component
-public class ExchangeRateFetchClient {
+public class ExchangeRateFetchClient implements ExchangeRateHistorySourcePort {
 
     private static final String UA =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -46,19 +49,15 @@ public class ExchangeRateFetchClient {
         this.finmindToken = finmindToken == null ? "" : finmindToken.trim();
     }
 
-    public record RateBar(LocalDate rateDate, BigDecimal buyRate, BigDecimal sellRate, FxSourceEvidence evidence) {
-        public RateBar(LocalDate date, BigDecimal buy, BigDecimal sell) {
-            this(date, buy, sell, null);
-        }
-    }
-
     /** 美元保留原文憑證，其他基金幣別沿用原有的現金優先規則。 */
+    @Override
     public List<RateBar> fetchRange(String currency, LocalDate since) {
         if (FxQuoteBasis.REQUIRED.containsKey(currency)) throw new IllegalArgumentException("FX_QUOTE_BASIS_REQUIRED");
         return fetch(currency, since, (raw, url, capturedAt) -> parseRates(currency, raw, url, capturedAt));
     }
 
     /** 日圓及人民幣只採即期，韓圓只採現金。與銀行盤中價使用相同的中立報價模型。 */
+    @Override
     public List<FxRateQuote> fetchQuotedRange(String currency, LocalDate since) {
         if (!FxQuoteBasis.REQUIRED.containsKey(currency)) throw new IllegalArgumentException("FX_CURRENCY_UNSUPPORTED");
         return fetch(currency, since, (raw, url, capturedAt) -> parseQuotedRates(currency, raw, capturedAt));
