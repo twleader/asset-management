@@ -50,6 +50,7 @@ def ordinary_rebalance(assets,reserve,weights,low,high,protected_cash,allowed):
 class ReserveStrategy:
     def __init__(self,model,values,paths,reserve):
         self.v=values;self.paths=paths;self.reserve=reserve
+        self.sleeves=None;self.active_reserve=reserve
         self.base_enabled=model['simulation_contract']['base_living_runway_market_branches'] is True
         policy=copy.deepcopy(model['execution_policy']['dynamic_allocation_policy_d141'])
         for key,source in [('bear_bond_sale_max_share','bearBondSaleMaxShare'),('total_bond_floor','minimumBondWeight'),('bear_equity_cap','bearEquityCap'),('monthly_bull_first_equity_target','bullEquityFloor')]:policy[key]=values[source]
@@ -75,7 +76,7 @@ class ReserveStrategy:
         target=np.where(failed,0.,target)
         result,refill,shortfall=refill_cash(assets,target)
         cash_deployed=np.zeros(n);bond_sold=np.zeros(n);equity_sold=np.zeros(n)
-        total=result.sum(axis=1)+self.reserve
+        total=result.sum(axis=1)+self.active_reserve
         if v['bearStrategyEnabled'] and retired:
             available_cash=np.minimum(np.maximum(result[:,2]-v['livingReserveFloor'],0),v['bearLivingDeploymentCap'])
             active_before=self.bear.active.copy()
@@ -84,7 +85,8 @@ class ReserveStrategy:
             self.bear_cash_budget[fresh]=available_cash[fresh];self.bear_cash_spent[fresh]=0
             cash_room=np.minimum(available_cash,np.maximum(self.bear_cash_budget-self.bear_cash_spent,0))
             bond_room=np.minimum(self.bear.bond_allowance(),np.maximum(result[:,1]-v['minimumBondWeight']*total,0))
-            equity_room=np.maximum(v['bearEquityCap']*total-result[:,0],0)
+            equity_room = (np.maximum(v['bearEquityCap']*total-result[:,0],0)
+                           if self.bear.equity_cap is not None else cash_room + bond_room)
             rung,request=self.bear.proposal(self.months*20,bear & ~failed)
             proposed=np.minimum(request,np.minimum(cash_room+bond_room,equity_room))
             proposed=np.where(self.bear.growing_fill(proposed),proposed,0.)
@@ -105,7 +107,19 @@ class ReserveStrategy:
             self.bull.close_window(self.bull.pending_close)
             refill+=cash_fill;shortfall=np.maximum(target-result[:,2],0)
         busy=self.bear.active|self.bull.active|(cash_deployed+bond_sold+equity_sold>1e-8)|failed
-        result=ordinary_rebalance(result,self.reserve,weights,v['equityFloor'],v['equityCap'],target,~busy)
+        if self.sleeves:
+            # The scenario engine only simulates aggregate transfers. Do
+            # not turn the initial reserve percentage into a recurring rule.
+            ratio = np.divide(result[:,0],total,out=np.zeros(n),where=total>0)
+            hit = ~busy & ((ratio < v['equityFloor']) | (ratio > v['equityCap']))
+            liquid = result.sum(axis=1)
+            bank = np.minimum(self.sleeves.living, liquid)
+            bond = np.minimum(total * weights[1], liquid-bank)
+            desired = np.column_stack((liquid-bank-bond,bond,bank))
+            result[hit] = desired[hit]
+            self.sleeves.classify(result[:,2])
+        else:
+            result=ordinary_rebalance(result,self.reserve,weights,v['equityFloor'],v['equityCap'],target,~busy)
         result[failed]=0.
         self.monthly.append(dict(date=str(date),bullSignalPathCount=int(self.base_bull.sum()),bearSignalPathCount=int(self.base_bear.sum()),
             bullFillPathCount=int((equity_sold>1e-8).sum()),bearFillPathCount=int((cash_deployed+bond_sold>1e-8).sum()),

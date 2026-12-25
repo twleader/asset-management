@@ -121,7 +121,8 @@ def step(ledger,assets,reserve,date,drawdown,bull,probability,required_cash,cost
     foreign=[j for j,c in enumerate(ledger.codes) if c in {'VOO','VT','009826'}]
     global_cap=float(ledger.inputs['execution_policy_overrides']['global_equity_wrapper_policy_d141']['global_equity_group_cap'])
     room=np.minimum(room,np.maximum(global_cap*total-ledger.values[:,foreign].sum(axis=1),0)/(1+global_cap*(fee+slip)))
-    room=np.minimum(room,np.maximum(.60*total-assets[:,0],0)/(1+.60*(fee+slip)))
+    if getattr(ledger, "sleeves", None) is None:
+        room=np.minimum(room,np.maximum(.60*total-assets[:,0],0)/(1+.60*(fee+slip)))
     # Ringfenced converted proceeds may wait in cash if VOO is not qualified.
     physical=np.maximum(assets[:,2]-required_cash-ledger.pending_stock-ledger.pending_bond-ledger.bond_reserve-ledger.stock_reserve,0)
     buy=np.minimum.reduce((room,ledger.bridge_cash/(1+fee+slip),physical/(1+fee+slip),ledger.cadence.voo_budget(ledger.nominal_prices[:,voo])/ledger.price_level))
@@ -161,7 +162,7 @@ def step(ledger,assets,reserve,date,drawdown,bull,probability,required_cash,cost
     ledger.bridge_locked=np.where(fresh,gap,ledger.bridge_locked)
     ledger.cadence.begin(date,ledger.execution_fx())
     available=np.maximum(assets[:,2]-required_cash-ledger.pending_stock-ledger.pending_bond-ledger.stock_reserve-ledger.bond_reserve-ledger.earmark(),0)
-    cap=np.maximum(.60*total-assets[:,0],0)/(1+.60*(fee+slip))
+    cap=total if getattr(ledger, "sleeves", None) else np.maximum(.60*total-assets[:,0],0)/(1+.60*(fee+slip))
     budget=np.minimum.reduce((gap,np.maximum(ledger.bridge_locked-ledger.bridge_spent.sum(axis=1),0),available/(1+fee+slip),cap,ledger.cadence.voo_budget(ledger.nominal_prices[:,voo])/ledger.price_level))
     budget=np.where(can_build,budget,0)
     bridge_fill=np.zeros(n)

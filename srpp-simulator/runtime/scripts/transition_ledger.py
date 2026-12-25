@@ -16,6 +16,7 @@ from execution_policy import GlobalEquityCadence, sell_shares
 class TransitionLedger:
     def __init__(self, payload, inputs, paths, seed, prices=None, initial_scale=1.0):
         self.inputs = inputs
+        self.sleeves = None
         self.n = paths
         self.rng = np.random.default_rng(np.random.SeedSequence([seed, 139, 2]))
         self.config = inputs["simulation_contract"]
@@ -167,7 +168,8 @@ class TransitionLedger:
         target = self.weights[column]
         bridge = self.values[:, [self.codes.index(c) for c in voo_bridge_proxy.ALIASES]].sum(axis=1) if self.bridge_enabled and self.codes[column]=="VOO" else 0
         room = np.maximum((target * total - self.values[:, column] - bridge - (self.bridge_cash+self.bridge_pending if self.bridge_enabled and self.codes[column]=="VOO" else 0)) / (1 + target * commission), 0)
-        room = np.minimum(room, np.maximum((.60 * total - assets[:, 0]) / (1 + .60 * commission), 0))
+        if self.sleeves is None:
+            room = np.minimum(room, np.maximum((.60 * total - assets[:, 0]) / (1 + .60 * commission), 0))
         if self.bridge_enabled and self.codes[column] == "0050":
             room = np.minimum(room, voo_bridge_proxy.combined_room_0050(self, self.values, total, commission))
         if self.codes[column] in {"VOO", "009826", "VT"}:
@@ -486,18 +488,33 @@ class TransitionLedger:
                 uniforms[:,ordinary,:]=self.rng.random((self.n,len(ordinary),2))
                 qualified_buy = uniforms[:, :, 0] < probability
                 qualified_sell = uniforms[:, :, 1] < probability
+                emergency_signal = qualified_buy[:, self.codes.index('00865B')].copy() if self.sleeves else None
                 if execution_date >= self.transition_start:
                     qualified_buy &= self.extended
                     qualified_sell &= self.extended
                 weekly_bond_before = self.buy_count[:, [self.codes.index(c) for c in self.bond_buy_stopped]].sum(axis=1).copy()
             self.deploy_overdue_reserve(assets, reserve, required_cash, commission, paused,
                 evidence_ok=qualified_buy[:, self.codes.index("VOO")])
-            self.local_bond_week(assets,reserve,qualified_buy,required_cash,execution_date,deduct_costs,bear_reserved,day_count=1)
+            signals = qualified_buy
+            if self.sleeves:
+                j = self.codes.index('00865B')
+                lot = 1000 * self.nominal_prices[:, j] / self.price_level
+                allowed = emergency_signal & (self.execution_fx() <= 33) & (assets.sum(axis=1)>0)
+                if execution_date >= self.transition_start:
+                    allowed &= self.sleeves.extended
+                locked_cash = self.stock_reserve + self.bond_reserve + self.pending_stock + self.pending_bond
+                allowed &= (assets[:, 2] - locked_cash - self.earmark() >= required_cash)
+                hit = self.sleeves.buy(lot, allowed, commission)
+                reserve[:] = self.sleeves.protected()
+                self.costs += hit * lot * commission
+                self.turnover += hit * lot
+                # Cathay has a separate quota. The strategic order does not consume it.
+            self.local_bond_week(assets,reserve,signals,required_cash,execution_date,deduct_costs,bear_reserved,day_count=1)
             weekly_bond_lots = self.buy_count[:, [self.codes.index(c) for c in self.bond_buy_stopped]].sum(axis=1) - weekly_bond_before
             self.max_bond_weekly_lots = max(self.max_bond_weekly_lots, int(weekly_bond_lots.max()))
             total = assets.sum(axis=1) + reserve
             floor = np.full(self.n, required_cash)
-            equity_room = np.maximum(total * .60 - assets[:, 0], 0)
+            equity_room = np.maximum(total * (1. if self.sleeves else .60) - assets[:, 0], 0)
             # Stable priority by normalized opening shortfall. Actual reports
             # sort using observed same-round data, never this simulated order.
             gaps = np.maximum(total[:, None] * self.weights - self.values, 0)
@@ -655,7 +672,17 @@ class TransitionLedger:
         tolerance = self.config["transition_completion_tolerance_total_weight"]
         cash_target = self.inputs["recommended_total_allocation"]["cash_like_including_term_deposits_and_reserve"]
         cash_weight = (assets[:, 2] + reserve) / np.maximum(total, 1)
-        settled = (self.pending_stock + self.pending_bond + self.stock_reserve + self.bond_reserve) < 1
+        emergency = 0.
+        reserve_ready = True
+        if self.sleeves:
+            emergency = self.sleeves.etf
+            cash_target = (self.sleeves.living + self.sleeves.deposit_target)/np.maximum(total, 1)
+            cash_weight -= emergency / np.maximum(total, 1)
+            remaining = self.sleeves.etf_target - emergency
+            reserve_ready = (remaining <= tolerance*total) & (self.sleeves.term >= self.sleeves.deposit_target - 1)
+            if label == self.retirement_checkpoint.isoformat():
+                self.sleeves.extended = remaining >= 1000 * self.nominal_prices[:, self.codes.index('00865B')] / self.price_level
+        settled = reserve_ready & ((self.pending_stock + self.pending_bond + self.stock_reserve + self.bond_reserve) < 1)
         fully_allocated = all_targets_complete & (np.abs(cash_weight - cash_target) <= tolerance) & settled
         deployed_by_code=allocation_complete_by_code.copy()
         if self.bridge_enabled:
@@ -665,7 +692,7 @@ class TransitionLedger:
             deployed_by_code[:,bridge_js]=True
         deployed=np.all(deployed_by_code,axis=1)&(np.abs(cash_weight-cash_target)<=tolerance)&settled
         fully_allocated &= self.values[:,self.high_group].sum(axis=1)<=self.high_cap*total+1e-6
-        whole = np.column_stack((assets[:, 0], assets[:, 1], assets[:, 2] + reserve)) / np.maximum(total[:, None], 1)
+        whole = np.column_stack((assets[:, 0], assets[:, 1] + emergency, assets[:, 2] + reserve - emergency)) / np.maximum(total[:, None], 1)
         result = {"date": label, "completed_paths_pct": float(complete.mean() * 100), "unfinished_paths_pct": float((~complete).mean() * 100),
                   "completion_scope": "legacy rotation subset; excludes VOO, SGOV and 24B2",
                   "all_funds_allocated_paths_pct": float(fully_allocated.mean() * 100),

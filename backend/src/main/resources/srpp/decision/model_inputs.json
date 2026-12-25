@@ -885,7 +885,7 @@
       "TWD_term_deposits": "Use 1.7% source-accrual and total-return yield for the current projection and refresh with Taiwan central-bank rate changes. The D-193 emergency TWD term-deposit sleeve renews its interest and excludes it from spendable cash-income reporting, while still retaining any applicable tax treatment.",
       "all_taxes": "Classify each security and ETF payment by official distribution components. Apply the 2.11% supplementary premium per chargeable payment event only when that component reaches TWD 20,000; current deposit cadence is an explicit upper-bound uncertainty and target term deposits use three equal tranches. Compare the official Taiwan combined progressive method with refundable 8.5% dividend credit against 28% separate tax. Apply 30% withholding to VOO and VT, zero investor cash withholding to 009826, 0% to SGOV, and any applicable overseas AMT; classify 00882 as overseas income. The 2027 and 2028 filings use dated payroll totals. Exclude voluntary pension from taxable salary, credit withheld tax and book only the settlement difference in May of the following year. Recalculate after any large disposal and semiannual review."
     },
-    "post_retirement_high_dividend_glide": "D-141 REMOVED. The age-60 two-thirds high-dividend path is deleted because it implied 36.7% of total assets against the then-current 12% hard cap (historical, not the D-220 15% cap). D-143's 550,000 TWD all-accrual cash-income evidence included emergency-term interest; D-193 excludes renewed emergency-term interest from spendable cash income and treats strategic SGOV cash distributions as spent. Emergency 00865B has no cash payout; its indexed TWD market-value gap is checked and planned at annual review. High-dividend remains at the accepted 13.33333333% target and 17% cap unless a new Accepted decision changes it; the review threshold never auto-trades to an unapproved target.",
+    "post_retirement_high_dividend_glide": "D-141 REMOVED. The age-60 two-thirds high-dividend path is deleted because it implied 36.7% of total assets against the then-current 12% hard cap (historical, not the D-220 15% cap). D-143's 550,000 TWD all-accrual cash-income evidence included emergency-term interest; D-193 excludes renewed emergency-term interest from spendable cash income and treats strategic SGOV cash distributions as spent. Emergency 00865B has no cash payout; its indexed TWD market-value gap is checked and planned at annual review. High-dividend remains at the accepted 13.50% target and 17% cap unless a new Accepted decision changes it; the review threshold never auto-trades to an unapproved target.",
     "age_60_cash_income_reference": "TWD 750,000 is not a hard goal. Report after-all-tax cash income and use the actual available living reserve (TWD 2.25M target, not a guaranteed funded balance) to bridge shortfalls while waiting for a suitable stock or bond sale.",
     "bear_market_distribution_cuts": {
       "market_growth": 0.2,
@@ -956,13 +956,13 @@
     "calculation_standard": "CURRENT_HOLDINGS_YTM_D138",
     "source_file": "assumptions/bond_forward_yields.json",
     "maximum_age_days": 45,
-    "weighted_nominal_yield_net_expense_before_fx": 0.045487533056290136,
-    "weighted_effective_duration_years": 1.8465583679637325,
-    "weighted_yield_and_duration_note": "2026-11-14 refresh. Documentation figures derived from bond_forward_yields.json; runtime reads that dated authority, not these copies.",
+    "weighted_nominal_yield_net_expense_before_fx": 0.045744680851063826,
+    "weighted_effective_duration_years": 1.823404255319149,
+    "weighted_yield_and_duration_note": "D-224 strategic 23.5%, refreshed 2026-12-26. See dated assumptions/bond_forward_yields.json.",
     "history_role": "Ten-year bond returns calibrate volatility and stress only; they do not set the forward mean.",
     "fx_role": "USD/TWD is modeled as a separate fourth factor.",
-    "00865B_warning": "4.11% YTM and 0.34-year duration are the 2026-11-05 similar-maturity US Treasury fund proxy, not Cathay-published statistics and not the identical benchmark. Proxy basis risk remains; test bond rates +/-100bp. Cathay 2026-10-31 holdings corroborate Treasury exposure and sub-one-year maturities.",
-    "real_arithmetic_return_after_2_25_percent_inflation": 0.022481694920577056
+    "00865B_warning": "SHV 0–1y Treasury proxy, 2026-12-24 YTM 4.42%, duration 0.26y. Cathay coupon-only exposure differs from SHV including bills. Test +/-100bp.",
+    "real_arithmetic_return_after_2_25_percent_inflation": 0.022733184206419343
   },
   "correlations": {
     "equity_bonds": 0.05,
@@ -3346,14 +3346,14 @@
       "daily_policy_equivalence": false,
       "model_patch": "D214 target correction; D216 monthly core retention; overdue VOO requires simulated qualification; all-funds completion separate from legacy rotation completion",
       "transition_end": "2028-12-31 observation cutoff; any paused/unfilled residues remain unfinished. No assumed post-cutoff extension or automatic fill.",
-      "accepted_allocation_change": "D-222 supersedes D-220 final targets. Reference equity56.53/bonds26.47/cash17 are baseline only; fixed-real reserve3.85M replaces cash17, both excess/shortfall allocated by same-round market evidence among VOO/0050/00881. Four dividend funds target13.33333333%, cap17%; 00919 2.5%,009826 2.16666667%. Legacy aggregate-reserve model is not a formal D-222 allocation projection."
+      "accepted_allocation_change": "D-224 59.50% equities and 23.50% strategic bonds, D-222 initial 17% comparison only. Index four real reserve amounts and allocate the signed difference to one eligible symbol. Four dividend funds target 13.5%, cap 17%."
     },
     "reserve_allocation_d222": {
-      "formal_four_sleeve_model_supported": false,
+      "formal_four_sleeve_model_supported": true,
       "legacy_target_income_supported": false,
       "dynamic_target_facts_supported": true,
-      "formal_result_status": "NOT_YET_EXECUTED",
-      "reason": "Legacy aggregate reserve proxy does not explicitly model indexed living term/demand and emergency term/ETF sleeves or market-based target reductions; use reserve_allocation.py facts, do not relabel prior results."
+      "formal_result_status": "REQUIRES_RUN_VERIFICATION",
+      "reason": "D-222 retirement survival run uses independent living and emergency balances, conditional market allocation and issuer-specific income profiles. Historical result tables and fixed targets are ineligible."
     }
   },
   "result_authority": {
