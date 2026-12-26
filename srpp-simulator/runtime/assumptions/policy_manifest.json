@@ -7,7 +7,7 @@
     "README.md": "c2fa7ab8f74a16bf4665042ad817af6333a68db393a5430e07e2155691dbf7f4",
     "assumptions/bond_forward_yields.json": "3bdf880d6a311ed1f85a8a15e187a5c298ed8b91daa55f564cfa9ad897f1daa0",
     "assumptions/core_sell_watch_legacy_policies.json": "9806bd6d5a84f3ecf07ebba6f84be6eb098e939382ff0ec756b495e15eea9da9",
-    "assumptions/daily_runtime_contract.json": "9897e304688e5c220f50a92f4901080473d0086dbb21294639eb9981ac7089ee",
+    "assumptions/daily_runtime_contract.json": "1b672b45008bf012272fe8a68699d9ceec2effe71d44298ce4509b779820c4d5",
     "assumptions/financial.md": "b74814b643bb26af42c513d62fde3ff37f72976c5fb15370b4c023af3be09f9a",
     "assumptions/market.md": "48942a68a9c1a1b3b50aa02fe22632bada67e63757c06127fdc08da73bb2836b",
     "assumptions/model_inputs.json": "39f7acd2ae1e36ffe8e712db86fa1a8ea1a3e1ebb4297ce1c2f2743ab31c4304",
@@ -31,7 +31,7 @@
     "docs/D107_LAYERED_SWAGGER_PROPOSAL.md": "a53252d72d02719a7e651c11f2e97d0a7cc45f50ff47deacb8db98e38a8c2ccf",
     "docs/DAILY_TRADING_AUTOMATION.md": "699e06531d2137fccfdeb9da3d44847d12f3f5a6a41df7b730398a80d2c95430",
     "docs/DATA_FETCH_RULES.md": "277fdd687510ba118c04f590cd4f53b2d17981b30f3ea4a5644c2832c68d6909",
-    "docs/DECISION_LOG.md": "fd0bc558f1a6a9d216d2e0c25660de9035bdf25596f402f585c126d66f877d43",
+    "docs/DECISION_LOG.md": "92e3dcc2248d8ad72679764cc1b763ea5daecb4357f88b31bece10fe2fd0c2e0",
     "docs/EMAIL_CORE_TEMPLATE_SAMPLE.html": "dc345388d8fed7031f1a2f6e35c1d7358b93cee501aeee7e2a3efccf5439b25b",
     "docs/EMAIL_HTML_STYLE.md": "689d269b18d17f2ff6670892db6a627f3d3e5560f40752ea329d00abcfada4b1",
     "docs/EMAIL_TEMPLATE_SAMPLE.html": "08a2b8396c24ffb5e63d1aae253e38016dd9a4b8fc3a741c184142b155ad9faa",
@@ -70,7 +70,7 @@
     "docs/schedule_entries/us-22-00.EVIDENCE.md": "27eb3a0a843f1d2e33dfd781e359f00dfb131c8dbabfc2086232e420d2017187",
     "docs/schedule_entries/us-22-00.PUBLIC_DECISIONS.md": "5e1354813b6e7c8e724a6367456078cfdf49a071fad057cb4354ed1ab5fde64d",
     "excel/WORKBOOK_SPEC.md": "1636cd032a7c5cd94f4d7f54a6fe68251b784f16ee9dcaf6c89a403c63094473",
-    "montecarlo/MODEL_SPEC.md": "99f973ab91d886109cdc917638ba1591ba38abc9b4395797f7f207143696ca61",
+    "montecarlo/MODEL_SPEC.md": "f5f642bc2b5c4a9acd8ed42f8b4b728f499479caa84230f271ae6a5e6e760821",
     "portfolio/IPS.md": "3634c0a4f625b3a11ef694c83ab6c43d2673e70157e749dc2dcd1d3171a948e9",
     "portfolio/PRE_RETIREMENT_ROTATION_PLAN.md": "1e9416424692928b62ac32e66c23b4287f2d85682c1c93053de6a6e1908522a6",
     "portfolio/US_MEGACAP_TACTICAL_PLAN.md": "bf94af050827b5ee0b2cd608a11e35183c07638ec538aa4fa9850c0f0e160bab",
@@ -123,7 +123,7 @@
     "scripts/localize_report.py": "7f6f6357164868c9ac2712b49d073911030c5fe6ee8d29a437cb895b58c1590a",
     "scripts/medium_dip_report.py": "9e068c78a50c07e5e09e75f3df49a26d12e54bd69fa4188c571da4479e6b9684",
     "scripts/monte_carlo.py": "22fa2d306dc0796259b2a8267703ae871b3ccd4b7addb41e6681605abba3ac5d",
-    "scripts/monthly_engine.py": "2451854f8ca0391da695d4d6d78764f805a6e13e41ac7f7c1445975cd57e3c7a",
+    "scripts/monthly_engine.py": "02c0d16f043bb861b9d68cfbd87eabbbaff0e2ee16d67bd298cbdb26720c0199",
     "scripts/named_cash_rotation.py": "54d19a87f138805869588fed66e9557c5eb1459b2542ebca6ebcfb60a7d00165",
     "scripts/named_radar_buy.py": "eaf43ba2e0a693bc192aa0caeff3a9725a6e4e9c1dc7d4a81de7cb17fe6bfd4c",
     "scripts/named_radar_sell.py": "3574c9dac647c21692874d6f21c091a25653a87425387b4214e0ee96406a387d",
@@ -199,7 +199,7 @@
     "scripts/test_logic_audit.py": "0c11e6f5a403f36fd20a34dcc1dc10ba3f2b0282abcb6fc9a412992845686ddd",
     "scripts/test_long_short_term_exit.py": "47661e96d8a3b47fe1071a073f1b37d4d362c743f40807bb740fef6400e40658",
     "scripts/test_medium_dip_report.py": "2a522f5da992a0d920e304817ab950d381b560ff88d59765f8e440ab30a5af96",
-    "scripts/test_monte_carlo.py": "c97fe5520990dbe780342c742907a86cb538bdf42efae49d4ae36593f90882d5",
+    "scripts/test_monte_carlo.py": "d30b98f97274b0c21d9277494f3fae8158395c52e9ff96e0a2fed3281d45991d",
     "scripts/test_named_cash_rotation.py": "8f66ecc75ac18389581a5aeb7f4a169820f529d769abcbd354c10ebcf3ecebcb",
     "scripts/test_named_radar_buy.py": "179e8756c36d4d62dcca54cc796b12b60a64a9392947454890dd62017eca3a80",
     "scripts/test_named_radar_sell.py": "8185b8c903721f9cac12867f803baf6b393b024244dd534b2813b80f7cbd5403",
@@ -306,5 +306,5 @@
     "scripts/voo_bridge_proxy.py": "d463f8312b2c427e584b85d2a5f0b2f413a520baf6a9536da0fb7e36ba4a904f",
     "scripts/zero_target_high_zone_exit.py": "3fb229d61e1ad632f1c85ac34fff9ff6cf1e32785b1d7b639f5459501711d1d9"
   },
-  "POLICY_BUNDLE_SHA256": "5285f7cd2aa0ef0c595f26ca04404b1bc3feb7e04c86e51f081740c94b51781e"
+  "POLICY_BUNDLE_SHA256": "9f8625432393ff0ae35bd30c337f1ced2fdd2dd25fcc4cd514595b30b43a9604"
 }

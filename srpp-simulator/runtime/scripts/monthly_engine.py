@@ -515,6 +515,13 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
         nonlocal reserve
         voo_bridge_proxy.release_excess_cash(ledger,assets,reserve)
         raise_cash(0.)
+        # Ruin means no disposable asset is left. Cash set aside for VOO and
+        # age-restricted VT/SGOV or bridge holdings stay outside ordinary
+        # withdrawals, but they are used before a path is called failed.
+        short = np.maximum(ledger.bridge_cash + ledger.bridge_pending - assets[:, 2], 0)
+        if np.any(short > 1e-8):
+            ledger.bridge_cash -= np.minimum(ledger.bridge_cash, short)
+            raise_cash(0., last_resort=True)
         if sleeves and start >= m.terminal_date(terminal_age - 1):
             exhausted = (assets[:, :2].sum(axis=1) < 1e-6) & (ledger.bridge_cash + ledger.bridge_pending < 1e-6) & ~failed
             assets[:, 2] += sleeves.last_year(-assets[:, 2], exhausted, .002425 if deduct_costs else 0.)
@@ -644,7 +651,7 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
                 capacity=np.minimum(capacity,np.maximum(total*cap-values[:,mask].sum(axis=1),0)/share)
         return capacity
 
-    def raise_cash(required, only_fund=False):
+    def raise_cash(required, only_fund=False, last_resort=False):
         required = required + ledger.bridge_cash + ledger.bridge_pending
         """Redeem 24B2 only after retirement and only for a cash shortfall."""
         need = np.maximum(required-assets[:,2],0)
@@ -660,6 +667,8 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
             for path_gate, order in ((equity_up,(0,1)),(~equity_up,(1,0))):
                 for b in order:
                     masks.append(((ledger.bucket==b)&np.array([not (age>=70 and c in {"VT","SGOV"}) and c!="24B2" and c not in voo_bridge_proxy.ALIASES for c in ledger.codes]),path_gate))
+        if last_resort:
+            masks = [(ledger.bucket >= 0, np.ones(n, dtype=bool))]
         tax_rates = transaction_tax_rates(ledger.codes, ledger.us, start) if deduct_costs else np.zeros(len(ledger.codes))
         for eligible, path_gate in masks:
             balance=values[:,eligible].sum(axis=1)
@@ -824,9 +833,9 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
         if retired and start == retire_date and bond_parallel_rate_shock:
             durations = np.array([float(m.BOND_FORWARD["funds"].get(c, {}).get("effective_duration_years", m._bond_forward_duration())) for c in ledger.codes])
             per_security_returns[:, ledger.bucket == 1] -= durations[ledger.bucket == 1] * bond_parallel_rate_shock
-        for j, code in enumerate(ledger.codes):
-            if ledger.bucket[j] == 0:
-                per_security_returns[bear, j] -= ledger.cash_yield[j] * (.30 if code in high_codes else .20) * fraction
+        # Security returns are total returns. A bear-market distribution cut is
+        # applied once, in ledger.mark(), where it moves value from cash payout
+        # to price. Deducting it here as well would destroy wealth.
         per_security_returns = np.maximum(per_security_returns, -.95)
         returns = weighted_bucket_returns(positions(), per_security_returns, ledger.bucket, cash_return)
         mid = retired and retirement_cashflow_timing == "midpoint"
