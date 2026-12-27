@@ -66,7 +66,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 抓取來源清單、個股過濾、cutoff 規則、雙格式產出、Drive 同步這五處遲早漂移。兩個手動入口都必須
  * 取得同一個 {@link #running} 旗標（取不到即回 {@code BUSY}、不排隊、不啟第二輪）。
  *
- * <p>開機 warmup（{@link ApplicationReadyEvent}）先跑一次，部署後立即有資料。每次末尾清理保留期外舊聞。
+ * <p>開機 warmup（{@link ApplicationReadyEvent}）先跑一次，部署後立即有資料。每次末尾將保留期外舊聞移到封存表。
  * 逐來源／逐則 graceful：任一失敗只 log warn、不影響其他，比照既有 producer 慣例。
  */
 @Slf4j
@@ -380,13 +380,13 @@ public class NewsPoller {
             }
         }
 
-        int deleted = 0;
+        int archived = 0;
         try {
-            deleted = source.deleteNewsOlderThan(Instant.now().minus(Duration.ofDays(Math.max(1, retentionDays))));
+            archived = source.archiveNewsOlderThan(Instant.now().minus(Duration.ofDays(Math.max(1, retentionDays))));
         } catch (Exception e) {
-            log.warn("本地新聞保留期清理失敗：{}", e.getMessage());
+            log.warn("本地新聞過期封存失敗：{}", e.getMessage());
         }
-        log.info("本地新聞抓取（{}）：upsert {} 則、失敗 {}、清理過期 {} 則", trigger, ok, fail, deleted);
+        log.info("本地新聞抓取（{}）：upsert {} 則、失敗 {}、封存過期 {} 則", trigger, ok, fail, archived);
 
         ExportOutcome out = exportPublicInfoJson(trigger);
         // status 一律映自 outcome，不得寫死 OK：抓取成功但檔案寫不出去時，那一輪對使用者而言就是失敗的。

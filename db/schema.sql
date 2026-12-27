@@ -45,7 +45,7 @@
 --   asset-postgres 是多個 worktree 共用的可變狀態，本檔因此可能短暫含尚未 merge 的表；
 --   那不影響它的標準地位——那些 changeset 其後都會 land，本檔的下一次重產也會自動收斂。
 --
--- 產生當下表數：135 張（對照：SELECT count(*) FROM pg_tables WHERE schemaname='public';）
+-- 產生當下表數：136 張（對照：SELECT count(*) FROM pg_tables WHERE schemaname='public';）
 --
 --
 --
@@ -2491,6 +2491,24 @@ CREATE TABLE public.news_headline (
     published_at timestamp with time zone NOT NULL,
     fetched_at timestamp with time zone DEFAULT now() NOT NULL,
     dedupe_key character varying(64) NOT NULL
+);
+
+
+--
+-- Name: news_headline_archive; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.news_headline_archive (
+    dedupe_key character varying(64) NOT NULL,
+    title character varying(500) NOT NULL,
+    source character varying(100) NOT NULL,
+    url character varying(1024) NOT NULL,
+    category character varying(32) NOT NULL,
+    region character varying(16),
+    summary text,
+    published_at timestamp with time zone NOT NULL,
+    fetched_at timestamp with time zone NOT NULL,
+    archived_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 
@@ -5272,6 +5290,14 @@ ALTER TABLE ONLY public.market_analysis_setting
 
 ALTER TABLE ONLY public.market_type
     ADD CONSTRAINT market_type_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: news_headline_archive news_headline_archive_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.news_headline_archive
+    ADD CONSTRAINT news_headline_archive_pkey PRIMARY KEY (dedupe_key);
 
 
 --
