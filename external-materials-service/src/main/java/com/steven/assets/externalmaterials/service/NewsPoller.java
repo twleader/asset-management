@@ -443,6 +443,8 @@ public class NewsPoller {
             Path tmp = Files.createTempFile(dir, "public_info_", ".json.tmp");
             try {
                 objectMapper.writerWithDefaultPrettyPrinter().writeValue(tmp.toFile(), payload);
+                // Task 713：先保存本輪原件。失敗沿用 JSON 寫檔失敗流程，不動舊每日檔或上傳舊檔。
+                PublicInfoSnapshotWriter.save(tmp, today);
                 try {
                     Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE);
                 } catch (java.nio.file.AtomicMoveNotSupportedException amse) {
