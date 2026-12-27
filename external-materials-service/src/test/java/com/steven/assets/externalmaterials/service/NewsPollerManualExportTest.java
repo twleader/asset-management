@@ -311,6 +311,7 @@ class NewsPollerManualExportTest {
         assertThat(r.status()).isEqualTo("DISABLED");
         assertThat(r.jsonPath()).isNull();
         assertThat(r.message()).contains("news-scraper.export-enabled=false");
+        assertThat(outDir.resolve("public_info_snapshots")).doesNotExist();
         assertThat(outDir.resolve(JSON_NAME)).doesNotExist();
     }
 
@@ -360,6 +361,68 @@ class NewsPollerManualExportTest {
         assertThat(r.status()).isEqualTo("OK");
         assertThat(outDir.resolve(JSON_NAME)).exists();
         assertThat(outDir.resolve(XLSX_NAME)).exists();
+    }
+
+    @Test
+    void 同日兩次匯出保留兩版原件且不隨每日檔改變(@TempDir Path dir) throws IOException {
+        outputTo(dir);
+        assertThat(poller.exportNow().status()).isEqualTo("OK");
+        String first = Files.readString(outDir.resolve(JSON_NAME));
+        when(source.loadTodayPublicInfoForExport(any(), any())).thenReturn(List.of(row("新標題")));
+        assertThat(poller.exportNow().status()).isEqualTo("OK");
+        String second = Files.readString(outDir.resolve(JSON_NAME));
+        assertThat(first).isNotEqualTo(second);
+        Files.writeString(outDir.resolve(JSON_NAME), "第三版");
+
+        var contents = new java.util.ArrayList<String>();
+        try (var paths = Files.walk(outDir.resolve("public_info_snapshots").resolve(TODAY.toString()))) {
+            for (Path path : paths.filter(Files::isRegularFile).toList()) {
+                contents.add(Files.readString(path));
+            }
+        }
+        assertThat(contents).containsExactlyInAnyOrder(first, second);
+    }
+
+    @Test
+    void 快照寫入失敗時舊每日檔與Excel不動且跳過Drive(@TempDir Path dir) throws IOException {
+        outputTo(dir);
+        gdriveEnabled();
+        Files.createDirectories(outDir);
+        Files.writeString(outDir.resolve(JSON_NAME), "舊 JSON");
+        Files.writeString(outDir.resolve(XLSX_NAME), "舊 Excel");
+        Files.writeString(outDir.resolve("public_info_snapshots"), "路徑衝突");
+
+        NewsPoller.ManualRunResult result = poller.exportNow();
+
+        assertThat(result.status()).isEqualTo("FAILED");
+        assertThat(result.jsonPath()).isNull();
+        assertThat(result.gdriveStatus()).startsWith("json 跳過：");
+        verifyNoInteractions(uploader, xlsxWriter);
+        assertThat(Files.readString(outDir.resolve(JSON_NAME))).isEqualTo("舊 JSON");
+        assertThat(Files.readString(outDir.resolve(XLSX_NAME))).isEqualTo("舊 Excel");
+        try (var files = Files.list(outDir)) {
+            assertThat(files.toList()).hasSize(3);
+        }
+    }
+
+    @Test
+    void 快照完成後每日檔發布失敗仍回報失敗且保留快照(@TempDir Path dir) throws IOException {
+        outputTo(dir);
+        gdriveEnabled();
+        Files.createDirectories(outDir.resolve(JSON_NAME));
+
+        NewsPoller.ManualRunResult result = poller.exportNow();
+
+        assertThat(result.status()).isEqualTo("FAILED");
+        assertThat(result.jsonPath()).isNull();
+        verifyNoInteractions(uploader, xlsxWriter);
+        try (var paths = Files.walk(outDir.resolve("public_info_snapshots").resolve(TODAY.toString()))) {
+            var snapshots = paths.filter(Files::isRegularFile).toList();
+            assertThat(snapshots).hasSize(1);
+            assertThat(snapshots.getFirst().getFileName().toString()).matches("[0-9a-f]{64}\\.json");
+            assertThat(mapper().readTree(snapshots.getFirst().toFile()).get("trigger").asText())
+                    .isEqualTo("manual-export");
+        }
     }
 
     // ===== 雙格式與順序守門 =====
@@ -455,6 +518,11 @@ class NewsPollerManualExportTest {
         ReflectionTestUtils.invokeMethod(poller, "runGuarded", trigger);
 
         assertThat(triggerInJson(dir)).isEqualTo(trigger);
+        try (var paths = Files.walk(outDir.resolve("public_info_snapshots").resolve(TODAY.toString()))) {
+            var snapshots = paths.filter(Files::isRegularFile).toList();
+            assertThat(snapshots).hasSize(1);
+            assertThat(Files.readAllBytes(snapshots.getFirst())).isEqualTo(Files.readAllBytes(outDir.resolve(JSON_NAME)));
+        }
         assertThat(triggerInXlsx(dir)).isEqualTo(trigger);
         verifyOnlyJsonUploaded();
     }
