@@ -141,7 +141,7 @@ public class InternalPriceController {
 
     /**
      * 公開資訊爬蟲手動「完整跑一輪」（Requirement 63 / Task 280）：抓取 → upsert news_headline →
-     * 清理保留期外舊聞 → 產出兩份檔案 → 僅同步 JSON 到 Drive，{@code trigger} 標為 {@code manual}。
+     * 封存保留期外舊聞 → 產出兩份檔案 → 僅同步 JSON 到 Drive，{@code trigger} 標為 {@code manual}。
      * business 端 {@code POST /api/crawler-export-path/fetch-and-run-now}（限 ADMIN）proxy 至此。
      *
      * <p><b>路徑刻意不叫 {@code run-now}</b>：全庫既有的八個 {@code POST .../run-now} 一律是

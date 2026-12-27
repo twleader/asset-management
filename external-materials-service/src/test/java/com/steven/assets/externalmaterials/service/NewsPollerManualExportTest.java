@@ -153,7 +153,7 @@ class NewsPollerManualExportTest {
 
         verifyNoInteractions(newsClient, twseClient, snapshotClient, krClient, maCrossClient);
         verify(source, never()).upsertNews(any(), any(), any(), any(), any(), any(), any(), any());
-        verify(source, never()).deleteNewsOlderThan(any());
+        verify(source, never()).archiveNewsOlderThan(any());
 
         assertThat(r.status()).isEqualTo("OK");
         assertThat(r.mode()).isEqualTo("EXPORT_ONLY");

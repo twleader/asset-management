@@ -944,9 +944,27 @@ public class StockSourceQuery implements StockUniversePort, StockMarketRepositor
                 publishedAt.atOffset(java.time.ZoneOffset.UTC), dedupeKey);
     }
 
-    /** 刪除 published_at 早於 cutoff 的舊新聞（保留期清理）。回刪除筆數。 */
-    public int deleteNewsOlderThan(java.time.Instant cutoff) {
-        return jdbc.update("DELETE FROM news_headline WHERE published_at < ?",
+    /**
+     * 將 published_at 早於 cutoff 的舊新聞移到 news_headline_archive（Task 714）。回搬移筆數。
+     * 必須維持單一 SQL 陳述式：封存寫入失敗時刪除一併還原，不會遺失新聞。
+     * 重複封存時，新摘要為空白則保留舊摘要，archived_at 維持第一次封存的時間。
+     */
+    public int archiveNewsOlderThan(java.time.Instant cutoff) {
+        return jdbc.update("""
+                WITH expired AS (
+                    DELETE FROM news_headline WHERE published_at < ?
+                    RETURNING dedupe_key, title, source, url, category, region, summary, published_at, fetched_at
+                )
+                INSERT INTO news_headline_archive AS a
+                    (dedupe_key, title, source, url, category, region, summary, published_at, fetched_at)
+                SELECT dedupe_key, title, source, url, category, region, summary, published_at, fetched_at
+                FROM expired
+                ON CONFLICT (dedupe_key) DO UPDATE SET
+                    title = EXCLUDED.title,
+                    summary = CASE WHEN EXCLUDED.summary ~ '[^[:space:]]' THEN EXCLUDED.summary ELSE a.summary END,
+                    published_at = EXCLUDED.published_at,
+                    fetched_at = EXCLUDED.fetched_at
+                """,
                 cutoff.atOffset(java.time.ZoneOffset.UTC));
     }
 
