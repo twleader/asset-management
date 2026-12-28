@@ -7,7 +7,7 @@
     "README.md": "c2fa7ab8f74a16bf4665042ad817af6333a68db393a5430e07e2155691dbf7f4",
     "assumptions/bond_forward_yields.json": "3bdf880d6a311ed1f85a8a15e187a5c298ed8b91daa55f564cfa9ad897f1daa0",
     "assumptions/core_sell_watch_legacy_policies.json": "9806bd6d5a84f3ecf07ebba6f84be6eb098e939382ff0ec756b495e15eea9da9",
-    "assumptions/daily_runtime_contract.json": "ad75c18f8dd0f2ccbba8749e9232b6fc0397423005be4d74d1b5e69b07c9aca6",
+    "assumptions/daily_runtime_contract.json": "72c060fb5e9588e8e8796a1922f014421bd196f1814e8f93f733956fadcf1811",
     "assumptions/financial.md": "b74814b643bb26af42c513d62fde3ff37f72976c5fb15370b4c023af3be09f9a",
     "assumptions/market.md": "48942a68a9c1a1b3b50aa02fe22632bada67e63757c06127fdc08da73bb2836b",
     "assumptions/model_inputs.json": "39f7acd2ae1e36ffe8e712db86fa1a8ea1a3e1ebb4297ce1c2f2743ab31c4304",
@@ -83,7 +83,7 @@
     "review/LOGIC_AUDIT_D171.md": "9fefc766366331b617b096e07745762c377f051faae49ce883825c9b70a64bd4",
     "review/OPEN_ISSUES.md": "95eee2b99971759c5e4943e3bc0dc0fa5040ad866596f7944ec13e2ece8ac19f",
     "review/QUARTERLY_REVIEW.md": "22ab6b756d47e657e490139a14a38cece20a3fd706b2e8af4886cbc18673032a",
-    "scripts/README.md": "787d622ae70fd9ff2aafed1f72ad8d2ccd1fcad0851ee0a3befc58257ff5b905",
+    "scripts/README.md": "c613ec2959e101c473b42932d95d6d8946af7b410d08d13f2aff9399e35960af",
     "scripts/asset_reconciliation.py": "b8a56a5373d6fdc3099d8b69639ead4b0f6108c1c004d17de03858e33444bc65",
     "scripts/bear_ladder.py": "c299f52e4cb8162548b4cc1e768b891e7140ebc3f21c7dfb18656c2b1efa3f84",
     "scripts/budget_accounting.py": "070e40f2168025398b227c84cfd94baab5cd36d09a1a24fabb25a0bf86dd2268",
@@ -102,7 +102,7 @@
     "scripts/daily_authority_cursor.py": "727bceff65e518bf8dae05fd873147a55d6cf38434af4ff0f02fb77232056a88",
     "scripts/daily_authority_packet.py": "14c6f7aa6a28bbda7345717997450b2b4658018b1d0a20c64d85b09254b497a4",
     "scripts/daily_decision_engine.py": "ab16d26a347ee9b0a8a0c8f258718899b8af7e19a97d559d87b35924d364a0e6",
-    "scripts/daily_report_preflight.py": "23f72086038902e8b1b9f35aa846ac85b18d5506a7905b0e4277a7a8ab6cddcb",
+    "scripts/daily_report_preflight.py": "5a2882e8b57279b9b12b1dafe1f501f9ab3f6491ed222db8e95f141646d1533b",
     "scripts/daily_runtime_contract.py": "5df36932336ba0fa186da8bbd015ec8d1119340fed0c08b3cbcbfb559654886a",
     "scripts/daily_source_snapshot.py": "5e789dda81f85383bf790c4706afb7aa80707e73c27d87cf4ee3d261501e7206",
     "scripts/daily_timing.py": "54754b3afa5f48e6e202976805fc1c06bb6e6c81ba35a430838f39bc30bd0d47",
@@ -131,7 +131,7 @@
     "scripts/political_decision_overlay.py": "7a3855649d4b8a705571a1935d4a8cc292f5d4b6825b762e4e9696890a8c2c24",
     "scripts/pre_retirement_cashflow.py": "b0de2efe12db72587e48c430d0e463987615ce361da435a82528a66547e6df13",
     "scripts/probe_external_api.sh": "e0cb70a638c00ddd6865b47a8b584829cacd312302617b12c69a8c8f3f46fb79",
-    "scripts/public_info_evidence.py": "4cad505cacef27e7f1a3e96f20ddcf435c72c86905363ca99ba419bda0d0606f",
+    "scripts/public_info_evidence.py": "75864517bf674e3afde9f34a4b99a9ba57a12d70e6c7d14c25dba64d7f24f143",
     "scripts/publish_investment_report.py": "2dfdb753b5fb302a9b66a71cf2dbf240f87e4800f5d79c6851c597ddd7192d5d",
     "scripts/record_report_inputs.py": "ab6a08b05a99512c08c32d031c9088f5a3a2211da550f965e559234d2f1f3ef0",
     "scripts/render_daily_report.py": "c6c62c6484e4456a5a3c05bdddf55f3fbd0ea22475f4ec595e9441cf36361a73",
@@ -208,7 +208,7 @@
     "scripts/test_plan_source_mapper.py": "c881e8fcc782c076a8e436dc655d979053afb3b2c384f137276350031d7b8fab",
     "scripts/test_policy_authority_headers.py": "71b0b12c01e42a4668d340fe3f4d485f91960a59c429e4866a54c74bb9c914b6",
     "scripts/test_political_decision_overlay.py": "dbc51735332f128697fae38c73f590e2f7d3bee9c585a19732f5a7dbec351f9e",
-    "scripts/test_public_info_evidence.py": "827b165fbf5aed3c852c4e9ce16f0ee144d6e4774e81f510b791172b9cbadb36",
+    "scripts/test_public_info_evidence.py": "433354deb36aacd23dfa492c8ad047cb27090f89326430aa2e821a3946ed4b0e",
     "scripts/test_publish_investment_report.py": "63d4f4f75abd5fdce62023047ff645319ba07b5847fcf499378d2339a0042ee6",
     "scripts/test_repair_short_term_ledger.py": "879f650aa015874311c401073f2878b931b9dc4faaf8c41c086f027e3c1e2619",
     "scripts/test_report_consumer_schema_sync.py": "42312cf00dfea7e7aec80d829b939d4b3e46cd888c2e5faa6093c0e991f2738d",
@@ -308,5 +308,5 @@
     "scripts/voo_bridge_proxy.py": "d463f8312b2c427e584b85d2a5f0b2f413a520baf6a9536da0fb7e36ba4a904f",
     "scripts/zero_target_high_zone_exit.py": "3fb229d61e1ad632f1c85ac34fff9ff6cf1e32785b1d7b639f5459501711d1d9"
   },
-  "POLICY_BUNDLE_SHA256": "725c94c7f33faf6998535f8d366b3e6c520b4f93c90a36af375653d5789f61a1"
+  "POLICY_BUNDLE_SHA256": "b68d1be0685c3dfd66ec9be31efa70029ad64ff5c84052d1b5979ed52b05db5c"
 }
