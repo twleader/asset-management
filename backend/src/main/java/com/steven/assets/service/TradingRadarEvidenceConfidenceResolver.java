@@ -709,8 +709,15 @@ public final class TradingRadarEvidenceConfidenceResolver {
         List<Component> c = new ArrayList<>();
         c.add(valuationComponent("pe", f == null ? null : f.peEvidence(), targetDate));
         c.add(valuationComponent("pb", f == null ? null : f.pbEvidence(), targetDate));
-        c.add(valuationComponent("dividend_yield",
-                f == null ? null : f.dividendYieldEvidence(), targetDate));
+        Component dividendYield = valuationComponent("dividend_yield",
+                f == null ? null : f.dividendYieldEvidence(), targetDate);
+        // 美股殖利率目前無法取得可驗證的足量歷史，屬來源限制而非個股缺料；
+        // 缺漏時退出分母，避免拉低估值完整度。已過期（STALE）仍保留在分母。
+        if ("美股".equals(in.market()) && dividendYield.applicability() == Applicability.MISSING) {
+            dividendYield = component("dividend_yield", Applicability.NOT_APPLICABLE, 1.0 / 3.0,
+                    null, null, "美股殖利率尚無可驗證的 250 筆正值歷史，不列入估值完整度");
+        }
+        c.add(dividendYield);
         return group(Group.VALUATION, c, true, true);
     }
 

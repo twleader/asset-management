@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TradingRadarEvidenceConfidenceResolverTest {
@@ -63,6 +64,73 @@ class TradingRadarEvidenceConfidenceResolverTest {
         assertFalse(valuation.components().stream().anyMatch(component ->
                 "EXCHANGE".equals(component.provider())),
                 "generic valuationProvider 不得代填逐 component provenance");
+    }
+
+    @Test
+    void usStockMissingDividendYieldLeavesValuationDenominator() {
+        var group = valuation("美股", valuationFundamental(PE, PB, null));
+
+        assertEquals(1.0, group.mediumCoverage(), 1e-9);
+        assertTrue(group.participates());
+        assertTrue(group.meets(TradingRadarEvidenceConfidenceResolver.Horizon.MEDIUM, .70));
+        assertEquals(List.of("pe", "pb", "dividend_yield"), group.components().stream()
+                .map(TradingRadarEvidenceConfidenceResolver.Component::name).toList());
+        assertUsYieldNotApplicable(group);
+    }
+
+    @Test
+    void usStockYieldWithDateButInsufficientHistoryAlsoLeavesDenominator() {
+        var group = valuation("美股", valuationFundamental(PE, PB, yieldEvidence(null, "2026-08-07")));
+
+        assertEquals(1.0, group.mediumCoverage(), 1e-9);
+        assertUsYieldNotApplicable(group);
+    }
+
+    @Test
+    void usStockWithOnlyPeStillFailsValuationCoverage() {
+        var group = valuation("美股", valuationFundamental(PE, null, null));
+
+        assertEquals(.5, group.mediumCoverage(), 1e-9);
+        assertFalse(group.meets(TradingRadarEvidenceConfidenceResolver.Horizon.MEDIUM, .70));
+        assertEquals(TradingRadarEvidenceConfidenceResolver.Applicability.MISSING,
+                group.components().get(1).applicability());
+    }
+
+    @Test
+    void usStockWithoutFundamentalHasZeroValuationCoverage() {
+        var group = valuation("美股", null);
+
+        assertEquals(0.0, group.mediumCoverage(), 1e-9);
+        assertTrue(group.participates());
+        assertFalse(group.meets(TradingRadarEvidenceConfidenceResolver.Horizon.MEDIUM, .70));
+    }
+
+    @Test
+    void usStockAvailableDividendYieldIsKept() {
+        var group = valuation("美股", valuationFundamental(PE, PB, yieldEvidence(bd(40), "2026-08-07")));
+
+        assertEquals(1.0, group.mediumCoverage(), 1e-9);
+        assertEquals(TradingRadarEvidenceConfidenceResolver.Applicability.AVAILABLE,
+                group.components().get(2).applicability());
+        assertEquals("YIELD_PROVIDER", group.components().get(2).provider());
+    }
+
+    @Test
+    void usStockStaleDividendYieldStaysInDenominator() {
+        var group = valuation("美股", valuationFundamental(PE, PB, yieldEvidence(bd(40), "2026-07-01")));
+
+        assertEquals(2.0 / 3.0, group.mediumCoverage(), 1e-9);
+        assertEquals(TradingRadarEvidenceConfidenceResolver.Applicability.STALE,
+                group.components().get(2).applicability());
+    }
+
+    @Test
+    void taiwanStockMissingDividendYieldStaysInDenominator() {
+        var group = valuation("台股", valuationFundamental(PE, PB, null));
+
+        assertEquals(2.0 / 3.0, group.mediumCoverage(), 1e-9);
+        assertEquals(TradingRadarEvidenceConfidenceResolver.Applicability.MISSING,
+                group.components().get(2).applicability());
     }
 
     @Test
@@ -800,6 +868,56 @@ class TradingRadarEvidenceConfidenceResolverTest {
                 new TradingRadarDto.ValuationComponentEvidence(
                         bd(4), bd(40), "YIELD_PROVIDER", List.of("https://example.test/yield"),
                         "2026-08-07T03:00:00Z", "2026-08-07", false));
+    }
+
+    private static final TradingRadarDto.ValuationComponentEvidence PE =
+            new TradingRadarDto.ValuationComponentEvidence(
+                    bd(20), bd(45), "PE_PROVIDER", List.of(), "2026-08-07T01:00:00Z", "2026-08-07");
+    private static final TradingRadarDto.ValuationComponentEvidence PB =
+            new TradingRadarDto.ValuationComponentEvidence(
+                    bd(1.2), bd(45), "PB_PROVIDER", List.of(), "2026-08-07T02:00:00Z", "2026-08-07");
+
+    private static TradingRadarDto.ValuationComponentEvidence yieldEvidence(
+            BigDecimal percentile, String asOf) {
+        return new TradingRadarDto.ValuationComponentEvidence(
+                bd(4), percentile, "YIELD_PROVIDER", List.of(), "2026-08-07T03:00:00Z", asOf);
+    }
+
+    private static TradingRadarDto.FundamentalSnapshot valuationFundamental(
+            TradingRadarDto.ValuationComponentEvidence pe,
+            TradingRadarDto.ValuationComponentEvidence pb,
+            TradingRadarDto.ValuationComponentEvidence dividendYield) {
+        return new TradingRadarDto.FundamentalSnapshot(
+                true, 2, bd(10), bd(12), null, null, false,
+                "SEC", List.of(), "2026-08-07", "SEC", List.of(), "2026-08-07",
+                null, List.of(), null, null, List.of(), null,
+                null, null, null, null, null, List.of(), null,
+                List.of(), List.of(), null, null, null, null, null, null, 0,
+                "POSITIVE_BASE_IMPROVING", false, pe, pb, dividendYield);
+    }
+
+    private static TradingRadarEvidenceConfidenceResolver.GroupEvidence valuation(
+            String market, TradingRadarDto.FundamentalSnapshot fundamental) {
+        var profile = TradingRadarAssetProfileResolver.resolve(
+                "美股".equals(market) ? "NVDA" : "2330", market, "一般股票",
+                null, null, "GROWTH", null, null, null);
+        return resolve(profile, fundamental, TradingRadarRuleEngine.MarketRegime.RISK_ON, false,
+                TradingRadarRuleEngine.TimingState.NEUTRAL, market,
+                TradingRadarEvidenceConfidenceResolver.RateObservation.notApplicable())
+                .group(TradingRadarEvidenceConfidenceResolver.Group.VALUATION);
+    }
+
+    private static void assertUsYieldNotApplicable(
+            TradingRadarEvidenceConfidenceResolver.GroupEvidence group) {
+        var component = group.components().get(2);
+        assertEquals("dividend_yield", component.name());
+        assertEquals(TradingRadarEvidenceConfidenceResolver.Applicability.NOT_APPLICABLE,
+                component.applicability());
+        assertEquals(1.0 / 3.0, component.weight(), 1e-9);
+        assertNull(component.asOfDate());
+        assertNull(component.provider());
+        assertEquals("美股殖利率尚無可驗證的 250 筆正值歷史，不列入估值完整度",
+                component.missingReason());
     }
 
     private static RadarInputAssembler.Assembled completeTechnical() {
