@@ -1,11 +1,16 @@
 package com.steven.assets.service;
 
+import com.steven.assets.dto.TradingRadarDto;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TradingRadarEvidenceGateTest {
 
@@ -150,6 +155,75 @@ class TradingRadarEvidenceGateTest {
                         "短期 evidence gate 未達 PRICE／MARKET／適用資產完整度或候選 confidence 門檻。 "),
                 result.reasons());
     }
+
+    @Test
+    void usStockAddCandidateSurvivesMissingDividendYieldWhenPeAndPbAreAvailable() {
+        TradingRadarEvidenceGate.GatedActions result = applyUsAddCandidate(true);
+
+        assertEquals(TradingRadarRuleEngine.Action.ADD_CANDIDATE, result.mediumAction());
+    }
+
+    @Test
+    void usStockAddCandidateIsStillDowngradedWhenPbIsMissing() {
+        TradingRadarEvidenceGate.GatedActions result = applyUsAddCandidate(false);
+
+        assertEquals(TradingRadarRuleEngine.Action.HOLD, result.mediumAction());
+        assertEquals(TradingRadarRuleEngine.Action.ADD_CANDIDATE, result.candidateMediumAction());
+    }
+
+    /** 經真實 resolver 產生美股個股證據；殖利率一律缺漏，只切換 pb 是否可用。 */
+    private static TradingRadarEvidenceGate.GatedActions applyUsAddCandidate(boolean pbAvailable) {
+        LocalDate session = LocalDate.of(2026, 8, 7);
+        var profile = TradingRadarAssetProfileResolver.resolve(
+                "NVDA", "美股", "NVIDIA Corporation", null, null, "GROWTH", null, null, null);
+        var pe = new TradingRadarDto.ValuationComponentEvidence(
+                bd(20), bd(45), "PE_PROVIDER", List.of(), "2026-08-07T01:00:00Z", "2026-08-07");
+        var pb = pbAvailable ? new TradingRadarDto.ValuationComponentEvidence(
+                bd(1.2), bd(45), "PB_PROVIDER", List.of(), "2026-08-07T02:00:00Z", "2026-08-07") : null;
+        var fundamental = new TradingRadarDto.FundamentalSnapshot(
+                true, 2, bd(10), bd(12), null, null, false,
+                "SEC", List.of(), "2026-08-07", "SEC", List.of(), "2026-08-07",
+                null, List.of(), null, null, List.of(), null,
+                null, null, null, null, null, List.of(), null,
+                List.of(), List.of(), null, null, null, null, null, null, 0,
+                "POSITIVE_BASE_IMPROVING", false, pe, pb, null);
+        var indicators = new TechnicalIndicatorService.FullIndicators(
+                bd(10), bd(10), bd(10), bd(50), bd(50), bd(45), bd(45), bd(10),
+                new TechnicalIndicatorService.ExtendedIndicators(
+                        bd(50), bd(50), bd(1), bd(1), bd(1), bd(1), bd(1), bd(1),
+                        bd(50), bd(50), bd(1), bd(1), bd(1), bd(1)), null);
+        var technical = new RadarInputAssembler.Assembled(
+                indicators, List.of(), false, List.of(bd(100), bd(99)), bd(99), bd(1),
+                bd(101), bd(90), bd(2), TradingRadarRuleEngine.Confirmation.ABOVE,
+                TradingRadarRuleEngine.Confirmation.ABOVE, TradingRadarRuleEngine.Confirmation.ABOVE,
+                bd(1), bd(1), bd(1), bd(.5), bd(1), bd(1),
+                new RadarInputAssembler.VolatilityObservation(bd(.02), session, "TEST", null),
+                null, null, List.of(), TechnicalIndicatorService.FullIndicators.EMPTY);
+        var evidence = TradingRadarEvidenceConfidenceResolver.resolve(
+                new TradingRadarEvidenceConfidenceResolver.Inputs(
+                        "美股", Instant.parse("2026-08-09T04:00:00Z"),
+                        new RadarObservationResolver.AcceptedPrice(
+                                bd(100), session, null, "US_CLOSE",
+                                RadarObservationResolver.Quality.COMPLETED_CLOSE,
+                                false, null, List.of(), List.of(), null),
+                        technical, TradingRadarRuleEngine.MarketRegime.RISK_ON, false,
+                        TradingRadarEvidenceConfidenceResolver.MarketContext.EMPTY,
+                        fundamental, profile, null, null, null, false, null, null,
+                        TradingRadarEvidenceConfidenceResolver.RateObservation.notApplicable(),
+                        TradingRadarRuleEngine.TimingState.NEUTRAL,
+                        DividendEventEvidenceResolver.Resolution.MISSING),
+                session);
+        // 先確認信心門檻與財務群組已通過，動作差異才確實來自估值完整度。
+        var medium = TradingRadarEvidenceConfidenceResolver.Horizon.MEDIUM;
+        assertTrue(evidence.gateOpen(medium));
+        assertTrue(evidence.group(TradingRadarEvidenceConfidenceResolver.Group.FINANCIAL_OPERATING)
+                .meets(medium, .70));
+        return TradingRadarEvidenceGate.apply(
+                TradingRadarRuleEngine.Action.ADD_CANDIDATE,
+                TradingRadarRuleEngine.Action.HOLD, true, profile, evidence);
+    }
+
+    private static BigDecimal bd(double value) { return BigDecimal.valueOf(value); }
 
     private static TradingRadarEvidenceConfidenceResolver.Evidence crossHorizonGateEvidence() {
         var risk = new TradingRadarEvidenceConfidenceResolver.Risk(0, 1.0, List.of());

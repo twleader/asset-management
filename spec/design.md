@@ -5829,7 +5829,7 @@ ETF premium 改由 dated observation record 傳遞，Redis 與 repository 都回
 
 **V13 停止點恢復與證據閉環。** production track 的 fold selection 不得借用 required horizons 清單第一項作 seed。每一個 `(market,instrumentKind,productionProfile,track,foldIndex)` 先把各 required horizon 的 train dates 取排序交集，得到唯一 joint train calendar；sigma floor/multiples 只由該交集與同一 production key 的非 candidate-dependent code universe 建立一次。每個 horizon 仍用自己的 evaluation block，train execution 另須嚴格 `exitDate < evaluationFrom`。任一 required horizon／joint sigma／same-sample intersection 缺漏即該 fold unavailable，不借另一 horizon 補洞。報告同時 echo joint train 範圍、各 horizon evaluation 範圍、purge 計數、共同 sigma profile 與完整 candidate snapshot。
 
-**估值逐分量 provenance。** `FundamentalSnapshot.peEvidence/pbEvidence/dividendYieldEvidence` 是 PE、PB、殖利率各自唯一的 value/percentile/provider/sourceUrls/availableAt/asOf/loss 來源；`RadarEvidence.evidenceGroups.VALUATION.components` 是各自 applicability/missingReason 來源。Vue 與 `TradingRadarExportService` 只依 component name 合併這兩個後端 projection，不得使用 composite 的 generic `valuationProvider/valuationAsOf` 補缺漏分量，也不得在呈現層重算 freshness、250 筆門檻或分位。舊快照缺逐分量欄位時顯示「舊快照未含逐分量證據」並保留空白，不以 PE 來源代填 PB／殖利率。
+**估值逐分量 provenance。** `FundamentalSnapshot.peEvidence/pbEvidence/dividendYieldEvidence` 是 PE、PB、殖利率各自唯一的 value/percentile/provider/sourceUrls/availableAt/asOf/loss 來源；`RadarEvidence.evidenceGroups.VALUATION.components` 是各自 applicability/missingReason 來源。Vue 與 `TradingRadarExportService` 只依 component name 合併這兩個後端 projection，不得使用 composite 的 generic `valuationProvider/valuationAsOf` 補缺漏分量，也不得在呈現層重算 freshness、250 筆門檻或分位。舊快照缺逐分量欄位時顯示「舊快照未含逐分量證據」並保留空白，不以 PE 來源代填 PB／殖利率。美股個股殖利率分量 `MISSING` 時的適用性依 Task 719。
 
 **Treasury freshness、V12 final-action policy 與發布結論。** Task 318 已完成收盤前後、長假、3／4 sessions 與 future curve guard；t316 不重做。其剩餘 production closure 由 `TradingRadarSessionCalendarPort` 隔離 authority：唯一 Spring `MarketDataTradingCalendarAdapter` 把 `MarketDataService.isTradingDayKnown` 的 true／false 映成 OPEN／CLOSED，null／empty／exception 映成 UNKNOWN；`TreasuryYieldService` 尋找 completed session 與計 lag 都只讀此 port，任何 UNKNOWN 立即回 `STALE/UNKNOWN_CALENDAR`，不得 weekday fallback，並保留 batch provenance。
 
@@ -14704,3 +14704,18 @@ SRPP 以同輪固定來源與六項評分表為準。預檢、組表與直接渲
 Codex 以起跑日期、時段及原時間固定目錄。在資料截止前記錄實讀新聞及各類外部公開原件，外部原件保留網址、類別、時間及內容指紋。預查可定位缺口。組表、預檢與正式渲染均要求完整六類映射及完整展開的輸入指紋。已評含零分需有可核對來源，確無引用且未評才能沒有來源。補正不覆寫原件，維持同一截止。歸檔前核對實際 HTML 和純文字唯一對應有效的同輪評分版本，歸檔後比對收據及封存指紋。已送出或回應不明時保留紀錄，禁止重送。
 
 沿用 Requirement 187 的既有唯讀計算與不可變身分。同步相同的規則清單、登錄 SQL、兩組固定案例及模擬器執行清單。離線建置與審查後，兩庫合併推送並確認遠端，核對只新增的登錄與既有資料不變，才從資產端乾淨 main 重建部署及核對實際執行資源。一般連線與正式計算採用分開驗證。
+
+### Task 719　美股殖利率缺漏時退出估值完整度分母
+
+`TradingRadarEvidenceConfidenceResolver.valuationGroup` 是唯一修改點。適用估值的個股先照既有方式建立 `pe`、`pb`、`dividend_yield` 三個分量。市場為美股且 `dividend_yield` 為 `MISSING` 時，以相同名稱與權重改建為 `NOT_APPLICABLE`，日期與來源為空，`missingReason` 為「美股殖利率尚無可驗證的 250 筆正值歷史，不列入估值完整度」。`weightedCoverage` 已排除 `NOT_APPLICABLE`，不需修改公式。群組仍為 `participates=true`，與 ETF、債券整組不適用不同。
+
+| 本益比 | 股價淨值比 | 美股殖利率 | 修改前 | 修改後 |
+|---|---|---|---|---|
+| 可用 | 可用 | 缺漏 | 66.7%，擋下 | 100%，通過估值檢查 |
+| 可用 | 缺漏 | 缺漏 | 33.3%，擋下 | 50%，擋下 |
+| 缺漏 | 缺漏 | 缺漏 | 0%，擋下 | 0%，擋下 |
+| 可用 | 可用 | 可用 | 100% | 100% |
+
+`TradingRadarEvidenceGate` 不變，1～6 月軌仍要求價格、大盤、估值、財務與總信心各自過關。`TradingRadarService` 與 `BacktestService` 都呼叫同一個 resolver，行為一致。公開 JSON、匯出與畫面已支援 `NOT_APPLICABLE` 及原因文字。
+
+未採用的作法有兩種。恢復推導殖利率需要美股股利與歷史股價同基準的證明，目前沒有。把門檻降到 66% 會同時放寬台股及其他群組。
