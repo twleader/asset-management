@@ -14719,3 +14719,18 @@ Codex 以起跑日期、時段及原時間固定目錄。在資料截止前記�
 `TradingRadarEvidenceGate` 不變，1～6 月軌仍要求價格、大盤、估值、財務與總信心各自過關。`TradingRadarService` 與 `BacktestService` 都呼叫同一個 resolver，行為一致。公開 JSON、匯出與畫面已支援 `NOT_APPLICABLE` 及原因文字。
 
 未採用的作法有兩種。恢復推導殖利率需要美股股利與歷史股價同基準的證明，目前沒有。把門檻降到 66% 會同時放寬台股及其他群組。
+
+### Task 720　Nasdaq 盤中即時報價的暫停與試探
+
+external-materials-service 的 `client` 套件新增 `NasdaqQuotePause`，它是包住 JDK `HttpClient` 的裝飾器，只攔 `api.nasdaq.com` 上路徑結尾為 `/info` 的非同步請求，其餘原樣轉送。`UsNasdaqTransport` 以帶有此裝飾器的 `@Primary` bean 注入，因此 `UsLiveQuoteFetcher` 與 `UsPriceBasisSources` 都經過它，但完成日的 `/historical` 與 CNBC 不受暫停影響。配息用戶端使用自己的 `HttpClient`，不經過此處。
+
+```text
+正常 ──連續失敗 5 次──▶ 暫停 5 分鐘 ──期滿──▶ 放行一個試探
+ ▲                                          │取得回應      │失敗
+ └──────────────────────────────────────────┘              ▼
+                                         暫停時間加倍（上限 60 分鐘）
+```
+
+狀態只存在記憶體，服務重啟後從正常開始，不新增 Redis key 或資料表。暫停中送入的請求立即得到以 `IllegalStateException` 完成的 future，`UsNasdaqTransport` 既有邏輯把它轉為狀態 0 的空回應，`UsLiveQuoteFetcher` 視為沒有報價而略過，不會逐檔記錄警告。暫停前已送出的請求若事後失敗，不再延長暫停；若事後取得正常回應，代表來源可用，直接恢復。
+
+採用外層裝飾器的原因：`UsNasdaqTransport.java` 與 `UsLiveQuoteFetcher.java` 的 SHA-256 列在 SRPP 公式目錄 V3，而 `srpp_policy_registry` 只能新增。修改這兩支檔會使內嵌目錄與現行規則包的登錄列不符，SRPP 計算將被拒絕，必須跨專案發布新規則包。暫停只決定是否嘗試 Nasdaq，不改變報價的解析、驗證與選擇。`NasdaqQuotePause` 未列入 V3 來源清單，下次因其他原因發布規則包時再一併加入。
