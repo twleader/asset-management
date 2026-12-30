@@ -22,9 +22,9 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -66,7 +66,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 抓取來源清單、個股過濾、cutoff 規則、雙格式產出、Drive 同步這五處遲早漂移。兩個手動入口都必須
  * 取得同一個 {@link #running} 旗標（取不到即回 {@code BUSY}、不排隊、不啟第二輪）。
  *
- * <p>開機 warmup（{@link ApplicationReadyEvent}）先跑一次，部署後立即有資料。每次末尾將保留期外舊聞移到封存表。
+ * <p>開機 warmup（{@link ApplicationReadyEvent}）預設先跑一次，維護日可單獨略過。每次末尾將保留期外舊聞移到封存表。
  * 逐來源／逐則 graceful：任一失敗只 log warn、不影響其他，比照既有 producer 慣例。
  */
 @Slf4j
@@ -186,12 +186,25 @@ public class NewsPoller {
     @Value("${news-scraper.export-enabled:true}")
     private boolean exportEnabled;
 
-    @EventListener(ApplicationReadyEvent.class)
-    public void warmupOnStartup() {
+    @Value("${NEWS_SKIP_WARMUP_DATE:}")
+    private String skipWarmupDate;
+
+    boolean shouldWarmupAt(Instant startup) {
         if (!enabled) {
             log.info("本地新聞爬蟲已停用（news-scraper.enabled=false），略過 warmup");
-            return;
+            return false;
         }
+        LocalDate today = LocalDate.ofInstant(startup, TW_ZONE);
+        if (today.toString().equals(skipWarmupDate)) {
+            log.info("本地新聞維護日 {}，略過開機抓取，正常排程照常執行", today);
+            return false;
+        }
+        return true;
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void warmupOnStartup() {
+        if (!shouldWarmupAt(Instant.now())) return;
         new Thread(() -> {
             try {
                 Thread.sleep(5000);
@@ -212,16 +225,19 @@ public class NewsPoller {
      * 進行，避免阻塞 ext 共用的單執行緒排程器（其他 poller 亦共用）。讀到「空清單」＝使用者刻意清空＝該分鐘不跑；
      * DB 讀取例外才 fallback 至預設 08:20 / 11:30 / 18:00（避免靜默停擺）。
      */
-    @Scheduled(cron = "0 * * * * *", zone = "Asia/Taipei")
+    @Scheduled(cron = "2 * * * * *", zone = "Asia/Taipei")
     public void tick() {
-        if (!enabled) return;
-        LocalTime now = LocalTime.now(TW_ZONE);
-        if (!matchesConfiguredTime(now.getHour(), now.getMinute())) return;
+        // 避開整分邊界，避免稍早喚醒時讀到前一分鐘。
+        Instant now = Instant.now();
+        if (!isScheduledAt(now)) return;
+        log.info("本地新聞排程命中 {}", DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(now.atZone(TW_ZONE)));
         new Thread(() -> runGuarded("scheduled"), "news-scheduled").start();
     }
 
     /** 現在時分是否命中已設定（啟用）的執行時間點；DB 例外時 fallback 至預設 08:20 / 11:30 / 18:00。 */
-    private boolean matchesConfiguredTime(int hour, int minute) {
+    boolean isScheduledAt(Instant instant) {
+        if (!enabled) return false;
+        ZonedDateTime now = instant.atZone(TW_ZONE);
         List<int[]> times;
         try {
             times = scheduleQuery.enabledTimes(CRAWLER_KEY);
@@ -231,7 +247,7 @@ public class NewsPoller {
             for (int[] t : DEFAULT_TIMES) times.add(t);
         }
         for (int[] t : times) {
-            if (t[0] == hour && t[1] == minute) return true;
+            if (t[0] == now.getHour() && t[1] == now.getMinute()) return true;
         }
         return false;
     }
