@@ -367,6 +367,7 @@ services:
       FUBON_BASE_URL: http://fubon-broker-service:8080
       FUBON_SHARED_TOKEN_PATH: /run/secrets/fubon/shared/internal-service-token
       NEWS_SCRAPER_ENABLED: ${NEWS_SCRAPER_ENABLED:-true}
+      NEWS_SKIP_WARMUP_DATE: "${NEWS_SKIP_WARMUP_DATE:-}"
       NEWS_SCRAPER_RETENTION_DAYS: ${NEWS_SCRAPER_RETENTION_DAYS:-30}
       NEWS_EXPORT_ENABLED: ${NEWS_EXPORT_ENABLED:-true}
       KR_STOCK_ENABLED: ${KR_STOCK_ENABLED:-true}
