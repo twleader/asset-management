@@ -19,6 +19,81 @@ from execution_policy import funded_rebalance, transaction_tax_rates, bull_proce
 from budget_accounting import AnnualTaxBudget, PensionIndexation, labor_pension_projection, labor_insurance_claim_terms, reference_price_level
 
 
+def _strategic_payload(payload, account):
+    """Remove verified Cathay emergency rows before grouping holdings by code."""
+    live = payload['liveAssets']
+    return dict(payload, liveAssets=dict(live, stocks=[
+        r for r in live['stocks'] if r['holdingId'] not in account['emergency_ids']]))
+
+
+class RetirementDraw:
+    """D-242 applies to ordinary shortfalls, never to portfolio rebalancing."""
+
+    def __init__(self, inputs, birth, codes):
+        policy = inputs['execution_policy'].get('retirement_draw_d242')
+        if (not isinstance(policy, dict) or policy.get('start_age') != 80
+                or policy.get('effective_date') != birth.replace(year=birth.year + 80).isoformat()
+                or policy.get('non_distributing_group') != ['009826', '00865B']
+                or policy.get('strategic_00865B_account') != 'FUBON'
+                or policy.get('exclude_emergency_00865B_account') != 'CATHAY'
+                or policy.get('next_symbol') != 'VOO'
+                or policy.get('require_group_exhausted') is not True
+                or policy.get('other_positions_after_voo') is not True):
+            raise ValueError('D242_INVALID_RETIREMENT_DRAW_POLICY')
+        self.start = dt.date.fromisoformat(policy['effective_date'])
+        self.group = [codes.index(c) for c in policy['non_distributing_group']]
+        self.voo = codes.index(policy['next_symbol'])
+
+    def active(self, start, retired):
+        return retired and start >= self.start
+
+    def sell(self, values, short, fee, taxes, budget, year, *, refill=None):
+        """Sell strategic positions only. Return proceeds, budget cover, costs.
+
+        A refill passes the existing unique, qualified three-way selection.
+        An ineligible VOO blocks lower priorities while still held. A selected
+        single security with insufficient capacity leaves the balance open.
+        """
+        gap = np.maximum(short, 0.)
+        proceeds = np.zeros_like(gap)
+        covered = np.zeros_like(gap)
+        costs = np.zeros_like(gap)
+        if refill is None:
+            allowed = voo_ok = np.ones(len(gap), dtype=bool)
+        else:
+            cols, chosen = refill
+            allowed = chosen.any(axis=1)
+            voo_ok = chosen[:, cols.index(self.voo)]
+
+        def redeem(indices, eligible):
+            # All members of one tier sell in proportion to actual market value.
+            held = values[:, indices]
+            total = held.sum(axis=1)
+            taxable = (held * taxes[indices]).sum(axis=1)
+            rate = np.divide(taxable, total, out=np.zeros_like(total), where=total > 0)
+            need = np.where(eligible, np.maximum(gap - proceeds - covered, 0.), 0.)
+            # Solve gross*(1-fee-tax) + min(gross*tax, available cover) = need.
+            room = np.maximum(budget.limits.get(year, 0.) - budget.protected.get(year, 0.)
+                              - budget.used.get(year, 0.), 0.)
+            gross = np.minimum(total, np.maximum(need / (1-fee), (need-room) / (1-fee-rate)))
+            share = np.divide(gross, total, out=np.zeros_like(total), where=total > 0)
+            values[:, indices] *= 1 - share[:, None]
+            cost = gross * (fee + rate)
+            proceeds[:] += gross - cost
+            covered[:] += budget.cover(gross * rate, year)
+            costs[:] += cost
+
+        redeem(self.group, allowed)
+        exhausted = ~np.any(values[:, self.group] > 0, axis=1)
+        redeem([self.voo], exhausted & voo_ok)
+        if refill is not None:
+            exhausted &= values[:, self.voo] <= 0
+            for j, column in enumerate(cols):
+                if column != self.voo:
+                    redeem([column], exhausted & chosen[:, j])
+        return proceeds, covered, costs
+
+
 class FourSleeves:
     """Real TWD. Living balances are sub-ledgers of active cash, never extra NAV."""
 
@@ -430,11 +505,10 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
             for c,w in source_inputs["detailed_target_allocation_2027"].items()}
     payload = m.RUNTIME_ASSET_PAYLOAD
     if sleeves:
-        live = payload['liveAssets']
-        payload = dict(payload, liveAssets=dict(live, stocks=[
-            r for r in live['stocks'] if r['holdingId'] not in account['emergency_ids']]))
+        payload = _strategic_payload(payload, account)
     ledger = TransitionLedger(payload, source_inputs, n, seed, m.RUNTIME_TARGET_PRICES, initial_total / m.INITIAL_TOTAL_2026)
     ledger.sleeves = sleeves
+    draw = RetirementDraw(m.STATIC_MODEL_INPUTS, m.BIRTH, ledger.codes)
     if sleeves:
         if not np.allclose(ledger.values.sum(axis=1), assets[:, :2].sum(axis=1), atol=.02, rtol=0):
             raise ValueError('D222_OPENING_LEDGER_MISMATCH')
@@ -670,6 +744,15 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
         if last_resort:
             masks = [(ledger.bucket >= 0, np.ones(n, dtype=bool))]
         tax_rates = transaction_tax_rates(ledger.codes, ledger.us, start) if deduct_costs else np.zeros(len(ledger.codes))
+        if draw.active(start, retired) and not (only_fund or last_resort):
+            receipts, credit, cost = draw.sell(values, need, .001425 if deduct_costs else 0.,
+                                              tax_rates, tax_budget, start.year)
+            assets[:, 2] += receipts + credit
+            all_trade_cost[:] += cost
+            all_turnover[:] += receipts + cost
+            need = np.maximum(required - assets[:, 2], 0.)
+            exhausted = ~np.any(values[:, draw.group + [draw.voo]] > 0, axis=1)
+            masks = [(eligible, gate & exhausted) for eligible, gate in masks]
         for eligible, path_gate in masks:
             balance=values[:,eligible].sum(axis=1)
             weighted_tax = np.divide((values[:,eligible]*tax_rates[eligible]).sum(axis=1), balance,
@@ -1210,15 +1293,24 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
                     if np.any(ok & (short > 0)):
                         values = positions()
                         fee = .001425 if deduct_costs else 0.
-                        tax = transaction_tax_rates(ledger.codes, ledger.us, start)[living_cols] if deduct_costs else np.zeros(3)
-                        sale = np.where((ok[:, None] & chosen), np.minimum(values[:,living_cols],
-                            np.maximum(short,0)[:,None] / (1-fee-tax)), 0.)
-                        values[:, living_cols] -= sale
-                        cost = (sale * (fee+tax)).sum(axis=1)
-                        receipts = sale.sum(axis=1) - cost
-                        assets[:, 2] += receipts + tax_budget.cover((sale*tax).sum(axis=1), start.year)
+                        taxes = transaction_tax_rates(ledger.codes, ledger.us, start) if deduct_costs else np.zeros(len(ledger.codes))
+                        if draw.active(start, retired):
+                            receipts, credit, cost = draw.sell(
+                                values, short, fee, taxes, tax_budget, start.year,
+                                refill=(living_cols, ok[:, None] & chosen))
+                            turnover = receipts + cost
+                        else:
+                            tax = taxes[living_cols]
+                            sale = np.where((ok[:, None] & chosen), np.minimum(values[:,living_cols],
+                                np.maximum(short,0)[:,None] / (1-fee-tax)), 0.)
+                            values[:, living_cols] -= sale
+                            cost = (sale * (fee+tax)).sum(axis=1)
+                            turnover = sale.sum(axis=1)
+                            receipts = turnover - cost
+                            credit = tax_budget.cover((sale*tax).sum(axis=1), start.year)
+                        assets[:, 2] += receipts + credit
                         all_trade_cost += cost
-                        all_turnover += sale.sum(axis=1)
+                        all_turnover += turnover
                         sleeves.refill += receipts
                         apply_positions(values)
                 sleeves.classify(assets[:, 2] - locked)
