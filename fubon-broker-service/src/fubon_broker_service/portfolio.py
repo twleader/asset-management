@@ -71,7 +71,7 @@ class PortfolioService:
         """
         inventories = self._response_list(pair.inventories, "INVENTORIES_FAILED")
         unrealized = self._response_list(pair.unrealized, "UNREALIZED_FAILED")
-        if (not inventories) != (not unrealized):
+        if not inventories and unrealized:
             raise PortfolioError("ONE_SIDED_EMPTY")
 
         # Raw source identity is validated for every row before HMAC or any normalized identity is built.
@@ -87,12 +87,19 @@ class PortfolioService:
         )
         inventory_map = self._unique_map(inventories, inventory_identities, fingerprint, "INVENTORY_DUPLICATE")
         unrealized_map = self._unique_map(unrealized, unrealized_identities, fingerprint, "UNREALIZED_DUPLICATE")
+        # On the day a holding is fully sold, Fubon keeps a zero-share inventories row but drops it from unrealized.
+        sold_out = {
+            identity
+            for identity in sorted(set(inventory_map) - set(unrealized_map))
+            if identity[-1] == "Stock" and self._inventory_shares(inventory_map[identity]) == 0
+        }
+        inventory_map = {key: row for key, row in inventory_map.items() if key not in sold_out}
         if set(inventory_map) != set(unrealized_map):
-            raise PortfolioError("IDENTITY_SET_MISMATCH")
+            raise PortfolioError("IDENTITY_SET_MISMATCH" if unrealized else "ONE_SIDED_EMPTY")
 
         positions: list[dict[str, object]] = []
         unreconciled: list[str] = []
-        all_zero = bool(inventory_map)
+        all_zero = bool(inventories)
         for identity in sorted(inventory_map):
             inventory_row = inventory_map[identity]
             unrealized_row = unrealized_map[identity]
@@ -105,13 +112,8 @@ class PortfolioService:
             if buy_sell != "Buy":
                 raise PortfolioError("UNSUPPORTED_POSITION_TYPE")
 
+            inventory_qty = self._inventory_shares(inventory_row)
             try:
-                board_qty = exact_integer(raw_field(inventory_row, "today_qty"), upper=MAX_SHARES)
-                odd = raw_field(inventory_row, "odd")
-                if odd is None:
-                    raise NumericError("MISSING_ODD_QUANTITY")
-                odd_qty = exact_integer(raw_field(odd, "today_qty"), upper=MAX_SHARES)
-                inventory_qty = checked_share_add(board_qty, odd_qty)
                 unrealized_qty = exact_integer(raw_field(unrealized_row, "today_qty"), upper=MAX_SHARES)
             except NumericError as exc:
                 raise PortfolioError(str(exc)) from None
@@ -154,6 +156,18 @@ class PortfolioService:
         if accept_unreconciled:
             result["unreconciledCodes"] = sorted(unreconciled)
         return result
+
+    @staticmethod
+    def _inventory_shares(row: object) -> int:
+        try:
+            board_qty = exact_integer(raw_field(row, "today_qty"), upper=MAX_SHARES)
+            odd = raw_field(row, "odd")
+            if odd is None:
+                raise NumericError("MISSING_ODD_QUANTITY")
+            odd_qty = exact_integer(raw_field(odd, "today_qty"), upper=MAX_SHARES)
+            return checked_share_add(board_qty, odd_qty)
+        except NumericError as exc:
+            raise PortfolioError(str(exc)) from None
 
     @staticmethod
     def _response_list(response: object, failure_reason: str) -> list[object]:

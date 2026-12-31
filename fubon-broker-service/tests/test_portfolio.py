@@ -359,3 +359,121 @@ def test_direct_normalize_stays_strict():
     )
     with pytest.raises(PortfolioError, match="QUANTITY_MISMATCH"):
         PortfolioService(gateway, now=lambda: NOW).normalize(gateway.pair, date(2026, 8, 21))
+
+
+def sold_out_row(code="2317", **overrides):
+    return inventory_row(code=code, board=0, odd=0, **overrides)
+
+
+def without_odd(row):
+    row.pop("odd")
+    return row
+
+
+@pytest.mark.parametrize("accept_unreconciled", [False, True])
+def test_sold_out_inventory_only_row_is_dropped_and_other_positions_continue(accept_unreconciled):
+    result = service([sold_out_row(), inventory_row()], [unrealized_row()]).read(
+        accept_unreconciled=accept_unreconciled
+    )
+
+    assert result["positions"] == [{"stockCode": "2330", "shares": 3, "costPrice": "12.345"}]
+    assert result["emptyConfirmed"] is False
+    assert result["reason"] is None
+    assert result.get("unreconciledCodes") == ([] if accept_unreconciled else None)
+
+
+@pytest.mark.parametrize("accept_unreconciled", [False, True])
+@pytest.mark.parametrize(
+    ("inventories", "unrealized"),
+    [
+        ([sold_out_row(), sold_out_row(code="2454")], []),
+        ([sold_out_row(), sold_out_row(code="2454")], [unrealized_row(code="2454", qty=0, cost=None)]),
+    ],
+    ids=["all-sold-out", "with-two-sided-zero-row"],
+)
+def test_sold_out_rows_without_other_holdings_confirm_empty(inventories, unrealized, accept_unreconciled):
+    result = service(inventories, unrealized).read(accept_unreconciled=accept_unreconciled)
+
+    assert result["emptyConfirmed"] is True
+    assert result["positions"] == []
+    assert result["reason"] == "EMPTY_CONFIRMED"
+    assert result.get("unreconciledCodes") == ([] if accept_unreconciled else None)
+
+
+def test_sold_out_row_is_not_reported_as_unreconciled_beside_a_held_code():
+    result = service(
+        [sold_out_row(), inventory_row(code="2454"), inventory_row()],
+        [unrealized_row(code="2454", qty=4), unrealized_row()],
+    ).read(accept_unreconciled=True)
+
+    assert [position["stockCode"] for position in result["positions"]] == ["2330"]
+    assert result["unreconciledCodes"] == ["2454"]
+
+
+@pytest.mark.parametrize("accept_unreconciled", [False, True])
+def test_sold_out_row_with_only_a_held_code_stays_quantity_mismatch(accept_unreconciled):
+    with pytest.raises(PortfolioError, match="^QUANTITY_MISMATCH$"):
+        service([sold_out_row(), inventory_row()], [unrealized_row(qty=4)]).read(
+            accept_unreconciled=accept_unreconciled
+        )
+
+
+@pytest.mark.parametrize("accept_unreconciled", [False, True])
+@pytest.mark.parametrize(
+    ("inventories", "unrealized", "reason"),
+    [
+        # 1. Empty inventories win over any problem in the unrealized rows.
+        pytest.param([], [unrealized_row(date="2026/08/20")], "ONE_SIDED_EMPTY", id="empty-inventories"),
+        # 2. Source identity and duplicates are checked even when unrealized is empty.
+        pytest.param([sold_out_row(date="2026/08/20")], [], "STALE_SOURCE_DATE", id="stale-date"),
+        pytest.param([sold_out_row(account_number="WRONG")], [], "WRONG_SOURCE_ACCOUNT", id="wrong-account"),
+        pytest.param([sold_out_row(), sold_out_row()], [], "INVENTORY_DUPLICATE", id="duplicate"),
+        # 3. Quantities of inventory-only rows must be explicit before the sets are compared.
+        pytest.param([without_odd(sold_out_row())], [], "MISSING_ODD_QUANTITY", id="missing-odd"),
+        pytest.param(
+            [without_odd(sold_out_row()), inventory_row()],
+            [unrealized_row(), unrealized_row(code="2454")],
+            "MISSING_ODD_QUANTITY",
+            id="missing-odd-before-set-mismatch",
+        ),
+        pytest.param(
+            [inventory_row(code="2317", board=10_000_000_000, odd=0)],
+            [],
+            "INTEGER_RANGE_EXCEEDED",
+            id="invalid-quantity",
+        ),
+        # 4. Whatever remains one-sided still rejects the whole batch.
+        pytest.param([inventory_row()], [], "ONE_SIDED_EMPTY", id="nonzero-unrealized-empty"),
+        pytest.param([inventory_row(board=0, odd=1)], [], "ONE_SIDED_EMPTY", id="odd-lot-only"),
+        pytest.param([sold_out_row(order_type="Margin")], [], "ONE_SIDED_EMPTY", id="margin-unrealized-empty"),
+        pytest.param(
+            [inventory_row(), inventory_row(code="2317")],
+            [unrealized_row()],
+            "IDENTITY_SET_MISMATCH",
+            id="nonzero-inventory-only",
+        ),
+        pytest.param(
+            [inventory_row(), sold_out_row(order_type="Margin")],
+            [unrealized_row()],
+            "IDENTITY_SET_MISMATCH",
+            id="margin-inventory-only",
+        ),
+        pytest.param(
+            [sold_out_row(), inventory_row()],
+            [unrealized_row(), unrealized_row(code="2454")],
+            "IDENTITY_SET_MISMATCH",
+            id="unrealized-only",
+        ),
+        # 5. Two-sided rows keep the existing checks.
+        pytest.param(
+            [sold_out_row(), inventory_row(order_type="Margin")],
+            [unrealized_row(order_type="Margin", qty=4)],
+            "UNSUPPORTED_POSITION_TYPE",
+            id="two-sided-margin",
+        ),
+    ],
+)
+def test_sold_out_rejection_order(inventories, unrealized, reason, accept_unreconciled):
+    with pytest.raises(PortfolioError) as raised:
+        service(inventories, unrealized).read(accept_unreconciled=accept_unreconciled)
+    assert raised.value.reason == reason

@@ -9171,7 +9171,7 @@ capture queryDate = LocalDate.now(Asia/Taipei)
 
 ### 帳務 reconciliation 與空帳戶證明
 
-兩支 API 都必須 `is_success=true` 且 data 為非 null list。對每一個非空raw row，adapter先解析來源自己的`date/account/branch_no`：`date`必須精確等於captured台北`queryDate`，`account`與`branch_no`必須分別精確等於login選出的selected account raw值。此驗證發生在HMAC fingerprint與normalized identity之前；禁止把本地queryDate／selected account／fingerprint直接代入row而掩蓋stale date或wrong account。通過後才建立`(sourceDate,accountFingerprint,branchNo,stockNo,orderType)` identity；每側同identity最多一列、集合完全相等。只允許`orderType=Stock`與unrealized `buySell=Buy`，發現Margin／Short／SBL／DayTrade或未知enum時不是略過，而是整批`UNSUPPORTED_POSITION_TYPE`。
+兩支 API 都必須 `is_success=true` 且 data 為非 null list。對每一個非空raw row，adapter先解析來源自己的`date/account/branch_no`：`date`必須精確等於captured台北`queryDate`，`account`與`branch_no`必須分別精確等於login選出的selected account raw值。此驗證發生在HMAC fingerprint與normalized identity之前；禁止把本地queryDate／selected account／fingerprint直接代入row而掩蓋stale date或wrong account。通過後才建立`(sourceDate,accountFingerprint,branchNo,stockNo,orderType)` identity；每側同identity最多一列，排除下述已出清列後集合完全相等。只允許`orderType=Stock`與unrealized `buySell=Buy`，發現Margin／Short／SBL／DayTrade或未知enum時不是略過，而是整批`UNSUPPORTED_POSITION_TYPE`。
 
 ```text
 shares = exactInteger(inventory.today_qty) + exactInteger(inventory.odd.today_qty)
@@ -9179,9 +9179,9 @@ shares == exactInteger(unrealized.today_qty)
 investmentCost = decimal(unrealized.cost_price) × shares
 ```
 
-raw quantity每欄須為`0..9,999,999,999` exact integer，且加總用checked arithmetic；matched正持倉shares須為`1..9,999,999,999`，costPrice須符合positive precision20/scale10 wire界線。零數量row只有在雙側identity/quantity都匹配時才可丟棄。任一duplicate、unmatched、raw date/account/branch/code/order type不符、數量不守恆或range/precision違規都不產生positions。
+raw quantity每欄須為`0..9,999,999,999` exact integer，且加總用checked arithmetic；matched正持倉shares須為`1..9,999,999,999`，costPrice須符合positive precision20/scale10 wire界線。零數量row在雙側identity/quantity都匹配時可丟棄。Task 723 起另有一種可丟棄的已出清列：全數賣出當日，富邦 inventories 仍留該檔且整股與零股 `today_qty` 皆為0，unrealized 則已移除該檔。條件是 identity 只存在於 inventories、`orderType=Stock`、兩個數量都是明確整數0；排除後集合仍不相等時，unrealized 為明確空 list 者為 `ONE_SIDED_EMPTY`，否則為 `IDENTITY_SET_MISMATCH`；單側 `Stock` 列數量格式不合法沿用既有數值原因碼；兩側都有的非現股列仍為 `UNSUPPORTED_POSITION_TYPE`。任一duplicate、unmatched、raw date/account/branch/code/order type不符、數量不守恆或range/precision違規都不產生positions。
 
-空 payload 的唯一可寫語意是：(a) 同一 selected account 的兩支 API 都成功且兩個 data 都是明確空 list；或 (b) 雙側非空 identity 全部匹配且全部明確為零。此時 `emptyConfirmed=true`。一空一非空、null data、日期跨日、API success flag 不明或 adapter 解析失敗都不是空庫存證明。
+空 payload 的唯一可寫語意是：(a) 同一 selected account 的兩支 API 都成功且兩個 data 都是明確空 list；或 (b) 雙側非空 identity 全部匹配且全部明確為零；或 (c) Task 723 起，排除已出清列後兩側都沒有剩餘正股數 identity，包含 unrealized 為明確空 list 的情形。此時 `emptyConfirmed=true`。其他一空一非空、null data、日期跨日、API success flag 不明或 adapter 解析失敗都不是空庫存證明。
 
 ### Business transaction 與估值
 

@@ -141,3 +141,14 @@ def test_order_portfolio_quantity_mismatch_stays_strict_and_payload_has_no_unrec
         OrderResultsService(OrderResultsGatewayAdapter(MismatchGateway(4)),now=lambda:NOW).read()
     payload=OrderResultsService(OrderResultsGatewayAdapter(MismatchGateway(3)),now=lambda:NOW).read()
     assert len(payload['portfolio']['positions'])==2 and 'unreconciledCodes' not in str(payload)
+
+def test_order_portfolio_drops_sold_out_inventory_only_row():
+    class SoldOutGateway(PairGateway):
+        def read_order_portfolio(self):
+            read=super().read_order_portfolio();pair=read.portfolio
+            return OrderPortfolioRead(read.orders,AccountingPair(
+                response([inventory_row(),inventory_row(code='2317',board=0,odd=0)]),
+                response([unrealized_row()]),pair.account,TOKEN))
+    payload=OrderResultsService(OrderResultsGatewayAdapter(SoldOutGateway([])),now=lambda:NOW).read()
+    assert [p['stockCode'] for p in payload['portfolio']['positions']]==['2330']
+    assert payload['portfolio']['emptyConfirmed'] is False and 'unreconciledCodes' not in str(payload)
