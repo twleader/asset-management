@@ -14735,3 +14735,9 @@ external-materials-service 的 `client` 套件新增 `NasdaqQuotePause`，它是
 狀態只存在記憶體，服務重啟後從正常開始，不新增 Redis key 或資料表。暫停中送入的請求立即得到以 `IllegalStateException` 完成的 future，`UsNasdaqTransport` 既有邏輯把它轉為狀態 0 的空回應，`UsLiveQuoteFetcher` 視為沒有報價而略過，不會逐檔記錄警告。暫停前已送出的請求若事後失敗，不再延長暫停；若事後取得正常回應，代表來源可用，直接恢復。
 
 採用外層裝飾器的原因：`UsNasdaqTransport.java` 與 `UsLiveQuoteFetcher.java` 的 SHA-256 列在 SRPP 公式目錄 V3，而 `srpp_policy_registry` 只能新增。修改這兩支檔會使內嵌目錄與現行規則包的登錄列不符，SRPP 計算將被拒絕，必須跨專案發布新規則包。暫停只決定是否嘗試 Nasdaq，不改變報價的解析、驗證與選擇。`NasdaqQuotePause` 未列入 V3 來源清單，下次因其他原因發布規則包時再一併加入。
+
+### Task 722　退休生命週期與缺口清償
+
+退休情境計算保留在 SRPP 匯出的 Python runtime。以日期判定滿 80 歲的首個期間，生活資金不足才由一般帳戶按不配息組、VOO、其餘資產的次序籌現，扣費稅，不多賣。緊急資金使用獨立帳本，末年且其他資金耗盡才作日常缺口最後來源。熊市合格換股沿用專戶 40 萬元窗口額度及 5% 非緊急債券底線。70 歲起只確定 VT 與 SGOV 合格賣款的兩類用途，不憑年齡生成成交或推定承接權重。
+
+資產端沿用既有 authority 載入、產生器、不可變登錄及隔離模擬器。以 SRPP 凍結的模型和規則包內容重產相關衍生檔。維持金融公式、資料表、日報投影、Swagger 及權限。兩庫推送核對後執行只新增的登錄，從乾淨 main 重新建置及建立 business-services 與 srpp-simulator。精確雜湊的 9090 唯讀診斷與正式排程採用分開驗證。

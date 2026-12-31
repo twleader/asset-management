@@ -375,7 +375,18 @@
       "sgov_timing": "Staged sales when verified USD/TWD is at or above the 70th percentile of the current validated ten-year history and the executable bank/broker conversion quote remains favorable after spread.",
       "new_purchases_after_window_start": false,
       "unfavorable_final_window": "Age 80 is a target-completion date, not authority for an unfavorable forced sale. Any residue requires a new Accepted exception at the final semiannual review.",
-      "replacement": "UNDECIDED_REQUIRES_ACCEPTED_SEMIANNUAL_DECISION",
+      "replacement": {
+        "decision": "D-242",
+        "allowed_categories": [
+          "TW_LISTED_HIGH_DIVIDEND_ETF",
+          "TW_LISTED_BOND_ETF"
+        ],
+        "source_to_symbol_mapping": null,
+        "category_weights": null,
+        "requires_accepted_semiannual_selection": true,
+        "requires_settled_net_proceeds": true,
+        "existing_buy_and_allocation_gates_apply": true
+      },
       "vt_timing": "Staged sales only in a verified U.S.-equity bull-high window; never force a bear-market sale.",
       "new_purchase_ban_assets": [
         "VT",
@@ -1480,6 +1491,26 @@
       "hard_policy_vetoes_remain": true,
       "note": "Being inside the authorized universe permits evaluation, not automatic purchase. Zero-target, do-not-rebuy, not-yet-listed, liquidity, allocation, cash, risk, and evidence rules still apply."
     },
+    "retirement_draw_d242": {
+      "decision": "D-242",
+      "start_age": 80,
+      "effective_date": "2050-10-15",
+      "scope": "ORDINARY_LIVING_AND_CARE_FUNDING_SHORTFALL",
+      "horizon_age": 90,
+      "objective": "ALL_EXPENSES_FUNDED_AND_POSITIVE_REMAINING_ASSETS",
+      "non_distributing_group": [
+        "009826",
+        "00865B"
+      ],
+      "strategic_00865B_account": "FUBON",
+      "exclude_emergency_00865B_account": "CATHAY",
+      "next_symbol": "VOO",
+      "require_group_exhausted": true,
+      "other_positions_after_voo": true,
+      "estate_tax_sale_trigger": false,
+      "emergency_use": "D222_LAST_YEAR_AND_OTHER_FUNDS_EXHAUSTED",
+      "bear_redeployment": "D224_VERIFIED_WINDOW_ONLY"
+    },
     "us_age_70_to_80_disposal_policy": {
       "decision": "D-180",
       "hard_stop_before_age_70": false,
@@ -1511,7 +1542,18 @@
       "new_purchases_after_window_start": false,
       "sgov_timing": "Stage sales when verified USD/TWD is at or above the 70th percentile of the current validated ten-year history and the executable conversion quote remains favorable after spread.",
       "unfavorable_final_window": "Age 80 is a target-completion date, not authority for an unfavorable forced sale; residue requires a new Accepted exception at the final semiannual review.",
-      "destination": "UNDECIDED_REQUIRES_ACCEPTED_SEMIANNUAL_DECISION",
+      "destination": {
+        "decision": "D-242",
+        "allowed_categories": [
+          "TW_LISTED_HIGH_DIVIDEND_ETF",
+          "TW_LISTED_BOND_ETF"
+        ],
+        "source_to_symbol_mapping": null,
+        "category_weights": null,
+        "requires_accepted_semiannual_selection": true,
+        "requires_settled_net_proceeds": true,
+        "existing_buy_and_allocation_gates_apply": true
+      },
       "us_situs_role": "Excluded from allocation optimization and all trade gates at the user's direction; factual disclosure must not reduce VOO, cap tactical positions, or force a sale.",
       "portfolio_hard_constraints_remain": [
         "equity_56_53_percent",
@@ -2005,7 +2047,7 @@
       },
       "evidence_gate_classification": "Required evidence is a separate fail-closed execution gate, not a fifth market or policy pause condition."
     },
-    "emergency_reserve_last_use": "D-193: the actual emergency reserve is a segregated 2026-08-real TWD 800,000 term-deposit target plus 800,000 emergency 00865B in the user's Cathay Securities Taiwan brokerage account, separate from the strategic 00865B holdings at Fubon Securities. It may be used before other assets are exhausted only for sudden third-party accident liability/compensation or sudden serious illness/hospitalization, then each actual withdrawal must be fully restored within twelve calendar months. The base Monte Carlo retains its aggregate locked-reserve proxy and does not model these events, broker-specific instrument split, annual target gap or twelve-month refill.",
+    "emergency_reserve_last_use": "D-222: Ordinary spending may use the segregated reserve only in the final modeled year after other resources are exhausted. Accident or urgent medical draws carry independent twelve-calendar-month refill deadlines. D-224 qualified bear redeployment applies only to the dedicated ETF, never the emergency deposit.",
     "misorder_correction_policy": {
       "decision": "D-080",
       "scope": "Unintended position changes caused by order-entry errors (wrong side, wrong symbol, wrong size) or broker booking errors. Not a market judgement, therefore not a fifth policy pause condition.",
@@ -2054,7 +2096,7 @@
       "permanent_reserve_twd": 1600000,
       "amount_basis": "2026_08_REAL_TWD_ELAPSED_DAY_INDEXED_FOR_LIVE_GATES",
       "permanent_reserve_interest_treatment": "TERM_HALF_INTEREST_REINVESTED;00865B_FUND_INCOME_RETAINED_IN_NAV_NO_DISTRIBUTION",
-      "permanent_reserve_note": "D-193: emergency-only reserve target is 2026-08-real TWD 1,600,000, split into TWD 800,000 term deposits and TWD 800,000 of Taiwan-listed 00865B, purchased in TWD through the user's Cathay Securities Taiwan brokerage account. The user's existing strategic 00865B holdings are at Fubon Securities and must remain separately tracked. The reserve may be drawn before other assets are exhausted only for sudden third-party accident liability/compensation or sudden serious illness/hospitalization. Restore each emergency withdrawal by its own twelve-calendar-month deadline. Emergency 00865B is separately tracked and excluded from the strategic 00865B target (2.5% under D-214) holdings. Its fund income is not distributed and remains in NAV. At every annual review, calculate max(0, inflation-indexed TWD 800,000 target less verified Cathay emergency 00865B TWD market value) and plan a compliant refill if below target; this annual check is separate from each emergency withdrawal deadline. The baseline model simplifies both reserve sleeves as an aggregate locked real-TWD proxy.",
+      "permanent_reserve_note": "D-193: emergency-only reserve target is 2026-08-real TWD 1,600,000, split into TWD 800,000 term deposits and TWD 800,000 of Taiwan-listed 00865B, purchased in TWD through the user's Cathay Securities Taiwan brokerage account. The user's existing strategic 00865B holdings are at Fubon Securities and must remain separately tracked. Non-investment emergency draws before other assets are exhausted are limited to sudden third-party accident liability/compensation or sudden serious illness/hospitalization. Restore each emergency withdrawal by its own twelve-calendar-month deadline. Emergency 00865B is separately tracked and excluded from the strategic 00865B target (2.5% under D-214) holdings. Its fund income is not distributed and remains in NAV. At every annual review, calculate max(0, inflation-indexed TWD 800,000 target less verified Cathay emergency 00865B TWD market value) and plan a compliant refill if below target; this annual check is separate from each emergency withdrawal deadline. The D-222 model separates the sleeves. D-224 permits only verified bear-window ETF redeployment.",
       "living_reserve_ceiling_twd": 2250000,
       "living_reserve_floor_months": 12,
       "living_reserve_floor_twd": 750000,
@@ -2434,13 +2476,13 @@
       "replenishment_deadline_calendar_months": 12,
       "deadline_starts": "Each emergency withdrawal date; later withdrawals do not reset earlier deadlines.",
       "replenish_to": "Restore each withdrawn amount and maintain the inflation-indexed 2026-08-real TWD 800,000 term-deposit and TWD 800,000 emergency 00865B targets; annual review checks the ETF market-value gap.",
-      "replenishment_source_preference": "Start planning immediately after an emergency withdrawal. Prefer selling equities at qualified highs. In weak equity markets, eligible non-emergency bond ETFs above the D-222 8% total-assets floor may be used. Recommend a compliant source and timing sufficient to settle by the twelve-month deadline. Market timing cannot extend the deadline; every actual transaction still requires current SRPP evidence and user execution.",
+      "replenishment_source_preference": "Start planning immediately after an emergency withdrawal. Prefer selling equities at qualified highs. In weak equity markets, eligible non-emergency bond ETFs above the D-224 5% total-assets floor may be used. Recommend a compliant source and timing sufficient to settle by the twelve-month deadline. Market timing cannot extend the deadline; every actual transaction still requires current SRPP evidence and user execution.",
       "settlement_bridge": "Taiwan-listed 00865B in the Cathay Securities Taiwan brokerage account is traded in TWD and follows Taiwan T+2 settlement; weekends and market holidays can extend proceeds availability to approximately five or six calendar days. The separate three-year living reserve can bridge staged emergency payments while proceeds settle; the bridge does not change each emergency withdrawal's twelve-month replenishment deadline.",
       "baseline_monte_carlo_models_emergency_events": false,
-      "baseline_monte_carlo_models_instrument_split": false,
-      "model_limit": "The baseline treats the D-193 emergency reserve as an aggregate protected real-TWD proxy for ordinary retirement solvency. For that proxy it applies the TWD term-deposit rate to the full reserve and maintains the real floor from operating cash each modeled period. It does not explicitly model the actual 800K term-deposit/800K emergency 00865B split, 00865B-specific return, annual reserve-gap amount/source/timing, random accident liability, emergency-reserve withdrawals, or twelve-month refills. It includes the currently dated car, hospitalization and dental expenses as ordinary scheduled portfolio outflows. Therefore the reported success rate is conditional on modeled age- and market-conditioned spending and listed dated expenses; it is not a probability estimate for accident/medical emergency adequacy, annual reserve-maintenance cash demand, or the instrument-split reserve return.",
+      "baseline_monte_carlo_models_instrument_split": true,
+      "model_limit": "D-222 FourSleeves tracks the emergency term deposit and ETF separately, with an end-of-life draw only in the last year after other funds are exhausted. Random accidents and medical withdrawals with individual refills are not simulated. Scheduled extraordinary expenses remain portfolio expenses.",
       "baseline_monte_carlo_models_emergency_withdrawal_and_refill": false,
-      "permanent_reserve_note": "D-193: emergency-only reserve target is 2026-08-real TWD 1,600,000, split into TWD 800,000 term deposits and TWD 800,000 of Taiwan-listed 00865B, purchased in TWD through the user's Cathay Securities Taiwan brokerage account. The user's existing strategic 00865B holdings are at Fubon Securities and must remain separately tracked. The reserve may be drawn before other assets are exhausted only for sudden third-party accident liability/compensation or sudden serious illness/hospitalization. Restore each emergency withdrawal by its own twelve-calendar-month deadline. Emergency 00865B is separately tracked and excluded from the strategic 00865B target (2.5% under D-214) holdings. Its fund income is not distributed and remains in NAV. At every annual review, calculate max(0, inflation-indexed TWD 800,000 target less verified Cathay emergency 00865B TWD market value) and plan a compliant refill if below target; this annual check is separate from each emergency withdrawal deadline. The baseline model simplifies both reserve sleeves as an aggregate locked real-TWD proxy.",
+      "permanent_reserve_note": "D-193: emergency-only reserve target is 2026-08-real TWD 1,600,000, split into TWD 800,000 term deposits and TWD 800,000 of Taiwan-listed 00865B, purchased in TWD through the user's Cathay Securities Taiwan brokerage account. The user's existing strategic 00865B holdings are at Fubon Securities and must remain separately tracked. Non-investment emergency draws before other assets are exhausted are limited to sudden third-party accident liability/compensation or sudden serious illness/hospitalization. Restore each emergency withdrawal by its own twelve-calendar-month deadline. Emergency 00865B is separately tracked and excluded from the strategic 00865B target (2.5% under D-214) holdings. Its fund income is not distributed and remains in NAV. At every annual review, calculate max(0, inflation-indexed TWD 800,000 target less verified Cathay emergency 00865B TWD market value) and plan a compliant refill if below target; this annual check is separate from each emergency withdrawal deadline. The D-222 model separates the sleeves. D-224 permits only verified bear-window ETF redeployment.",
       "reserve_etf_code": "00865B",
       "reserve_etf_target_twd_2026_real": 800000,
       "reserve_etf_purchase_channel": "Purchase the 2026-08-real TWD 800,000 emergency 00865B sleeve in TWD through the user's Cathay Securities Taiwan brokerage account. The user's existing strategic 00865B holdings are at Fubon Securities and remain a separately reconciled strategic sub-ledger.",
