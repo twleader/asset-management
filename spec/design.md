@@ -14755,3 +14755,7 @@ SRPP 逐檔月模型於年度結算後，選擇性提供未四捨五入的收入
 V3 公式清單納入 `execution_policy.py` 的檔案雜湊，因此用既有產生器同步 `srpp_formula_manifest_v3.json`、`SrppFormulaCatalog` 生成區段與 BFF 的 `formula_manifest_v3.json`。公式版本不變。BFF 以啟動時載入的清單驗證 business 回應，兩者須同次更新。
 
 由凍結的 SRPP 來源重產政策投影、登錄 SQL、受影響的測試比對資料及模擬器執行檔。綁定舊窗口或舊目標的測試改依新規則驗證，並保留窗口內仍可計算、窗口後為 0 張的對照。模擬器同步 `execution_policy.py` 與 `transition_ledger.py` 的停買處理。兩庫合併推送後新增登錄，再重建 business-services、bff 與 srpp-simulator。
+
+### Task 726　同步 D-243 規則包身分
+
+D-243 只改 SRPP 規則文件，`model_inputs.json` 與 `execution_policy.py` 不變，因此 V3 公式清單、政策投影與正式 Java 皆不變。更新內嵌 `policy_manifest.json`，以既有產生器重產登錄 SQL 與兩份綁定規則包雜湊的測試比對資料，並以 `export_settings_runtime.py` 更新模擬器。兩庫合併推送後新增登錄，再重建 business-services 與 srpp-simulator，BFF 不重建。
