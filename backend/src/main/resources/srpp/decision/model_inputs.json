@@ -53,15 +53,15 @@
     "009826_custody_fee_current_tier": 0.0012,
     "009826_current_recurring_fee_total": 0.0057,
     "009826_incremental_fee_vs_VT": 0.0051,
-    "009826_target_weight_total_assets": 0.02,
+    "009826_target_weight_total_assets": 0.01,
     "equity_bucket_weight": 0.595,
-    "target_weighted_equity_wrapper_drag": 0.00017142857142857145,
+    "target_weighted_equity_wrapper_drag": 8.571428571428573e-05,
     "core_real_compound_return_before_wrapper_overlay": 0.03462965626348358,
-    "base_real_compound_return_after_wrapper_overlay": 0.034458227692055005,
+    "base_real_compound_return_after_wrapper_overlay": 0.03454394197776929,
     "low_core_real_compound_return_before_wrapper_overlay": 0.015,
     "high_core_real_compound_return_before_wrapper_overlay": 0.06,
-    "low_real_compound_return_after_wrapper_overlay": 0.014828571428571429,
-    "high_real_compound_return_after_wrapper_overlay": 0.059828571428571425,
+    "low_real_compound_return_after_wrapper_overlay": 0.014914285714285713,
+    "high_real_compound_return_after_wrapper_overlay": 0.05991428571428571,
     "forward_return_assumptions": {
       "decision": "D-192",
       "forecast_horizon_years": 10,
@@ -215,9 +215,9 @@
     }
   },
   "detailed_target_allocation_2027": {
-    "009826": 0.02,
+    "009826": 0.01,
     "VOO": 0.2197,
-    "VT": 0.025,
+    "VT": 0.035,
     "0050": 0.13,
     "00881": 0.0653,
     "00713": 0.045,
@@ -306,7 +306,7 @@
       "retirement_day_role": "Retirement is fixed at 2028-06-30. Record actual holdings on that date even if allocation is incomplete.",
       "post_retirement_transition": "Aim to complete the allocation by retirement on 2028-06-30. Carry actual holdings forward. Only unfinished positions may continue from 2028-07-01 through 2028-12-31 under the same trade gates. Blocked balances remain unfinished. Neither market pauses nor scenario comparisons change the final cutoff or authorize forced trades.",
       "sell_cooldown_anchor": "most recent confirmed same-direction sell fill; a radar trigger, draft direction or unconfirmed order does not start cooldown",
-      "generic_high_to_low_rotation_d118": "D-174: No fixed symbol pair. A positive zero-target or over-limit seller first arms an observation when the existing D-161 two-signal high/overheat test holds. ROTATION_SELL_OVERHEAT is observation only. Every non-emergency core seller, including TIMEBOX_EXIT, must then receive CORE_SELL_READY from scripts/core_sell_guard.py: confirmed completed-session weakening and at least 1.5% pullback from the ratcheted cash-adjusted high-water mark (D-205; the separate D-156 3/4/5/6/8% ladder is unchanged), with no live KD recovery. Only then apply unchanged quantity, cooldown and all hard gates. A below-target buyer still needs two low signals, except strategic VOO/VT/SGOV/009826 only need to pass the D-188 strategic_buy_high_gate_d188 no-buying-high gate (D-205 VOO/VT: block only at distribution-adjusted 52-week position >= 0.90 with at least one overheat signal, without the 0.80 caution branch; 009826: block at position >= 0.90 or from 0.80 with any overheat signal; SGOV: below its past-year average ex-dividend-day close) (D-183: VT joins this exemption because it is now materially below both its then 3.5% target and 2.5% lower band (D-214 later set VT to 2.5%) and Steven wants it caught up at the same pace as VOO/009826, using daily-report opportunistic buying rather than a dedicated build cadence; D-185: SGOV joins because its near-cash price barely moves, so the ordinary two-low-signal test would rarely qualify a buy). ROTATION_PAIR_ID links any corresponding confirmed buy/sell for audit; a cash-funded buy requires no same-round seller. Without a qualified buyer, proceeds may wait in rotation reserve subject to the applicable equity floor. Mandatory exits need the separately evidenced existing rule; ordinary overweight or dates are not emergencies. D-211 supersedes same-round seller dependency: eligible below-target buys may use verified settled unrestricted cash before any seller is ready, subject to all existing buy and portfolio gates. ROTATION_PAIR_ID is an audit linkage, not a requirement for cash-funded buys. Never count unfilled or unsettled sale proceeds. Ordinary equity sellers must also pass D-211 low-point protection and high-zone reversal."
+      "generic_high_to_low_rotation_d118": "D-174: No fixed symbol pair. A positive zero-target or over-limit seller first arms an observation when the existing D-161 two-signal high/overheat test holds. ROTATION_SELL_OVERHEAT is observation only. Every non-emergency core seller, including TIMEBOX_EXIT, must then receive CORE_SELL_READY from scripts/core_sell_guard.py: confirmed completed-session weakening and at least 1.5% pullback from the ratcheted cash-adjusted high-water mark (D-205; the separate D-156 3/4/5/6/8% ladder is unchanged), with no live KD recovery. Only then apply unchanged quantity, cooldown and all hard gates. A below-target buyer still needs two low signals, except strategic VOO/VT/SGOV/009826 only need to pass the D-188 strategic_buy_high_gate_d188 no-buying-high gate (D-205 VOO/VT: block only at distribution-adjusted 52-week position >= 0.90 with at least one overheat signal, without the 0.80 caution branch; 009826: block at position >= 0.90 or from 0.80 with any overheat signal; SGOV: below its past-year average ex-dividend-day close) (D-183: VT joins this exemption because it is now materially below both its then 3.5% target and 2.5% lower band (D-214 later set VT to 2.5%; the 2026-12-28 decision set it to 3.5%) and Steven wants it caught up at the same pace as VOO/009826, using daily-report opportunistic buying rather than a dedicated build cadence; D-185: SGOV joins because its near-cash price barely moves, so the ordinary two-low-signal test would rarely qualify a buy). ROTATION_PAIR_ID links any corresponding confirmed buy/sell for audit; a cash-funded buy requires no same-round seller. Without a qualified buyer, proceeds may wait in rotation reserve subject to the applicable equity floor. Mandatory exits need the separately evidenced existing rule; ordinary overweight or dates are not emergencies. D-211 supersedes same-round seller dependency: eligible below-target buys may use verified settled unrestricted cash before any seller is ready, subject to all existing buy and portfolio gates. ROTATION_PAIR_ID is an audit linkage, not a requirement for cash-funded buys. Never count unfilled or unsettled sale proceeds. Ordinary equity sellers must also pass D-211 low-point protection and high-zone reversal."
     },
     "buy_first_exit_later_priority_d184": {
       "decision": "D-184",
@@ -361,7 +361,7 @@
       },
       "funding": "All three legs use all own-bank USD deposits (demand plus term), pooled without a per-bank or demand/term split. The actual debit bank is disclosed but never a gate. USD is investment-only and carries no TWD living-reserve allocation. D-234 (Steven 2026-11-22): once pooled USD deposits cannot cover an instruction, Cathay debits that VT/VOO instruction in TWD instead; the TWD equivalent (USD amount x same-round verified bank spot selling rate, plus fee) is then a TWD funding commitment on its debit date and must keep the D-238 TWD post-buy floors (term 800,000 / total 3,050,000, inflation-indexed).",
       "stop": "Do not redeem, transfer, exchange or alter a broker instruction automatically. The report checks the applicable total-deposit rule and reveals a shortfall; Steven handles any term-deposit redemption.",
-      "vt_role_note": "The VT leg is a small maintenance-scale recurring buy on the now-satellite VT (2.5% target under D-214). It is bounded by the ordinary equity_purchase_room individual-target and global-equity-group cap (28% under D-220), so it cannot push VT further over its target or upper band even while active; it does not use the VOO weekly/monthly batch cadence. D-234 (2026-11-22): it counts toward the separate VT build cap in global_equity_build_cadence_d141.VT, which builds VT to its 2.5% target through 2028-12-31 for unfinished positions.",
+      "vt_role_note": "The VT leg is a small maintenance-scale recurring buy on the now-satellite VT (3.5% target under the 2026-12-28 decision). It is bounded by the ordinary equity_purchase_room individual-target and global-equity-group cap (28% under D-220), so it cannot push VT further over its target or upper band even while active; it does not use the VOO weekly/monthly batch cadence. D-234 (2026-11-22): it counts toward the separate VT build cap in global_equity_build_cadence_d141.VT, which builds VT to its 3.5% target through 2028-12-31 for unfinished positions.",
       "voo_target_band_effect": "The two VOO legs remain inside VOO's global_equity_build_cadence_d141 monthly baseline (see that block's own scheduled_dca, now 700 USD-equivalent/month). Strategic target and monitoring bands still govern separate discretionary buys; they do not fabricate, redirect or accelerate a recurring debit."
     },
     "us_age_70_to_80_disposal": {
@@ -579,13 +579,13 @@
       "observation_only_through": "2026-10-31",
       "earliest_buy_date": "2026-11-02",
       "earliest_buy_date_requires_tw_true": true,
-      "target_and_purchase_cap": 0.02,
+      "target_and_purchase_cap": 0.01,
       "passive_drift_forces_sale": false,
       "overflow_candidates": [
         "VT",
         "00713"
       ],
-      "overflow_rule": "Stop new 009826 purchases at 2.00% (D-224; 5% before 2026-11-13). If passive drift leaves it above 2.00%, trim only when 009826 is high/overbought and the same-round approved buyer is below target, low/oversold and has capacity; VT is the preferred global-core buyer, while 00713 may be used only when the accepted high-dividend allocation also needs it."
+      "overflow_rule": "2026-12-28 decision: the core build closed on 2026-12-28 and no new core, strategic or rotation purchase of 009826 is allowed from 2026-12-29, even below the 1.00% target (2.00% under D-224). Existing units are kept. If passive drift leaves it above 1.00%, trim only when 009826 is high/overbought and the same-round approved buyer is below target, low/oversold and has capacity; VT is the preferred global-core buyer, while 00713 may be used only when the accepted high-dividend allocation also needs it."
     },
     "global_equity_wrapper_policy_d141": {
       "decision": "D-180",
@@ -593,23 +593,23 @@
       "VOO_target": 0.2197,
       "VOO_lower_band": 0.1897,
       "VOO_upper_band": 0.2497,
-      "009826_target_and_purchase_cap": 0.02,
+      "009826_target_and_purchase_cap": 0.01,
       "009826_forced_sale_on_passive_drift": false,
-      "VT_target": 0.025,
-      "VT_lower_band": 0.015,
-      "VT_upper_band": 0.035,
+      "VT_target": 0.035,
+      "VT_lower_band": 0.025,
+      "VT_upper_band": 0.045,
       "VOO_role": "Primary global-equity core. Continue existing USD installments using all-bank USD deposits; separate strategic purchases may use Cathay TWD or USD sub-brokerage only from eligible excess cash or a verified stock-rotation reserve and only when radar, valuation, FX, price and settlement evidence are compatible.",
-      "VT_role": "Existing position retained as a secondary global-diversification satellite (developed ex-US and emerging-market exposure that VOO does not carry). D-234 (2026-11-22): built to its 2.5% target through 2028-12-31 for unfinished positions under global_equity_build_cadence_d141.VT (whole shares, at least 5 per order, Cathay TWD sub-brokerage); ordinary rebalancing, withdrawals and the age-70-to-80 disposal window apply.",
-      "009826_role": "Taiwan-listed accumulating satellite only. No purchase before 2026-11-02; stop new buying at 2.00% (D-224). Passive market drift above 2.00% is reported and may be trimmed only at a favorable high, never by selling low solely to restore the cap. 009826 is paired with VT (not VOO) below because both are global all-cap total-world index funds; VOO is a separate US-only S&P 500 holding and was never part of this fund-family pair (D-139).",
+      "VT_role": "Existing position retained as a secondary global-diversification satellite (developed ex-US and emerging-market exposure that VOO does not carry). D-234 (2026-11-22) pace; built to its 3.5% target (2026-12-28 decision; 2.5% before) through 2028-12-31 for unfinished positions under global_equity_build_cadence_d141.VT (whole shares, at least 5 per order, Cathay TWD sub-brokerage); ordinary rebalancing, withdrawals and the age-70-to-80 disposal window apply.",
+      "009826_role": "Taiwan-listed accumulating satellite only. 2026-12-28 decision: no new core, strategic or rotation purchase from 2026-12-29; existing units are kept and not sold to fund VT. Passive market drift above 1.00% is reported and may be trimmed only at a favorable high, never by selling low solely to restore the cap. 009826 is paired with VT (not VOO) below because both are global all-cap total-world index funds; VOO is a separate US-only S&P 500 holding and was never part of this fund-family pair (D-139).",
       "fx_direction": "Both wrappers are unhedged global-equity exposure: TWD strength is favorable for buying and adverse for selling; TWD weakness is favorable for selling. FX is a timing input, never a sole trigger.",
       "estate_tax_role": "Excluded from allocation optimization, purchase caps and trade gates at the user's direction; it may be disclosed factually but cannot reduce VOO or force a sale.",
-      "execution": "Prefer same-round high-to-low rotations from qualified zero-target or over-limit sellers into VOO or 009826. Do not sell low, buy high, chase a deadline, or treat the large VOO gap as an order.",
+      "execution": "Prefer same-round high-to-low rotations from qualified zero-target or over-limit sellers into VOO or VT. Do not sell low, buy high, chase a deadline, or treat the large VOO gap as an order.",
       "review": "Refresh wrapper fees, fund size, spread, tracking difference, internal withholding evidence, Cathay fees and tax law at each semiannual review.",
       "global_pair_note": "This pair is 009826+VT specifically (same global all-cap fund family per D-139/D-141), independent of which of VOO/VT currently holds the larger 'primary core' target. It does not become 009826+VOO after D-180's role swap.",
       "global_pair_target": 0.045,
       "within_pair_weights": {
-        "009826": 0.4444444444444444,
-        "VT": 0.5555555555555556
+        "009826": 0.2222222222222222,
+        "VT": 0.7777777777777778
       },
       "global_equity_group_floor": 0.2347,
       "global_equity_group_cap": 0.2947,
@@ -662,16 +662,16 @@
         "dca_twd_respects_post_purchase_deposit_floors": true
       },
       "009826": {
-        "window": "2026-11-02 to 2028-12-31",
+        "window": "2026-11-02 to 2026-12-28",
         "monthly_baseline_twd": 140000,
         "monthly_cap_twd": 210000,
         "max_lots_per_week": 6,
-        "stop_at_weight": 0.02,
+        "stop_at_weight": 0.01,
         "earliest_buy_date": "2026-11-02",
         "earliest_buy_date_requires_tw_true": true,
         "max_lots_per_day": 3,
         "lot_note": "Whichever binds first under D-222: 6 lots per verified Taiwan trading week, 3 lots per day, and the 210,000 TWD monthly cap. Lot count depends on the prevailing price, the TWD cap governs.",
-        "build_clarification": "2026-11-02 clarification of D-143; no cadence number changed.",
+        "build_clarification": "2026-11-02 clarification of D-143. 2026-12-28 decision: the build window closed on 2026-12-28, so the calculator returns 0 lots with BUILD_WINDOW_CLOSED from 2026-12-29; the pace numbers are kept only for replaying earlier dates.",
         "tool": "execution_policy.py --global-build-009826",
         "ceiling_is_default_fill": true,
         "pace_consumed_only_by_confirmed_fills": true,
@@ -679,18 +679,18 @@
       },
       "VT": {
         "decision": "D-234",
-        "role": "Global all-cap satellite paired with 009826 (D-139/D-141 fund-family pair); built to its 2.5% target with the same confirmed-fill pace mechanics as 009826, in whole US shares.",
+        "role": "Global all-cap satellite paired with 009826 (D-139/D-141 fund-family pair); built to its 3.5% target with the same confirmed-fill pace mechanics as 009826, in whole US shares.",
         "window": "2026-11-23 to 2028-12-31",
         "earliest_buy_date": "2026-11-23",
         "monthly_baseline_twd": 53333,
         "monthly_cap_twd": 80000,
-        "baseline_note": "Steven 2026-11-22: about NT$225,000 gap to the 2.5% target; monthly cap raised to NT$80,000 so one 5-share order fits after the US$350 debit, baseline NT$53,333 keeps cap = 1.5 x baseline as for 009826.",
+        "baseline_note": "2026-12-28 decision: target raised to 3.5% with the pace unchanged. Steven 2026-11-22: about NT$225,000 gap to the 2.5% target; monthly cap raised to NT$80,000 so one 5-share order fits after the US$350 debit, baseline NT$53,333 keeps cap = 1.5 x baseline as for 009826.",
         "max_shares_per_day": 5,
         "max_shares_per_week": 15,
         "min_shares_per_order": 5,
         "min_order_note": "Steven 2026-11-22: Cathay sub-brokerage charges US$3 per trade, so a ceiling below 5 whole shares is 0 shares (BELOW_MIN_ORDER_SHARES), never a 1- to 4-share order.",
         "whole_shares_only": true,
-        "stop_at_weight": 0.025,
+        "stop_at_weight": 0.035,
         "monthly_cap_includes_scheduled_dca": true,
         "scheduled_dca_note": "Every confirmed VT buy fill, including the 5th-of-month US$350 D-182 instruction, consumes the monthly TWD amount (amountTwd) and the daily/weekly share counts. Fees are separately funded and excluded, as for VOO.",
         "share_conversion": "shares = floor(remaining room TWD / (reference price USD x same-round verified LIVE bank spot selling USD/TWD)); reference price is ask1 when present, else the same-day last price. Missing or non-LIVE spot selling rate gives 0 shares (FX_CONVERSION_UNVERIFIED).",
@@ -908,13 +908,13 @@
     "annual_spending_age_80_to_age_90": 1400000,
     "market_conditioned_spending_adjustment_twd_2026_real": 50000,
     "annual_labor_insurance_from_age_60": 192163.2,
-    "note": "D-194 keeps the path-wise D-139 cashflow method, applies the age-75 and age-80 spending tiers plus confirmed monthly bear/bull spending adjustments, deducts all modeled recurring taxes, reduces distributions in bear states, and books the 2030-10-16 TWD 1.4M car separately once from existing liquidity when it precedes the labor-pension receipt. Labor insurance starts no earlier than age 60 and after withdrawal from insured employment; the permanent age adjustment is prorated by completed claim-age months against age 65 and capped at 20% early or late. The later single receipt enters cash and is allocated only under then-applicable capacity and market rules. Under D-214 VOO is the 21.97% global core, VT is a 2.5% global satellite, and 009826 is a 2.5% accumulating satellite with zero investor cash distribution. All ten periods remain visible as history; stock forward returns use the D-192 target-weighted 10-year institutional forecast (3.462966% real before the 009826 wrapper overlay under D-224 targets; stress cases 1.5%/6.0%), and bonds use current holdings YTM. Nominal income is never compared directly with 2026-08-real spending."
+    "note": "D-194 keeps the path-wise D-139 cashflow method, applies the age-75 and age-80 spending tiers plus confirmed monthly bear/bull spending adjustments, deducts all modeled recurring taxes, reduces distributions in bear states, and books the 2030-10-16 TWD 1.4M car separately once from existing liquidity when it precedes the labor-pension receipt. Labor insurance starts no earlier than age 60 and after withdrawal from insured employment; the permanent age adjustment is prorated by completed claim-age months against age 65 and capped at 20% early or late. The later single receipt enters cash and is allocated only under then-applicable capacity and market rules. Under D-214 VOO is the 21.97% global core, VT is a 3.5% global satellite, and 009826 is a 1% accumulating satellite closed to new core purchases with zero investor cash distribution. All ten periods remain visible as history; stock forward returns use the D-192 target-weighted 10-year institutional forecast (3.462966% real before the 009826 wrapper overlay under D-224 targets; stress cases 1.5%/6.0%), and bonds use current holdings YTM. Nominal income is never compared directly with 2026-08-real spending."
   },
   "asset_assumptions": {
     "equity": {
       "fee": 0.0,
       "method": "Every current and final stock security has ten rolling anniversary observations disclosed, but the preceding-eight-period historical average is diagnostic only. D-192 uses the target-weighted 10-year institutional nominal forecast in global_equity_wrapper_assumptions.forward_return_assumptions, converts it using 2.25% midpoint inflation, deducts the target-weighted 009826 incremental wrapper-fee overlay, then numerically solves the arithmetic input. Low and high stress sensitivities apply the same overlay to 1.5% and 6.0% real core assumptions.",
-      "real_compound_target_after_wrapper": 0.034458227692055005,
+      "real_compound_target_after_wrapper": 0.03454394197776929,
       "forward_calibration": "Derive arithmetic input at runtime from the shared compound target, the same period grid, observed volatility and Student-t/FX specification. No historical average is a forward mean."
     },
     "bonds": {
@@ -2783,7 +2783,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "00881",
@@ -2791,7 +2791,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "0056",
@@ -2799,7 +2799,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "00878",
@@ -2807,7 +2807,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "00713",
@@ -2815,7 +2815,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "00919",
@@ -2823,7 +2823,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "009826",
@@ -2831,7 +2831,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "006208",
@@ -2839,7 +2839,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "009804",
@@ -2847,7 +2847,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "00850",
@@ -2855,7 +2855,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "00882",
@@ -2863,7 +2863,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "00865B",
@@ -2871,7 +2871,7 @@
           "instrument_kind": "BOND_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "00719B",
@@ -2879,7 +2879,7 @@
           "instrument_kind": "BOND_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "00697B",
@@ -2887,7 +2887,7 @@
           "instrument_kind": "BOND_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "00679B",
@@ -2895,7 +2895,7 @@
           "instrument_kind": "BOND_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "00751B",
@@ -2903,7 +2903,7 @@
           "instrument_kind": "BOND_ETF",
           "quote_currency": "TWD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "VOO",
@@ -2911,7 +2911,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "USD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "VT",
@@ -2919,7 +2919,7 @@
           "instrument_kind": "EQUITY_ETF",
           "quote_currency": "USD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "SGOV",
@@ -2927,7 +2927,7 @@
           "instrument_kind": "BOND_ETF",
           "quote_currency": "USD",
           "source_document": "research/ETF_UNIVERSE.md",
-          "source_sha256": "0af4a3abc0a8746aab43960ab0eed3b5ee9cb6cb125c36469eac0f77c47eadf1"
+          "source_sha256": "6a5cb38b14e26436a907c9670754088c2ffb377c479e230adc70016c965929c7"
         },
         {
           "stock_code": "GOOG",

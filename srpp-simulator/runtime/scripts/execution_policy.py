@@ -549,6 +549,8 @@ class GlobalEquityCadence:
                 consecutive = following == date.replace(day=1)
                 for code in self.spent:
                     baseline = self.config[code]["monthly_baseline_twd"] * np.where(self.halved, .5, 1.)
+                    if self.build_closed(code, prior):
+                        baseline = np.zeros(self.n)  # a stopped build has no pace to miss
                     shortfall = np.maximum(baseline - self.spent[code], 0)
                     self.previous_shortfall[code] = shortfall if consecutive else np.zeros(self.n)
                     self.consecutive_shortfalls[code] = np.where(shortfall > .01,
@@ -570,6 +572,10 @@ class GlobalEquityCadence:
         if day is not None and self.day != day:
             self.day = day
             self.local_day_lots.fill(0)
+
+    def build_closed(self, code, day):
+        """009826 stops new buying after its window; VOO keeps its pace past its own window (D-213)."""
+        return code == "009826" and day.isoformat() > self.config[code]["window"].split(" to ")[1]
 
     def room(self, code):
         return np.maximum(self.config[code]["monthly_cap_twd"] * np.where(self.halved, .5, 1.) - self.spent[code], 0)
@@ -646,7 +652,7 @@ def global_build_009826(quote, *, trading_date, held_value_twd, total_assets_twd
     """D-143: the deterministic 009826 build-lot ceiling for one report round.
 
     The build is a strategic accumulation with no price trigger: while 009826 is
-    below its current 2.16666667% target and the window is open, the ceiling is the pace room
+    below its target weight and the window is open, the ceiling is the pace room
     (3 lots per day, 6 per trading week, the monthly TWD cap), not an optional
     maximum the model may shrink or round away. Only confirmed buy fills consume
     pace; unfilled proposals consume nothing, so the 09:05 and 12:00 rounds of

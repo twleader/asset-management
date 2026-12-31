@@ -39636,12 +39636,12 @@
   "originalCalculatorHashes": {
     "bear_ladder.py": "c299f52e4cb8162548b4cc1e768b891e7140ebc3f21c7dfb18656c2b1efa3f84",
     "core_sell_guard.py": "05750fff7977d6f8510634932d4205cdee2dae0ac117e8ef19af2148f9649139",
-    "execution_policy.py": "711c187fd1d667ae6da89470a3c11878d13a5d43d45614ea400f0d3099de70cd",
+    "execution_policy.py": "fc1a429e79702e176bab242173e59e9ea5ccb345710144bea4f95b992cd26578",
     "pre_retirement_cashflow.py": "b0de2efe12db72587e48c430d0e463987615ce361da435a82528a66547e6df13",
     "short_term_opportunities.py": "f1676ec026a311d289af4bc0083c750aeb7d8060db2ae81a3f87536eb5d9d285",
     "strategic_buy_gate.py": "e2312e870d97ceccbe547a334e721bbfecc1624f818998b2efbb704577954b69",
     "us_tactical_order_check.py": "931aedbef8b7970a7996af1af80dfd70448a4c24e64c16fd5b3b495a801fb86d"
   },
-  "policyBundleSha256": "79f4e52e7832b1285b4f60740150afff771b525d1d58779e8758cd052680e3dc",
+  "policyBundleSha256": "619f78e200813391a3234a9d83f1d8bdaf9289cb4edd4934f4bedf433f00977e",
   "schema": "SRPP_REPORT_SAME_INPUT_GOLDEN_V1"
 }
