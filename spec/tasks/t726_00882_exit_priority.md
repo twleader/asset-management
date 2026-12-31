@@ -12,7 +12,7 @@
 
 - [x] 726.1 從 /Users/steven/Project/SRPP/.claude/worktrees/claude-codex-suggestions-b933d9 的已驗證提交同步 `backend/src/main/resources/srpp/decision/policy_manifest.json`，以 `scripts/srpp-report-policy-register.rb` 重產 `backend/src/main/resources/srpp/report/d201-registration.sql`。
 - [x] 726.2 重產 `backend/src/test/resources/srpp/` 的 `report-same-input-golden.json`、`report-long-short-exit-golden.json`，差異只能是規則包雜湊。以 `export_settings_runtime.py` 更新 `srpp-simulator/runtime`。不修改正式 Java、公式、`model_inputs.json`、政策投影、Swagger、資料表或排程。
-- [ ] 726.3 獨立審查後，兩庫功能分支各自非快轉合併並推送 main。從已合併的 SQL 只新增正式登錄，其他歷史列不變。重建 business-services 與 srpp-simulator，核對容器健康、JAR 與模擬器原文及 SRPP 主機 9090 連線。不得手動啟動 producer、重跑日報、寄信或交易。
+- [x] 726.3 獨立審查後，兩庫功能分支各自非快轉合併並推送 main。從已合併的 SQL 只新增正式登錄，其他歷史列不變。重建 business-services 與 srpp-simulator，核對容器健康、JAR 與模擬器原文及 SRPP 主機 9090 連線。不得手動啟動 producer、重跑日報、寄信或交易。
 
 ## 驗證
 
@@ -30,3 +30,5 @@ ruby scripts/tests/srpp-report-policy-register-test.rb
 ## 完成報告
 
 發布及驗收紀錄存於 SRPP 的 `reports/00882-priority-release-20261231/`。
+
+2026-12-31：全部完成。規格審查第 2 輪與架構審查第 1 輪 PASS，後端完整測試 0 失敗。正式登錄僅新增一列，business-services 與 srpp-simulator 已重建且健康，JAR 與模擬器原文相符，9090 連線通過。日報時窗內的正式採用待下一個台股交易日驗收。
