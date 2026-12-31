@@ -99,7 +99,9 @@ class SrppSatelliteBuildCalculatorTest {
         assertThat(config.policy009826()).isEqualTo(golden.path("policy").path("009826"));
         assertThat(config.policyVt()).isEqualTo(golden.path("policy").path("VT"));
         assertThat(config.policyVt().path("window").asText()).isEqualTo("2026-11-23 to 2028-12-31");
-        assertThat(config.policy009826().path("window").asText()).isEqualTo("2026-11-02 to 2028-12-31");
+        assertThat(config.policy009826().path("window").asText()).isEqualTo("2026-11-02 to 2026-12-28");
+        assertThat(config.policy009826().path("stop_at_weight").decimalValue()).isEqualByComparingTo("0.01");
+        assertThat(config.policyVt().path("stop_at_weight").decimalValue()).isEqualByComparingTo("0.035");
         assertThat(config.policyVt().path("min_shares_per_order").asInt()).isEqualTo(5);
         assertThat(config.policy009826().path("max_lots_per_week").asInt()).isEqualTo(6);
         ObjectNode model = JsonNodeFactory.instance.objectNode();model.putObject("execution_policy_overrides").set("global_equity_build_cadence_d141", cadence);

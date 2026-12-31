@@ -14747,3 +14747,11 @@ external-materials-service 的 `client` 套件新增 `NasdaqQuotePause`，它是
 SRPP 逐檔月模型於年度結算後，選擇性提供未四捨五入的收入、稅額、物價、年金與生活費資料。基準情境按固定批次順序合併，由同一年度明細函式選取分位路徑。僅在要求匯出時寫入 `annual_cash_income_projection.csv`，驗證程式以模擬收據核對該檔。資料不足時不改用舊版固定收益率。增量匯出不回寫資產。
 
 資產端沿用現有規則來源載入與登錄程序。以新 manifest 生成登錄 SQL、兩份報告測試資料及模擬器執行檔。設定中心只使用匯出清單內的共用模組，不新增 CSV 服務。採用原有 V3 公式與政策投影，保持模型輸入及 Swagger 原文。兩庫合併推送後登錄、立即以完整雜湊唯讀診斷，接著重建兩個受影響服務、再驗證檔案和 API。時窗外的診斷與正式日報排程分開紀錄。
+
+### Task 725　以規則檔關閉 009826 建倉並調升 VT 目標
+
+`SrppSatelliteBuildPolicy` 由 `global_equity_build_cadence_d141` 讀取窗口與停買比重，`SrppSatelliteBuildCalculator` 於交易日晚於窗口結束日時加入 `BUILD_WINDOW_CLOSED`。因此更新內嵌的 `model_inputs.json` 即可停止 009826 建倉及套用 VT 新停買比重，正式 Java 計算邏輯不改。
+
+V3 公式清單納入 `execution_policy.py` 的檔案雜湊，因此用既有產生器同步 `srpp_formula_manifest_v3.json`、`SrppFormulaCatalog` 生成區段與 BFF 的 `formula_manifest_v3.json`。公式版本不變。BFF 以啟動時載入的清單驗證 business 回應，兩者須同次更新。
+
+由凍結的 SRPP 來源重產政策投影、登錄 SQL、受影響的測試比對資料及模擬器執行檔。綁定舊窗口或舊目標的測試改依新規則驗證，並保留窗口內仍可計算、窗口後為 0 張的對照。模擬器同步 `execution_policy.py` 與 `transition_ledger.py` 的停買處理。兩庫合併推送後新增登錄，再重建 business-services、bff 與 srpp-simulator。

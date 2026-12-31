@@ -529,7 +529,8 @@ class TransitionLedger:
                 gate = qualified_buy[:, j] & (assets.sum(axis=1)>0) & ~paused
                 if code not in {"VOO", "VT", "SGOV", "009826"}:
                     gate &= self.session - self.last_trade[:, j] >= 5
-                if code == "009826" and execution_date < dt.date(2026, 11, 2):
+                if code == "009826" and (execution_date < dt.date(2026, 11, 2)
+                                         or self.cadence.build_closed(code, execution_date)):
                     gate[:] = False
                 locked = self.stock_reserve + self.bond_reserve + self.pending_stock + self.pending_bond
                 earmark = self.earmark()
