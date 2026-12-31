@@ -12,12 +12,16 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 
 /**
- * 每日把「每個 owner 各自最新一筆」{@code asset_snapshot} 的日期釘成當日並重算（Requirement 35 / Task 174）。
+ * 每日把「每個 owner 各自最新一筆」{@code asset_snapshot} 的日期釘成當日，
+ * 並同步匯率、股票市值與配息率後重算（Requirement 35 / Task 174、727）。
  *
  * <p><b>動機</b>：BFF {@code LiveAssetsOverlay.applyToLatest} 以 Redis 即時價覆蓋歷史「最新一筆」的股票現值，
  * 但有 per-market 基準日閘門——僅當「最新快照 {@code snapshotDate} == 該市場時區今日」的市場才覆蓋。
  * 使用者若一段時間未手動建檔，最新快照停在過去日期 → 三市場皆非今日 → 完全不覆蓋 → 顯示過去凍結收盤。
  * 每天把最新快照日期釘成當日即打開閘門，讓 Dashboard／歷年資產「最新一筆」反映今日即時價。
+ *
+ * <p><b>估值基準（Task 727）</b>：需推進日期的 owner 先由 {@link SnapshotRollMarketDataResolver} 在寫入交易之外
+ * 取得市場資料，再交由 {@code AssetService} 於列鎖內套用；缺漏的部分保留原值，不阻擋日期推進。
  *
  * <p><b>多租戶</b>：背景排程無 request context → {@code @Filter(ownerFilter)} 不啟用。以
  * {@link AssetSnapshotRepository#findDistinctOwnerUserIds()} 取全 owner，逐 owner 呼叫
@@ -41,11 +45,12 @@ public class SnapshotDateRollScheduler {
 
     private final AssetSnapshotRepository snapshotRepo;
     private final AssetService assetService;
+    private final SnapshotRollMarketDataResolver marketDataResolver;
 
     /** 純效率的當日 guard；roll 本身冪等，重啟歸零多跑無害。僅整輪無失敗才標記，讓部分失敗者可於重啟 self-heal 補跑。 */
     private volatile LocalDate lastRolledDate;
 
-    /** 每日 00:05 Asia/Taipei 釘定當日、清除到期在途款並重算。 */
+    /** 每日 00:05 Asia/Taipei 釘定當日、同步估值基準、清除到期在途款並重算。 */
     @Scheduled(cron = "0 5 0 * * *", zone = "Asia/Taipei")
     public void scheduledRoll() {
         rollAll("scheduled");
@@ -67,7 +72,7 @@ public class SnapshotDateRollScheduler {
     }
 
     /**
-     * 逐 owner 把其最新快照日期釘成當日並重算。單一 owner 失敗只記 log、不中斷其他 owner。
+     * 逐 owner 把其最新快照日期釘成當日、同步估值基準並重算。單一 owner 失敗只記 log、不中斷其他 owner。
      * {@code synchronized} 避免 cron 與 self-heal thread 併發重入。
      */
     private synchronized void rollAll(String tag) {
@@ -79,7 +84,7 @@ public class SnapshotDateRollScheduler {
         int rolled = 0, skipped = 0, failed = 0;
         for (Long ownerId : snapshotRepo.findDistinctOwnerUserIds()) {
             try {
-                if (assetService.rollLatestSnapshotToTodayForOwner(ownerId, today)) rolled++;
+                if (rollOwner(ownerId, today)) rolled++;
                 else skipped++;
             } catch (Exception e) {
                 failed++;
@@ -89,5 +94,13 @@ public class SnapshotDateRollScheduler {
         if (failed == 0) lastRolledDate = today;   // 全成功才標記；有失敗者留待重啟 self-heal 或隔日補跑
         log.info("最新快照日期 roll 完成 [{}]：rolled={} skipped={} failed={} today={}",
                 tag, rolled, skipped, failed, today);
+    }
+
+    /** 只有需推進日期的 owner 才查市場資料；其餘只結清到期在途款。 */
+    private boolean rollOwner(Long ownerId, LocalDate today) {
+        var holdings = assetService.findHoldingsDueForRoll(ownerId, today);
+        if (holdings.isEmpty()) return assetService.rollLatestSnapshotToTodayForOwner(ownerId, today);
+        return assetService.rollLatestSnapshotToTodayForOwner(
+                ownerId, today, marketDataResolver.resolve(holdings.get(), today));
     }
 }

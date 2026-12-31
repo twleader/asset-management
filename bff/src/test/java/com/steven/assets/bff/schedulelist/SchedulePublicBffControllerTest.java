@@ -150,6 +150,7 @@ class SchedulePublicBffControllerTest {
                     assertThat(job.cron()).isEqualTo("0 5 0 * * *");
                     assertThat(job.zone()).isEqualTo("Asia/Taipei");
                     assertThat(job.description()).contains("最新快照", "非未來快照", "重算資產",
+                            "推進日期時同步更新美元匯率、股票市值與配息率",
                             "處理日已到", "台幣／外幣在途款", "開機時補跑",
                             "未填日期、未到期、歷史及未來快照不清除");
                 });

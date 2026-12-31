@@ -17,8 +17,10 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -737,6 +739,263 @@ class AssetServiceTest {
 
         assertThat(rolled).isFalse();
         verify(snapshotRepo, never()).save(any());
+    }
+
+    // ---- 換日同步估值基準 (Requirement 35 / Task 727) ----
+
+    private static final LocalDate ROLL_DAY = LocalDate.of(2026, 12, 31);
+
+    @Test
+    void roll_美元存款與在途款依新匯率換算且台幣不動() {
+        prepareRoll("32");
+        BankDeposit usd = rollDeposit("USD", "3200", "100");
+        BankDeposit payable = rollDeposit("TRANSIT_USD", "-640", "20");
+        BankDeposit signedPayable = rollDeposit("TRANSIT_USD", "-320", "-10");
+        BankDeposit noOriginal = rollDeposit("USD", "1600", null);
+        BankDeposit zero = rollDeposit("USD", "0", "5");
+        BankDeposit twd = rollDeposit("TWD", "1000", null);
+        BankDeposit transitTwd = rollDeposit("TRANSIT_TWD", "-50", null);
+
+        assertThat(roll("33.08", Map.of(), Map.of())).isTrue();
+
+        assertThat(snapshot.getUsdExchangeRate()).isEqualTo(new BigDecimal("33.0800"));
+        assertThat(usd.getAmount()).isEqualTo(new BigDecimal("3308"));
+        assertThat(payable.getAmount()).isEqualTo(new BigDecimal("-662"));
+        assertThat(signedPayable.getAmount()).isEqualTo(new BigDecimal("-331"));
+        assertThat(noOriginal.getAmount()).isEqualTo(new BigDecimal("1654"));
+        assertThat(zero.getAmount()).isEqualByComparingTo("0");
+        assertThat(twd.getAmount()).isEqualByComparingTo("1000");
+        assertThat(transitTwd.getAmount()).isEqualByComparingTo("-50");
+        assertThat(usd.getOriginalAmount()).isEqualByComparingTo("100");
+        assertThat(payable.getOriginalAmount()).isEqualByComparingTo("20");
+        assertThat(snapshot.getTotalDeposit()).isEqualByComparingTo("4919");
+    }
+
+    @Test
+    void roll_到期美元在途款以新匯率結清() {
+        prepareRoll("32");
+        Bank bank = Bank.builder().id(7L).code("fubon").build();
+        BankDeposit target = rollDeposit("USD", "3200", "100");
+        target.setBank(bank);
+        target.setDepositType("美元活存");
+        BankDeposit due = rollDeposit("TRANSIT_USD", "-640", "20");
+        due.setBank(bank);
+        due.setDepositType("在途");
+        due.setProcessingDate(ROLL_DAY);
+
+        roll("33", Map.of(), Map.of());
+
+        assertThat(snapshot.getDeposits()).hasSize(1);
+        assertThat(target.getOriginalAmount()).isEqualByComparingTo("80");
+        assertThat(target.getAmount()).isEqualByComparingTo("2640");
+        assertThat(snapshot.getTotalDeposit()).isEqualByComparingTo("2640");
+    }
+
+    @Test
+    void roll_依價格重算台股美股英股市值且不動成本與股數() {
+        prepareRoll("32");
+        rollDeposit("TWD", "100", null);
+        StockHolding tw = rollStock("台股", "0050", "10", "1000", "0.035078", "35");
+        StockHolding us = rollStock("美股", "VOO", "2", "3200", "0.01", "32");
+        us.setCurrency("USD");
+        us.setTransactionDate(LocalDate.of(2025, 1, 2));
+        us.setTransactionExchangeRate(new BigDecimal("30"));
+        us.setOriginalCurrencyValue(new BigDecimal("100"));
+        us.setDisplayOrder(3);
+        StockHolding uk = rollStock("英股", "VWRA", "1", "3200", null, null);
+
+        roll("33", Map.of(key(tw), new BigDecimal("200"), key(us), new BigDecimal("60"),
+                        key(uk), new BigDecimal("110")),
+                Map.of(key(tw), new BigDecimal("0.042391"), key(us), new BigDecimal("0.02")));
+
+        assertStock(tw, "2000", "0.042391", "85");
+        assertStock(us, "3960", "0.02", "79");
+        assertStock(uk, "3630", null, null);
+        assertThat(List.of(tw, us, uk)).allSatisfy(st ->
+                assertThat(st.getInvestmentCost()).isEqualByComparingTo("50"));
+        assertThat(us.getShares()).isEqualByComparingTo("2");
+        assertThat(us.getTransactionDate()).isEqualTo(LocalDate.of(2025, 1, 2));
+        assertThat(us.getTransactionExchangeRate()).isEqualByComparingTo("30");
+        assertThat(us.getOriginalCurrencyValue()).isEqualByComparingTo("100");
+        assertThat(us.getDisplayOrder()).isEqualTo(3);
+        assertThat(snapshot.getTotalStockValue()).isEqualByComparingTo("9590");
+        assertThat(snapshot.getTotalStockCost()).isEqualByComparingTo("1600");
+        assertThat(snapshot.getEstimatedAnnualDividend()).isEqualByComparingTo("164");
+        assertThat(snapshot.getTotalAssets()).isEqualByComparingTo("9690");
+        verify(stockScopeOwnershipPort, times(1)).capture(new SnapshotUpdateTarget(1L, 9L, ROLL_DAY));
+    }
+
+    @Test
+    void roll_有新價格但缺配息率時維持年配息並反推配息率() {
+        prepareRoll("32");
+        StockHolding tw = rollStock("台股", "0050", "1", "100", "0.05", "5");
+        StockHolding nullRate = rollStock("美股", "A", "1", "3200", null, "320");
+        StockHolding zeroRate = rollStock("美股", "B", "1", "3200", "0", "320");
+        StockHolding noDividend = rollStock("美股", "C", "1", "3200", "0.01", "0");
+
+        roll("33", Map.of(key(tw), new BigDecimal("200"), key(nullRate), new BigDecimal("100"),
+                key(zeroRate), new BigDecimal("100"), key(noDividend), new BigDecimal("100")), Map.of());
+
+        assertStock(tw, "200", "0.025", "5");
+        assertStock(nullRate, "3300", "0.1", "330");
+        assertStock(zeroRate, "3300", "0.1", "330");
+        assertStock(noDividend, "3300", "0.01", "0");
+    }
+
+    @Test
+    void roll_富邦來源管理列只改配息率() {
+        prepareRoll("32");
+        when(stockScopeOwnershipPort.capture(any())).thenReturn(SnapshotStockScopeOwnership.sourceOwnsFubonTw());
+        StockHolding managed = rollStock("台股", "0050", "10", "1000", "0.03", "30");
+        managed.setBroker(BrokerEntity.builder().code("fubon").build());
+        StockHolding managedNoRate = rollStock("台股", "0056", "10", "1000", "0.03", "30");
+        managedNoRate.setBroker(managed.getBroker());
+
+        roll("33", Map.of(key(managed), new BigDecimal("200"), key(managedNoRate), new BigDecimal("200")),
+                Map.of(key(managed), new BigDecimal("0.04")));
+
+        assertStock(managed, "1000", "0.04", "40");
+        assertStock(managedNoRate, "1000", "0.03", "30");
+    }
+
+    @Test
+    void roll_缺價列只隨匯率調整市值且不改配息率() {
+        prepareRoll("32");
+        StockHolding tw = rollStock("台股", "0050", "10", "1000", "0.03", "30");
+        StockHolding us = rollStock("美股", "VOO", "1", "3201", "0.01", "32");
+        StockHolding usNoRate = rollStock("美股", "BND", "1", "3200", null, "7");
+
+        roll("33", Map.of(), Map.of(key(tw), new BigDecimal("0.04"), key(us), new BigDecimal("0.02")));
+
+        assertStock(tw, "1000", "0.03", "30");
+        assertStock(us, "3301.03", "0.01", "33");
+        assertStock(usNoRate, "3300", null, "7");
+    }
+
+    @Test
+    void roll_缺新匯率時沿用原匯率計算美股市值() {
+        prepareRoll("32");
+        BankDeposit usd = rollDeposit("USD", "3200", "100");
+        StockHolding priced = rollStock("美股", "VOO", "1", "3200", "0.01", "32");
+        StockHolding unpriced = rollStock("美股", "BND", "1", "3200", "0.01", "32");
+
+        roll(null, Map.of(key(priced), new BigDecimal("200")), Map.of());
+
+        assertThat(snapshot.getUsdExchangeRate()).isEqualByComparingTo("32");
+        assertThat(usd.getAmount()).isEqualByComparingTo("3200");
+        assertStock(priced, "6400", "0.005", "32");
+        assertStock(unpriced, "3200", "0.01", "32");
+    }
+
+    @Test
+    void roll_原匯率為null時不換匯且美股視同缺價() {
+        prepareRoll(null);
+        BankDeposit usd = rollDeposit("USD", "3200", "100");
+        StockHolding us = rollStock("美股", "VOO", "1", "3200", "0.01", "32");
+        StockHolding tw = rollStock("台股", "0050", "10", "1000", "0.03", "30");
+
+        roll("33", Map.of(key(us), new BigDecimal("200"), key(tw), new BigDecimal("200")),
+                Map.of(key(us), new BigDecimal("0.02"), key(tw), new BigDecimal("0.04")));
+
+        assertThat(snapshot.getUsdExchangeRate()).isNull();
+        assertThat(usd.getAmount()).isEqualByComparingTo("3200");
+        assertStock(us, "3200", "0.01", "32");
+        assertStock(tw, "2000", "0.04", "80");
+    }
+
+    @Test
+    void roll_空資料只推進日期() {
+        prepareRoll("32");
+        BankDeposit usd = rollDeposit("USD", "3200", "100");
+        StockHolding us = rollStock("美股", "VOO", "1", "3200", "0.01", "32");
+
+        assertThat(service.rollLatestSnapshotToTodayForOwner(9L, ROLL_DAY)).isTrue();
+
+        assertThat(snapshot.getSnapshotDate()).isEqualTo(ROLL_DAY);
+        assertThat(snapshot.getUsdExchangeRate()).isEqualByComparingTo("32");
+        assertThat(usd.getAmount()).isEqualByComparingTo("3200");
+        assertStock(us, "3200", "0.01", "32");
+    }
+
+    @Test
+    void roll_同日與未來日期不套用市場資料() {
+        for (LocalDate date : List.of(ROLL_DAY, ROLL_DAY.plusDays(1))) {
+            snapshot.getStocks().clear();
+            snapshot.setSnapshotDate(date);
+            snapshot.setUsdExchangeRate(new BigDecimal("32"));
+            when(snapshotMutationLock.lockLatestForOwner(9L)).thenReturn(Optional.of(snapshot));
+            StockHolding us = rollStock("美股", "VOO", "1", "3200", "0.01", "32");
+
+            assertThat(roll("33", Map.of(key(us), new BigDecimal("200")),
+                    Map.of(key(us), new BigDecimal("0.02")))).isFalse();
+
+            assertThat(snapshot.getSnapshotDate()).isEqualTo(date);
+            assertThat(snapshot.getUsdExchangeRate()).isEqualByComparingTo("32");
+            assertStock(us, "3200", "0.01", "32");
+        }
+        verify(snapshotRepo, never()).save(any());
+        verifyNoInteractions(stockScopeOwnershipPort);
+    }
+
+    @Test
+    void findHoldingsDueForRoll_只在日期早於當日時回傳去重持股() {
+        snapshot.setSnapshotDate(ROLL_DAY.minusDays(1));
+        when(snapshotRepo.findFirstByOwnerUserIdOrderBySnapshotDateDesc(9L)).thenReturn(Optional.of(snapshot));
+        assertThat(service.findHoldingsDueForRoll(9L, ROLL_DAY)).contains(Set.of());
+
+        rollStock("台股", "0050", "1", "1", null, null);
+        rollStock("台股", "0050", "2", "2", null, null);
+        assertThat(service.findHoldingsDueForRoll(9L, ROLL_DAY))
+                .contains(Set.of(new SnapshotRollMarketData.Key("台股", "0050")));
+
+        snapshot.setSnapshotDate(ROLL_DAY);
+        assertThat(service.findHoldingsDueForRoll(9L, ROLL_DAY)).isEmpty();
+        snapshot.setSnapshotDate(ROLL_DAY.plusDays(1));
+        assertThat(service.findHoldingsDueForRoll(9L, ROLL_DAY)).isEmpty();
+        when(snapshotRepo.findFirstByOwnerUserIdOrderBySnapshotDateDesc(9L)).thenReturn(Optional.empty());
+        assertThat(service.findHoldingsDueForRoll(9L, ROLL_DAY)).isEmpty();
+    }
+
+    private void prepareRoll(String usdRate) {
+        snapshot.setSnapshotDate(ROLL_DAY.minusDays(1));
+        snapshot.setUsdExchangeRate(usdRate == null ? null : new BigDecimal(usdRate));
+        when(snapshotMutationLock.lockLatestForOwner(9L)).thenReturn(Optional.of(snapshot));
+        lenient().when(stockScopeOwnershipPort.capture(any())).thenReturn(SnapshotStockScopeOwnership.payloadOwned());
+    }
+
+    private boolean roll(String usdRate, Map<SnapshotRollMarketData.Key, BigDecimal> prices,
+                         Map<SnapshotRollMarketData.Key, BigDecimal> dividendRates) {
+        return service.rollLatestSnapshotToTodayForOwner(9L, ROLL_DAY, new SnapshotRollMarketData(
+                usdRate == null ? null : new BigDecimal(usdRate), prices, dividendRates));
+    }
+
+    private BankDeposit rollDeposit(String currency, String amount, String original) {
+        BankDeposit deposit = BankDeposit.builder().snapshot(snapshot).depositType("活存").currency(currency)
+                .amount(new BigDecimal(amount)).originalAmount(original == null ? null : new BigDecimal(original)).build();
+        snapshot.getDeposits().add(deposit);
+        return deposit;
+    }
+
+    private StockHolding rollStock(String market, String code, String shares, String value,
+                                   String dividendRate, String estimatedDividend) {
+        StockHolding stock = StockHolding.builder().snapshot(snapshot).market(market).stockCode(code)
+                .shares(new BigDecimal(shares)).investmentCost(new BigDecimal("50")).currentValue(new BigDecimal(value))
+                .dividendRate(dividendRate == null ? null : new BigDecimal(dividendRate))
+                .estimatedDividend(estimatedDividend == null ? null : new BigDecimal(estimatedDividend)).build();
+        snapshot.getStocks().add(stock);
+        return stock;
+    }
+
+    private static SnapshotRollMarketData.Key key(StockHolding stock) {
+        return new SnapshotRollMarketData.Key(stock.getMarket(), stock.getStockCode());
+    }
+
+    private static void assertStock(StockHolding stock, String value, String dividendRate, String estimatedDividend) {
+        assertThat(stock.getCurrentValue()).isEqualByComparingTo(value);
+        if (dividendRate == null) assertThat(stock.getDividendRate()).isNull();
+        else assertThat(stock.getDividendRate()).isEqualByComparingTo(dividendRate);
+        if (estimatedDividend == null) assertThat(stock.getEstimatedDividend()).isNull();
+        else assertThat(stock.getEstimatedDividend()).isEqualByComparingTo(estimatedDividend);
     }
 
     @Test void fullStaticDetailUsesAStableOrderAcrossDifferentCollectionLoadingOrders() {

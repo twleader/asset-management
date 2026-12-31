@@ -17,6 +17,9 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -1007,7 +1010,27 @@ public class AssetService {
     }
 
     /**
-     * 每日排程（Requirement 35 / Task 174）：把指定 owner 的最新一筆快照日期釘成當日並重算其匯總。
+     * 最新快照日期早於 today 時回傳去重後的持股鍵值（可為空集合），不需推進日期則回 empty（Task 727）。
+     * 供排程在寫入交易之外先查市場資料。
+     */
+    @Transactional(readOnly = true)
+    public Optional<Set<SnapshotRollMarketData.Key>> findHoldingsDueForRoll(Long ownerId, java.time.LocalDate today) {
+        return snapshotRepo.findFirstByOwnerUserIdOrderBySnapshotDateDesc(ownerId)
+                .filter(latest -> latest.getSnapshotDate().isBefore(today))
+                .map(latest -> latest.getStocks().stream()
+                        .map(st -> new SnapshotRollMarketData.Key(st.getMarket(), st.getStockCode()))
+                        .collect(Collectors.toUnmodifiableSet()));
+    }
+
+    /** 不帶市場資料：只推進日期與結清到期在途款。 */
+    @Transactional
+    public boolean rollLatestSnapshotToTodayForOwner(Long ownerId, java.time.LocalDate today) {
+        return rollLatestSnapshotToTodayForOwner(ownerId, today, SnapshotRollMarketData.empty());
+    }
+
+    /**
+     * 每日排程（Requirement 35 / Task 174、727）：把指定 owner 的最新一筆快照日期釘成當日，
+     * 同步匯率、股票市值與配息率後重算其匯總。
      *
      * <p>動機：BFF {@code LiveAssetsOverlay} 的 per-market 基準日閘門僅覆蓋「最新快照日 == 該市場今日」
      * 的市場即時價；最新快照停在過去日期時三市場皆不覆蓋、資產顯示過去凍結收盤。把日期釘成當日即打開閘門，
@@ -1015,7 +1038,9 @@ public class AssetService {
      *
      * <p>{@code snapshotDate < today} 才動——同時是唯一鍵 {@code (owner_user_id, snapshot_date)} 防護：
      * 最新快照為該 owner 日期最大值，改為 today 必不與既有列相撞；未來日期 skip（不把未來快照往回搬）。
-     * 即使已是今天仍結清到期在途款；只重算被 roll 或清理的這一筆，不動歷史快照。
+     * 即使已是今天仍結清到期在途款，但不套用市場資料；只重算被 roll 或清理的這一筆，不動歷史快照。
+     *
+     * <p>市場資料由呼叫端在本交易之外取得，缺漏的部分保留原值。先換匯再結清在途款，兩者才會同基準。
      *
      * <p>由 {@code SnapshotDateRollScheduler} 逐 owner 呼叫（本方法 {@code @Transactional} → 每 owner 獨立交易，
      * 單一 owner 失敗不連坐其他 owner）；不可把逐 owner 迴圈搬進本 service 呼叫本方法（self-invocation 繞過
@@ -1024,19 +1049,136 @@ public class AssetService {
      * @return true 表示有推進日期或結清到期款；false 表示無異動
      */
     @Transactional
-    public boolean rollLatestSnapshotToTodayForOwner(Long ownerId, java.time.LocalDate today) {
+    public boolean rollLatestSnapshotToTodayForOwner(Long ownerId, java.time.LocalDate today,
+                                                     SnapshotRollMarketData marketData) {
         AssetSnapshot latest = snapshotMutationLock.lockLatestForOwner(ownerId).orElse(null);
         if (latest == null) return false;
         if (latest.getSnapshotDate().isAfter(today)) return false;
         java.time.LocalDate old = latest.getSnapshotDate();
-        boolean settled = TransitBankSettlement.settle(latest, today);
-        if (old.equals(today) && !settled) return false;
+        if (old.equals(today)) {
+            if (!TransitBankSettlement.settle(latest, today)) return false;
+            recalcTotals(latest);
+            snapshotRepo.save(latest);
+            log.info("最新快照結清到期在途款 owner={} id={} {}", ownerId, latest.getId(), today);
+            return true;
+        }
+        BigDecimal oldRate = latest.getUsdExchangeRate();
         latest.setSnapshotDate(today);
-        recalcTotals(latest);                 // 只用凍結 currentValue、只算這一筆
+        boolean rateChanged = applyRollExchangeRate(latest, marketData.usdRate());
+        RollStockCounts counts = applyRollStockValuation(latest, marketData, rateChanged ? oldRate : null);
+        TransitBankSettlement.settle(latest, today);
+        recalcTotals(latest);
         snapshotRepo.save(latest);
-        log.info("roll 最新快照 owner={} id={} {} → {}", ownerId, latest.getId(), old, today);
+        log.info("roll 最新快照 owner={} id={} {} → {} 匯率 {} → {} 更新市值 {} 列、配息率 {} 列",
+                ownerId, latest.getId(), old, today, oldRate, latest.getUsdExchangeRate(),
+                counts.values(), counts.dividendRates());
         return true;
     }
+
+    /** 更新快照匯率並重算美元存款與美元在途款；原匯率或新匯率缺漏時不動。 */
+    private static boolean applyRollExchangeRate(AssetSnapshot snapshot, BigDecimal usdRate) {
+        BigDecimal oldRate = snapshot.getUsdExchangeRate();
+        if (!isPositive(oldRate) || !isPositive(usdRate)) return false;
+        BigDecimal newRate = usdRate.setScale(4, RoundingMode.HALF_UP);
+        snapshot.setUsdExchangeRate(newRate);
+        for (BankDeposit deposit : snapshot.getDeposits()) {
+            if (!"USD".equals(deposit.getCurrency()) && !"TRANSIT_USD".equals(deposit.getCurrency())) continue;
+            BigDecimal amount = deposit.getAmount();
+            if (amount == null || amount.signum() == 0) continue;
+            if (deposit.getOriginalAmount() == null) {
+                deposit.setAmount(amount.multiply(newRate).divide(oldRate, 0, RoundingMode.HALF_UP));
+            } else {
+                // 原幣金額不一定帶正負號，方向以台幣金額為準。
+                BigDecimal converted = deposit.getOriginalAmount().abs().multiply(newRate)
+                        .setScale(0, RoundingMode.HALF_UP);
+                deposit.setAmount(amount.signum() < 0 ? converted.negate() : converted);
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 依市場資料更新股票市值與配息，不動股數、成本與交易資料。
+     *
+     * @param replacedRate 換匯前的快照匯率；本次未換匯時為 null
+     */
+    private RollStockCounts applyRollStockValuation(AssetSnapshot snapshot, SnapshotRollMarketData marketData,
+                                                    BigDecimal replacedRate) {
+        if (snapshot.getStocks().isEmpty()) return new RollStockCounts(0, 0);
+        SnapshotStockScopeOwnership ownership = stockScopeOwnershipPort.capture(new SnapshotUpdateTarget(
+                snapshot.getId(), snapshot.getOwnerUserId(), snapshot.getSnapshotDate()));
+        BigDecimal snapshotRate = snapshot.getUsdExchangeRate();
+        int values = 0;
+        int dividendRates = 0;
+        for (StockHolding st : snapshot.getStocks()) {
+            var key = new SnapshotRollMarketData.Key(st.getMarket(), st.getStockCode());
+            BigDecimal newDividendRate = marketData.dividendRates().get(key);
+            if (ownership.isSourceOwned(st.getMarket(), st.getBroker() == null ? null : st.getBroker().getCode())) {
+                if (newDividendRate != null) {
+                    st.setDividendRate(newDividendRate);
+                    st.setEstimatedDividend(estimateDividend(st.getCurrentValue(), newDividendRate));
+                    dividendRates++;
+                }
+                continue;
+            }
+
+            boolean usdPriced = "美股".equals(st.getMarket()) || "英股".equals(st.getMarket());
+            boolean converted = usdPriced && replacedRate != null;
+            BigDecimal newValue = rollStockValue(st, marketData.prices().get(key), usdPriced, snapshotRate);
+            if (newValue == null) {
+                // 缺價列只跟著匯率調整；配息率的分母是近期股價，不可套用在舊市值上。
+                if (!converted) continue;
+                st.setCurrentValue(st.getCurrentValue().multiply(snapshotRate)
+                        .divide(replacedRate, 2, RoundingMode.HALF_UP));
+                values++;
+                if (isPositive(st.getDividendRate())) {
+                    st.setEstimatedDividend(estimateDividend(st.getCurrentValue(), st.getDividendRate()));
+                }
+                continue;
+            }
+
+            st.setCurrentValue(newValue);
+            values++;
+            if (newDividendRate != null) {
+                st.setDividendRate(newDividendRate);
+                st.setEstimatedDividend(estimateDividend(newValue, newDividendRate));
+                dividendRates++;
+            } else if (isPositive(st.getEstimatedDividend()) && newValue.signum() > 0) {
+                // 查無配息率時維持年配息的原幣金額，再依新市值反推配息率。
+                BigDecimal dividend = converted
+                        ? st.getEstimatedDividend().multiply(snapshotRate).divide(replacedRate, 2, RoundingMode.HALF_UP)
+                        : st.getEstimatedDividend().setScale(2, RoundingMode.HALF_UP);
+                st.setEstimatedDividend(dividend);
+                st.setDividendRate(dividend.divide(newValue, 6, RoundingMode.HALF_UP));
+                dividendRates++;
+            }
+        }
+        return new RollStockCounts(values, dividendRates);
+    }
+
+    /** 以原幣價格計算台幣市值；缺價、市場不明或美元計價卻無匯率時回 null。 */
+    private static BigDecimal rollStockValue(StockHolding st, BigDecimal price, boolean usdPriced,
+                                             BigDecimal snapshotRate) {
+        if (price == null) return null;
+        BigDecimal value = st.getShares().multiply(price);
+        if (usdPriced) {
+            if (!isPositive(snapshotRate)) return null;
+            value = value.multiply(snapshotRate);
+        } else if (!"台股".equals(st.getMarket())) {
+            return null;
+        }
+        return value.setScale(0, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal estimateDividend(BigDecimal currentValue, BigDecimal dividendRate) {
+        return currentValue.multiply(dividendRate).setScale(0, RoundingMode.HALF_UP);
+    }
+
+    private static boolean isPositive(BigDecimal value) {
+        return value != null && value.signum() > 0;
+    }
+
+    private record RollStockCounts(int values, int dividendRates) {}
 
     private AssetSnapshotDto.SnapshotSummaryResponse toSummaryResponse(AssetSnapshot s) {
         BigDecimal fundProfit = s.getTotalFundValue() != null && s.getTotalFundCost() != null
