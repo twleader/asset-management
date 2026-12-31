@@ -36,7 +36,7 @@
 - [x] 723.4 business 端不改。`FubonInventoryWriter.replace` 已會移除既不在 `positions` 也不在保留清單的舊列、對該檔出借登錄呼叫 `observeCashShares(0)`，並重算總額與成本快取，與雙側零股列走同一路徑。`FubonInventorySyncService` 要求 `emptyConfirmed` 與 `positions` 是否為空一致，723.3 的回應符合此條件。
 - [x] 723.5 不改回應欄位、排程、行情驗證、資料庫結構、BFF、前端、9090 契約、交割款同步及 SRPP。不新增券商呼叫，不觸發交易。
 - [x] 723.6 測試使用合成資料。涵蓋已出清列加其他持股、`acceptUnreconciled` 開與關、全部出清且 unrealized 為空、與雙側零股列並存、與保留檔並存，以及 723.2 每一順位的拒絕情形，其中 unrealized 為空時單列非 0 股須為 `ONE_SIDED_EMPTY`、單列缺 `odd` 須為 `MISSING_ODD_QUANTITY`，兩側都有的 Margin 列須為 `UNSUPPORTED_POSITION_TYPE`。`/internal/orders/read` 共用路徑須有一筆含已出清列的成功案例。
-- [ ] 723.7 修正 00882 現有資料。下一個排程要到下個交易日，使用者已要求修正，故部署後以既有手動入口 `POST /internal/brokers/fubon/inventory-sync` 先執行 `dryRun=true`，回 `DRY_RUN` 後才執行一次 `dryRun=false`。該入口寫入內容與排程相同，仍受日曆、當日報價與快照日期檢查。乾跑失敗或已跨日時不寫入，也不以人工 SQL 補寫，改由下一個交易日排程更新並如實回報。
+- [x] 723.7 修正 00882 現有資料。下一個排程要到下個交易日，使用者已要求修正，故部署後以既有手動入口 `POST /internal/brokers/fubon/inventory-sync` 先執行 `dryRun=true`，回 `DRY_RUN` 後才執行一次 `dryRun=false`。該入口寫入內容與排程相同，仍受日曆、當日報價與快照日期檢查。乾跑失敗或已跨日時不寫入，也不以人工 SQL 補寫，改由下一個交易日排程更新並如實回報。
 
 ## 驗證
 
@@ -55,4 +55,4 @@ docker inspect asset-fubon-broker-service --format '{{.State.Health.Status}}'
 - `PortfolioService.normalize` 先排除只存在於 inventories 的零股現股列，再比對兩側集合。拒絕原因依 723.2 的順序判定。business 端未改。
 - 富邦轉接服務測試 1,103 項通過。規格第二輪與架構第一輪審查均通過。
 - 2026-12-31 18:47 已重建並部署 `fubon-broker-service`，容器健康，設定與憑證掛載不變。
-- 723.7 於 18:47 乾跑回 `ACCOUNTING_FAILED`，未寫入。當時富邦 inventories 回成功但為空 list，unrealized 仍有 18 檔，轉接服務正確以 `ONE_SIDED_EMPTY` 拒絕。跨日前會再乾跑，仍不通過則由下一個交易日排程更新。
+- 723.7 於 18:47 乾跑回 `ACCOUNTING_FAILED`，未寫入。當時富邦 inventories 回成功但為空 list，unrealized 仍有 18 檔，轉接服務正確以 `ONE_SIDED_EMPTY` 拒絕。18:50 富邦資料恢復，乾跑回 `DRY_RUN`、18 檔、無保留檔，隨後正式同步一次回 `SUCCESS`。核對最新快照已無 00882，其餘 18 檔股數與成本不變、市值更新為收盤價，賣股待收款仍為 16,062 元。
