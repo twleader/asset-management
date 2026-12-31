@@ -1,8 +1,8 @@
 {
-  "baseBundleSha256": "619f78e200813391a3234a9d83f1d8bdaf9289cb4edd4934f4bedf433f00977e",
+  "baseBundleSha256": "2fe72d8f3f6bc0c99d6b3e88ca2f8cb17059d3fbcd3de9d2cc8150093faced94",
   "files": {
     "assumptions/model_inputs.json": "ee833cbdb52bbc79f50d50fe1585419f718175ba8b1954b8518b467b0ce0bcb6",
-    "assumptions/policy_manifest.json": "75c91bdff2552fcb2b6c05af0afd75b7ae15e3b6fdef76bff6f113683db97c7e",
+    "assumptions/policy_manifest.json": "7b058fd8c1b2d4f34534d55e1d0451995ba2b9c8bfd5b7a3861fdc16dca3b6a3",
     "assumptions/pre_retirement_payroll.json": "39b26dfede0211073223d907b1e2f894737bb2b08bd98412f78694648618f84e",
     "assumptions/settings_catalog.json": "730db3b0743b0b71df5e20274951c91eab1ca3325b964b67c939b9aada3bb3e3",
     "scripts/bear_ladder.py": "c299f52e4cb8162548b4cc1e768b891e7140ebc3f21c7dfb18656c2b1efa3f84",
