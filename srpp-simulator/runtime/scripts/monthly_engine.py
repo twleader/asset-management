@@ -338,6 +338,20 @@ class MonthlySignals:
         self.since_sale[mask] = 0
 
 
+def annual_income_summary(m, period, salary, ref, high_share, bear, tax_components, groups,
+                          reinvested, price_level, pension, living_spend):
+    annual = m.annual_cash_income_row(
+        period, ref, ref, high_dividend_share_by_path=high_share, bear_mask=bear,
+        tax_components_override=tax_components, income_group_map=groups,
+        permanent_term_interest_reinvested_by_path=reinvested, salary_income_override=salary,
+        price_level_by_path=price_level)
+    annual["income_basis"] = "same-path calendar-year source accrual; permanent TWD term interest is taxed and renewed, not spendable"
+    annual["pension_period_real_median_twd"] = float(np.median(pension))
+    annual["pension_annualized_real_median_twd"] = float(np.median(pension) / period["year_fraction"])
+    annual["living_spend_period_real_median_twd"] = float(np.median(living_spend))
+    return annual
+
+
 def run(m, allocation, simulations, seed, guardrail, initial_total=None,
         reserve_amount=1_600_000., care_age=80, care_spend=1_400_000.,
         pension_age=60, pre_pension_spend=750_000., pre_care_spend=750_000.,
@@ -350,7 +364,8 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
         enable_bull_timing=False, enable_bear_timing=False, tactical_wait_months=6,
         transition_probability=None, equity_real_geometric=None, bond_yield_shift=0.,
         bond_parallel_rate_shock=0.,
-        retirement_date=None, extra_grid_dates=(), capture_percentiles=False, enable_voo_bridge=False, enable_voo_fx_wait_proxy=False, tsmc_waiver_active=True, **unsupported):
+        retirement_date=None, extra_grid_dates=(), capture_percentiles=False, enable_voo_bridge=False, enable_voo_fx_wait_proxy=False,
+        tsmc_waiver_active=True, annual_income_sink=None, **unsupported):
     if unsupported:
         raise ValueError(f"retired/unsupported model arguments: {sorted(unsupported)}")
     if retirement_cashflow_timing not in {"start", "midpoint"}:
@@ -1073,22 +1088,20 @@ def run(m, allocation, simulations, seed, guardrail, initial_total=None,
             if year >= m.SNAPSHOT_DATE.year:
                 liability = tc["domestic_tax"] + tc["salary_only_tax"] + tc["overseas_amt"]
                 pending_tax[year+1] = salary_row.get("income_tax_withholding", 0) - liability
-            if capture_annual_cash_income and year >= 2027:
+            if (capture_annual_cash_income or annual_income_sink is not None) and year >= 2027:
                 nominal = price_level
                 normalized = {k: ({c: a / nominal / year_fraction for c,a in v.items()} if isinstance(v,dict) else v / nominal / year_fraction) for k,v in tc.items()}
                 normalized_permanent_term_interest = (
                     permanent_term_interest_reinvested / nominal / year_fraction
                 )
                 ref = avg_buckets / year_fraction
-                annual = m.annual_cash_income_row({"start": year_start, "end": end, "months": year_fraction*12, "year_fraction": year_fraction}, ref, ref,
-                    high_dividend_share_by_path=high_share, bear_mask=bear, tax_components_override=normalized, income_group_map=groups,
-                    permanent_term_interest_reinvested_by_path=normalized_permanent_term_interest,
-                    salary_income_override=salary, price_level_by_path=price_level)
-                annual["income_basis"] = "same-path calendar-year source accrual; permanent TWD term interest is taxed and renewed, not spendable"
-                annual["pension_period_real_median_twd"] = float(np.median(annual_pension))
-                annual["pension_annualized_real_median_twd"] = float(np.median(annual_pension)/year_fraction)
-                annual["living_spend_period_real_median_twd"] = float(np.median(annual_living_spend))
-                annual_rows.append(annual)
+                period = dict(start=year_start, end=end, months=year_fraction*12, year_fraction=year_fraction)
+                observation = (period, salary, ref, high_share, bear, normalized, groups,
+                               normalized_permanent_term_interest, price_level, annual_pension, annual_living_spend)
+                if annual_income_sink is not None:
+                    annual_income_sink(*observation)
+                if capture_annual_cash_income:
+                    annual_rows.append(annual_income_summary(m, *observation))
             raw_income.fill(0); exposures.fill(0); permanent_term_interest_reinvested.fill(0); avg_buckets.fill(0)
             annual_pension.fill(0); annual_living_spend.fill(0)
             year_fraction = 0.; year_start = end
