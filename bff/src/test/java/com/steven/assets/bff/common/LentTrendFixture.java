@@ -27,6 +27,8 @@ public final class LentTrendFixture {
     public static final String HISTORY = "/api/snapshots/history";
     public static final String DETAIL = "/api/snapshots/15";
     public static final String LENT = DETAIL + "/fubon-lent-holdings";
+    public static final String OLD_DETAIL = "/api/snapshots/14";
+    public static final String OLD_LENT = OLD_DETAIL + "/fubon-lent-holdings";
     public static final String LIVE = "/api/market-data/live-assets";
     public static final String TODAY = LocalDate.now(ZoneId.of("Asia/Taipei")).toString();
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -55,12 +57,35 @@ public final class LentTrendFixture {
     public final Map<String, Object> live = Map.of("snapshotId", 15, "snapshotDate", TODAY,
             "stocks", List.of(Map.of("stockCode", "0050", "market", "台股", "liveValue", 99999)));
     public final Map<String, Mono<ClientResponse>> overrides = new LinkedHashMap<>();
+    private final Map<String, Object> oldBodies = new LinkedHashMap<>();
 
     public LentTrendFixture() {
         latest.putAll(Map.of("id", 15, "snapshotDate", TODAY));
         detail.putAll(Map.of("id", 15, "snapshotDate", TODAY, "stocks", List.of()));
         history.add(new LinkedHashMap<>(Map.of("id", 14, "snapshotDate", "2020-01-01", "totalAssets", 4000)));
         history.add(latest);
+    }
+
+    /** 以同一組金額加入舊快照，出借 400，讀取時不可編輯。插在最新列之前，id 已存在則取代該列。 */
+    public void addOldLentRow(int id, String date) {
+        Map<String, Object> identity = Map.of("id", id, "snapshotDate", date);
+        Map<String, Object> row = new LinkedHashMap<>(basis);
+        row.putAll(identity);
+        Map<String, Object> oldDetail = new LinkedHashMap<>(detail);
+        oldDetail.putAll(identity);
+        history.removeIf(existing -> Integer.valueOf(id).equals(existing.get("id")));
+        history.add(history.size() - 1, row);
+        oldBodies.put("/api/snapshots/" + id, oldDetail);
+        oldBodies.put("/api/snapshots/" + id + "/fubon-lent-holdings", Map.of("snapshotId", id, "snapshotDate", date,
+                "editable", false, "positions", List.of(position), "assetClassBasis", basis));
+    }
+
+    /** 舊列沒有登錄時的回應。 */
+    private Object emptyLoans(String path) {
+        var row = history.stream().filter(item -> path.equals("/api/snapshots/" + item.get("id") + "/fubon-lent-holdings"))
+                .findFirst().orElseThrow(() -> new AssertionError("unexpected path " + path));
+        return Map.of("snapshotId", row.get("id"), "snapshotDate", row.get("snapshotDate"), "editable", false,
+                "positions", List.of());
     }
 
     public WebClient client() {
@@ -74,7 +99,7 @@ public final class LentTrendFixture {
                 case DETAIL -> detail;
                 case LENT -> loans;
                 case LIVE -> live;
-                default -> throw new AssertionError("unexpected path " + path);
+                default -> oldBodies.containsKey(path) ? oldBodies.get(path) : emptyLoans(path);
             };
             return Mono.fromCallable(() -> ClientResponse.create(HttpStatus.OK)
                     .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)

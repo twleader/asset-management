@@ -28,6 +28,8 @@ class AssetHistoryServiceTest {
     private static final String HISTORY = "/api/snapshots/history";
     private static final String DETAIL = "/api/snapshots/15";
     private static final String LENT = DETAIL + "/fubon-lent-holdings";
+    private static final String OLD_DETAIL = "/api/snapshots/14";
+    private static final String OLD_LENT = OLD_DETAIL + "/fubon-lent-holdings";
     private static final String LIVE = "/api/market-data/live-assets";
     private static final String TODAY = LocalDate.now(ZoneId.of("Asia/Taipei")).toString();
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -59,6 +61,7 @@ class AssetHistoryServiceTest {
     private final List<Map<String, Object>> history = new ArrayList<>();
     private final Map<String, Object> live = Map.of("snapshotId", 15, "snapshotDate", TODAY,
             "stocks", List.of(Map.of("market", "台股", "liveValue", 99999)));
+    private final Map<String, Object> oldBodies = new LinkedHashMap<>();
     private String failurePath;
     private int status;
 
@@ -70,6 +73,23 @@ class AssetHistoryServiceTest {
         history.add(Map.of("id", 13, "snapshotDate", "2020-01-01", "totalAssets", 11000));
         history.add(Map.of("id", 14, "snapshotDate", "2020-02-01", "totalAssets", 11700));
         history.add(latest);
+    }
+
+    private static Map<String, Object> noLoans(int id, String date) {
+        return Map.of("snapshotId", id, "snapshotDate", date, "editable", false, "positions", List.of());
+    }
+
+    /** 快照 14 與最新快照同額且同樣有出借 13700.11，讀取時不可編輯。 */
+    private void lendOnOldRow() {
+        var identity = Map.of("id", 14, "snapshotDate", "2020-02-01");
+        var row = new LinkedHashMap<>(basis);
+        row.putAll(identity);
+        history.set(1, row);
+        var oldDetail = new LinkedHashMap<>(detail);
+        oldDetail.putAll(identity);
+        oldBodies.put(OLD_DETAIL, oldDetail);
+        oldBodies.put(OLD_LENT, Map.of("snapshotId", 14, "snapshotDate", "2020-02-01", "editable", false,
+                "positions", List.of(bond, equity), "assetClassBasis", basis));
     }
 
     private List<Map<String, Object>> read() {
@@ -85,6 +105,9 @@ class AssetHistoryServiceTest {
                 case DETAIL -> detail;
                 case LENT -> loans;
                 case LIVE -> live;
+                case "/api/snapshots/13/fubon-lent-holdings" -> noLoans(13, "2020-01-01");
+                case OLD_LENT -> oldBodies.getOrDefault(path, noLoans(14, "2020-02-01"));
+                case OLD_DETAIL -> oldBodies.get(path);
                 default -> throw new AssertionError("unexpected path " + path);
             };
             return Mono.fromCallable(() -> ClientResponse.create(HttpStatus.OK)
@@ -95,9 +118,9 @@ class AssetHistoryServiceTest {
     }
 
     @Test
-    void onlyLatestUsesCoherentFrozenTotalsClassesAndRates() {
+    void lentRowUsesCoherentFrozenTotalsClassesAndRates() {
         var result = read();
-        assertThat(calls).containsExactly(HISTORY, LENT, DETAIL);
+        assertThat(calls).containsExactlyInAnyOrder(HISTORY, LENT, DETAIL, OLD_LENT, "/api/snapshots/13/fubon-lent-holdings");
         assertThat(result.getFirst()).containsEntry("isLastOfYear", false).doesNotContainKey("lentValue");
         assertThat(result.get(1)).containsEntry("isLastOfYear", true).containsEntry("totalAssets", 11700)
                 .doesNotContainKey("lentValue");
@@ -115,6 +138,42 @@ class AssetHistoryServiceTest {
     }
 
     @Test
+    void bothLentRowsIncludeTheirOwnLoanWithoutAFalseIncrease() {
+        lendOnOldRow();
+        var result = read();
+        assertThat(result.subList(1, 3)).allSatisfy(row -> assertThat(row).doesNotContainKey("lentWarning")
+                .containsEntry("lentValue", new BigDecimal("13700.11"))
+                .containsEntry("totalTwStockValue", new BigDecimal("24500.11"))
+                .containsEntry("totalAssets", new BigDecimal("25800.11")));
+        assertThat(result.get(1)).containsEntry("increase", new BigDecimal("14800.11"));
+        assertThat((BigDecimal) result.getLast().get("increase")).isZero();
+        assertThat(result.getFirst()).containsEntry("totalAssets", 11000).doesNotContainKeys("lentValue", "increase");
+    }
+
+    @Test
+    void liveLatestRowIsComparedWithTheOldRowIncludingItsLoan() {
+        lendOnOldRow();
+        loans.put("positions", List.of());
+        assertLive(false);
+        assertThat(read().getLast()).containsEntry("increase", new BigDecimal("75198.89"));
+    }
+
+    @Test
+    void failedOldRowKeepsItsValuesAndWarnsOnlyOnItself() {
+        lendOnOldRow();
+        status = 503;
+        for (String path : List.of(OLD_LENT, OLD_DETAIL)) {
+            failurePath = path;
+            var result = read();
+            assertThat(result.get(1)).containsEntry("lentWarning", true).containsEntry("totalAssets", 12100)
+                    .doesNotContainKey("lentValue");
+            assertThat(result.getFirst()).doesNotContainKey("lentWarning");
+            assertThat(result.getLast()).doesNotContainKey("lentWarning")
+                    .containsEntry("increase", new BigDecimal("13700.11"));
+        }
+    }
+
+    @Test
     void zeroOrMissingPreviousAmountCannotRetainOldRates() {
         history.clear();
         history.add(latest);
@@ -127,11 +186,11 @@ class AssetHistoryServiceTest {
     void emptyHistoryOrNoActiveLoansSkipsUnneededReads() {
         loans.put("positions", List.of());
         assertLive(false);
-        assertThat(calls).containsExactly(HISTORY, LENT, LIVE);
+        assertThat(calls).containsExactlyInAnyOrder(HISTORY, LENT, OLD_LENT, "/api/snapshots/13/fubon-lent-holdings", LIVE);
         calls.clear();
         loans.put("positions", List.of(Map.of("stockCode", "00AAB", "lentShares", 0)));
         assertLive(false);
-        assertThat(calls).containsExactly(HISTORY, LENT, LIVE);
+        assertThat(calls).containsExactlyInAnyOrder(HISTORY, LENT, OLD_LENT, "/api/snapshots/13/fubon-lent-holdings", LIVE);
         calls.clear();
         history.clear();
         assertThat(read()).isEmpty();
@@ -206,6 +265,18 @@ class AssetHistoryServiceTest {
             failurePath = path;
             if (code == 0 || code == 503) assertLive(true);
             else assertThatThrownBy(this::read).isInstanceOfSatisfying(WebClientResponseException.class,
+                    error -> assertThat(error.getStatusCode().value()).isEqualTo(code));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {401, 403, 404})
+    void oldRowAccessErrorsArePassedThrough(int code) {
+        lendOnOldRow();
+        status = code;
+        for (String path : List.of(OLD_LENT, OLD_DETAIL)) {
+            failurePath = path;
+            assertThatThrownBy(this::read).isInstanceOfSatisfying(WebClientResponseException.class,
                     error -> assertThat(error.getStatusCode().value()).isEqualTo(code));
         }
     }

@@ -67,5 +67,13 @@ public class FubonLentHolding {
         this.requiresReconfirmation = requiresReconfirmation;
     }
 
+    /** 沿用到另一快照。使用者沒有重新確認，確認時間與核對狀態原樣保留。 */
+    public FubonLentHolding carryTo(Long snapshotId) {
+        FubonLentHolding carried = new FubonLentHolding(snapshotId, brokerId, stockCode);
+        carried.replaceConfirmation(lentShares, referenceCashShares, undeductedShares,
+                confirmedAt, revision, requiresReconfirmation);
+        return carried;
+    }
+
     public record IdKey(Long snapshotId, Long brokerId, String stockCode) implements Serializable {}
 }

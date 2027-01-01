@@ -14501,7 +14501,11 @@ Business service 提供登入態快照下的唯讀分類及價格投影，以及
 
 - 儀表板：`LentHoldings` 在 `DashboardPanelService.stocks()`（holdings、stock-values）把 `canCombine` 且成本已知的合併列改寫為總持有：`shares`、`investmentCost`、`investmentCostOriginal`、`currentValue`、`estimatedDividend`、`profit`、`profitRate`、`avgCostOriginal`，並加 `cashShares` 與 `lentShares` 供拆分顯示。現值與配息按總持有 ÷ 現股比例放大，與股價欄同源。KPI 與資產配置使用的現股估值不經此改寫。前端即時覆蓋取得的 `liveAssets` 是現股市值，須再乘 `shares / cashShares`。仍有出借部位未併入列時才保留「含出借快照市值」註記。
 - 管理資產頁：出借投影每筆加 `brokerId` 與 `brokerCashShares`，前端以當下草稿的該券商成本計算出借成本，使未存檔的成本修改同步反映；`estimatedValue` 為空或成本未知時不計入。可編輯券商列、送預覽的現股小計與 PUT 內容不變。
-- 預估年配息：`lentAdjustment.estimatedAnnualDividend` = 快照 `estimatedAnnualDividend` 加上已計入市值部位的出借配息；`AssetSummary` 與 `LatestLentHistory` 最新列使用同一計算。無有效出借估值時維持快照值。無新端點、資料表或 9090 變更，`GET /api/assets/latest` 的成本欄位仍是契約所述現股資料。
+- 預估年配息：`lentAdjustment.estimatedAnnualDividend` = 快照 `estimatedAnnualDividend` 加上已計入市值部位的出借配息；`AssetSummary` 與 `LentHistory` 各列使用同一計算。無有效出借估值時維持快照值。無新端點、資料表或 9090 變更，`GET /api/assets/latest` 的成本欄位仍是契約所述現股資料。
+
+**Task 728 補充（新增快照沿用出借登錄）**　`AssetService.createSnapshot` 在鎖定原最新快照的同一交易內，於新快照日期較晚時，將原最新快照 `lent_shares > 0` 的登錄原樣複製到新快照 id。不比對股數，也不改待核對旗標，補計與否仍由 `FubonLentHoldingConfirmation.resolve` 在讀取時判定。每日換日只改日期、id 不變，不需複製。changeset `v1.186.0` 為每位 owner 沒有登錄的最新快照，從日期次大的快照補一次，只新增、不改既有列。
+
+歷年資產與 `DashboardPanelService.trend()` 共用的 `LatestLentHistory` 改名為 `LentHistory`，由只讀最新列改為逐列讀取該列 id 的出借登錄，有登錄者才讀 detail，並以既有 `LentHoldings.historyValues` 核對與取代。最多四列並行，所有列共用一個五秒時限，到期保留已完成列，其餘列維持原值並標 `lentWarning`，結果依原列順序套用。`editable` 檢查只用於最新列，因為舊快照本來就不可編輯。套用後依序重算受影響列的增加金額、增幅與投資比例，最新列沒有有效出借時才套 `LiveAssetsOverlay.applyToLatest`，其比較基準為前一列含出借後的總額。本段取代 Task 682 補充中只處理最新列的範圍，其他降級規則不變。
 
 ## 投資報告查閱與歸檔（Requirement 225）
 

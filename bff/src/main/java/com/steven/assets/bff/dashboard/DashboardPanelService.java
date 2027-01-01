@@ -2,7 +2,7 @@ package com.steven.assets.bff.dashboard;
 
 import com.steven.assets.bff.common.CashValuation;
 import com.steven.assets.bff.common.DashboardStockPrices;
-import com.steven.assets.bff.common.LatestLentHistory;
+import com.steven.assets.bff.common.LentHistory;
 import com.steven.assets.bff.common.LentHoldings;
 import com.steven.assets.bff.common.LiveAssetsOverlay;
 import com.steven.assets.bff.common.SnapshotEnricher;
@@ -142,18 +142,18 @@ public class DashboardPanelService {
     }
 
     public Mono<DashboardPanelResponse> trend() {
-        // 出借只讀最新列（依其 id），與 live-assets 平行；有效出借時不再套即時覆蓋（Task 682）。
+        // 各列依其 id 讀取出借，與 live-assets 平行；最新列有有效出借時不再套即時覆蓋（Task 682、728）。
         Mono<LentTrend> lentTrend = history(null).flatMap(rows ->
-                LatestLentHistory.read(businessServicesClient, rows, optionalBudget)
+                LentHistory.read(businessServicesClient, rows, optionalBudget)
                         .map(values -> new LentTrend(rows, values)));
         return complete(Mono.zip(lentTrend, liveAssets())
                 .map(t -> {
                     List<Map<String, Object>> rows = t.getT1().history();
-                    Map<String, Object> values = t.getT1().values();
+                    List<Map<String, Object>> values = t.getT1().values();
                     OptionalData live = t.getT2();
-                    if (!LatestLentHistory.apply(rows, values)) LiveAssetsOverlay.applyToLatest(rows, live.data(), clock);
+                    if (!LentHistory.apply(rows, values)) LiveAssetsOverlay.applyToLatest(rows, live.data(), clock);
                     List<String> warnings = new ArrayList<>(live.warnings());
-                    if (LatestLentHistory.unavailable(values)) warnings.add(LatestLentHistory.WARNING);
+                    if (LentHistory.unavailable(values)) warnings.add(LentHistory.WARNING);
                     return response("trend", null, Map.of("history", rows), warnings);
                 }));
     }
@@ -234,7 +234,7 @@ public class DashboardPanelService {
     }
 
     private Mono<OptionalData> optionalLentHoldings(Long id) {
-        return optional(SnapshotReads.lentHoldings(businessServicesClient, id), LatestLentHistory.WARNING);
+        return optional(SnapshotReads.lentHoldings(businessServicesClient, id), LentHistory.WARNING);
     }
 
     private Mono<StockSnapshot> enrichedDetail(Long id) {
@@ -382,7 +382,7 @@ public class DashboardPanelService {
         return new ResponseStatusException(HttpStatus.BAD_GATEWAY, "儀表板資料來源回應不完整");
     }
 
-    private record LentTrend(List<Map<String, Object>> history, Map<String, Object> values) {}
+    private record LentTrend(List<Map<String, Object>> history, List<Map<String, Object>> values) {}
     private record OptionalData(Map<String, Object> data, List<String> warnings) {}
     private record StockSnapshot(Map<String, Object> detail, List<Map<String, Object>> mergedStocks,
                                  SnapshotEnricher.SnapshotCloseData close) {}

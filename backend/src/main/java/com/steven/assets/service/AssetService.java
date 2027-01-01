@@ -48,6 +48,7 @@ public class AssetService {
     private final SnapshotAggregateCalculator aggregateCalculator;
     private final SnapshotStockScopeOwnershipPort stockScopeOwnershipPort;
     private final HoldingCostCachePort holdingCostCache;
+    private final FubonLentHoldingRepository lentHoldingRepo;
 
     /**
      * 算 FundHolding currentValue：若 units 非空 → 嘗試 NAV(basedate) × FX(basedate) 自動算
@@ -219,7 +220,18 @@ public class AssetService {
         }
         recalcTotals(snapshot);
         AssetSnapshot saved = snapshotRepo.save(snapshot);
+        if (previousLatest != null && saved.getSnapshotDate().isAfter(previousLatest.getSnapshotDate())) {
+            carryLentHoldings(previousLatest.getId(), saved.getId());
+        }
         return toSummaryResponse(saved);
+    }
+
+    /** 新增快照不代表還券，未還的出借登錄須沿用。是否補計仍於讀取時核對現股（Task 728）。 */
+    private void carryLentHoldings(Long fromSnapshotId, Long toSnapshotId) {
+        lentHoldingRepo.findBySnapshotIdOrderByStockCodeAscBrokerIdAsc(fromSnapshotId).stream()
+                .filter(holding -> holding.getLentShares() > 0)
+                .map(holding -> holding.carryTo(toSnapshotId))
+                .forEach(lentHoldingRepo::save);
     }
 
     /**
