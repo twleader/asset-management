@@ -245,7 +245,7 @@ public class StockSourceQuery implements StockUniversePort, StockMarketRepositor
         }
     }
 
-    /** 該股票歷史表最近一筆收盤價（用於 dividend yield 分母 fallback）。 */
+    /** 該股票歷史表最近一筆收盤價。 */
     public Optional<BigDecimal> findRecentClose(String stockCode, String market) {
         return Optional.ofNullable(jdbc.query(
                 "SELECT close_price FROM stock_price_history WHERE stock_code=? AND market=? " +
@@ -271,6 +271,19 @@ public class StockSourceQuery implements StockUniversePort, StockMarketRepositor
                 rs -> rs.next()
                         ? new DatedClose(rs.getObject(1, LocalDate.class), rs.getBigDecimal(2))
                         : null));
+    }
+
+    /** 自 {@code since}（含）起的正收盤價，由舊到新；供配息率判定分割並取最近收盤價（Task 729）。 */
+    public List<DatedClose> findDatedClosesSince(String stockCode, String market, LocalDate since) {
+        List<DatedClose> rows = new java.util.ArrayList<>();
+        jdbc.query(
+                "SELECT trading_date, close_price FROM stock_price_history "
+                        + "WHERE stock_code=? AND market=? AND trading_date >= ? AND close_price > 0 "
+                        + "ORDER BY trading_date",
+                (java.sql.ResultSet rs) -> {
+                    rows.add(new DatedClose(rs.getObject(1, LocalDate.class), rs.getBigDecimal(2)));
+                }, stockCode, market, since);
+        return rows;
     }
 
     /** 取指定日期之前最近一個交易日的收盤價（休市 DB→Redis 同步的昨收權威來源）。 */

@@ -2089,21 +2089,26 @@ FinMind 自 2025 年起對匿名呼叫額度收緊，超量會回 `402 Payment R
 - `MarketDataService.finmindRequest()`：股利率、ETF 持股、股利歷史
 - `HistoricalDataService.httpGet()`：歷史收盤價、匯率歷史、股票名稱（自動偵測 URL 為 FinMind 時加上 header）
 
-**「最近 3 年平均」演算法**（`getFinMindDividendRate` / `getTwseThreeYearAvgDividendRate`）：
+**「最近 3 年平均」演算法**
+
+FinMind（`getFinMindDividendRate`）：
 
 ```
-分子：依年份彙總每年現金配息金額（CashEarningsDistribution + CashStatutorySurplus）
+分子：FinMind 每筆現金配息先換算為目前的股數基準（Task 729，見下方說明）
+     ↓ 依年份彙總每年現金配息金額（CashEarningsDistribution + CashStatutorySurplus）
      ↓ 排除當年度（資料不完整會壓低平均）
      ↓ 取最近 3 個完整年度的算術平均 = avgAnnualDividend
 
-分母：當前股價（current price）
-     ├── 優先：即時 API（getTwseRealTimePrice）
-     └── Fallback：Redis live cache → stock_price_history 最近一筆
+分母：本庫 stock_price_history 正收盤價序列的最後一筆（查無即回空，改走下一個來源）
 
-殖利率 = avgAnnualDividend / currentPrice
+殖利率 = avgAnnualDividend / 最近收盤價
 ```
 
-> **設計決策**：分母固定使用「當前股價」而非「3 年平均股價」。早期版本曾改為 3 年均價想與分子時間窗對齊，但與 Yahoo / Goodinfo 等公開資料源差距反而拉大；最終決定回到「現價分母」貼近市場慣用口徑。
+TWSE BWIBBU（`getTwseThreeYearAvgDividendRate`）：直接平均最近 3 個年度由交易所公布的殖利率，不另取股價為分母。
+
+> **分割還原（Task 729）**：`DividendSplitAdjustment` 以本庫收盤價相鄰兩筆的比值（大於等於 2.0 或小於等於 0.5）判定股數基準改變。因子取誤差 10% 以內的最接近整數或其倒數，否則用觀察到的比值。除息日早於生效日的每股配息除以因子，多次生效時累乘。技術指標的 `DistributionAdjustedPriceService` 只接受 2、3、4、5、10 倍，比例不符時保留原價。配息率若比照保留原值會直接高估，所以兩者門檻相同、因子規則不同。只適用 FinMind 路徑，交易所公布的殖利率與美股、英股來源不換算。
+
+> **設計決策**：FinMind 路徑的分母使用「最近收盤價」而非「3 年平均股價」。早期版本曾改為 3 年均價想與分子時間窗對齊，但與 Yahoo / Goodinfo 等公開資料源差距反而拉大；最終決定回到「現價分母」貼近市場慣用口徑。
 
 #### 股利歷史資料來源（stock_dividend_history）
 
@@ -14769,3 +14774,7 @@ D-243 只改 SRPP 規則文件，`model_inputs.json` 與 `execution_policy.py` �
 ### Task 727　換日同步最新快照估值基準
 
 每日換日推進最新快照日期時，同時更新美元匯率、股票市值與配息率。設計細節見 `SnapshotDateRollScheduler` 段落的 Task 727 說明。新增檔案為 `SnapshotRollMarketData` 與 `SnapshotRollMarketDataResolver`，排程時點與 cron 不變，僅更新排程列表的說明文字。
+
+### Task 729　台股配息率還原股票分割
+
+FinMind 每股配息在按年平均前換算為目前的股數基準，設計細節見「配息率（殖利率）查詢與計算」段落。新增 `DividendSplitAdjustment` 與 `StockSourceQuery.findDatedClosesSince`，不改 API、資料表與 9090 契約。owner 1 的 2026-12-31 與 2027-01-01 兩筆快照以既有 `PATCH /api/snapshots/{id}/dividend-rates` 更正 0050。
