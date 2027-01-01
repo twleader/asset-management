@@ -113,6 +113,7 @@ public class JdbcDividendEventEvidenceRepository implements DividendEventEvidenc
                     JOIN requested r ON s.stock_code=r.stock_code AND s.market=r.market
                     JOIN stock_dividend_fetch_observation o ON o.snapshot_id=s.id
                     WHERE o.observed_at<=r.decision_at
+                      AND s.provider<>'EXCHANGE_ETF_DISTRIBUTION'
                       AND (o.status='PARTIAL'
                            OR (o.status IN ('COMPLETE','EMPTY_COMPLETE') AND o.complete=TRUE))
                       AND o.scope_from=s.scope_from AND o.scope_to=s.scope_to
@@ -186,6 +187,7 @@ public class JdbcDividendEventEvidenceRepository implements DividendEventEvidenc
                     JOIN stock_dividend_fetch_observation o ON o.snapshot_id=s.id
                     WHERE s.stock_code=? AND s.market=?
                       AND o.observed_at<=?
+                      AND s.provider<>'EXCHANGE_ETF_DISTRIBUTION'
                       AND (o.status='PARTIAL'
                            OR (o.status IN ('COMPLETE','EMPTY_COMPLETE') AND o.complete=TRUE))
                       AND o.scope_from=s.scope_from AND o.scope_to=s.scope_to

@@ -119,13 +119,19 @@ public class JdbcCanonicalDividendRepository implements CanonicalDividendReposit
                 VALUES(?,?,?,?,?,?,?,?,?,?,?,'ACTIVE',?,?,?,?,NOW())
                 """,facts.key().code(),facts.key().market(),day.date().getYear(),cashDate,stockDate,day.cash(),day.stock(),
                 day.cashPayment(),day.stockPayment(),day.source(),day.eventKey(),day.date(),day.snapshotId(),day.resolution(),day.reason());
-            else changes+=jdbc.update("""
+            else {
+                // 昨收價與殖利率只取決於日期與金額；來源換新快照時不應清空。
+                boolean keepPrice=Objects.equals(keeper.cashDate(),cashDate)&&Objects.equals(keeper.stockDate(),stockDate)
+                        &&amount(keeper.cash(),day.cash())&&amount(keeper.stock(),day.stock());
+                changes+=jdbc.update("""
                 UPDATE stock_dividend_history SET year=?,ex_dividend_date=?,ex_rights_date=?,cash_dividend=?,stock_dividend=?,
                 cash_payment_date=?,stock_payment_date=?,source=?,event_key=?,canonical_date=?,source_snapshot_id=?,
-                resolution_status=?,resolution_reason=?,yield_pct=NULL,previous_close=NULL,fill_days=NULL,updated_at=NOW()
+                resolution_status=?,resolution_reason=?,yield_pct=?,previous_close=?,fill_days=?,updated_at=NOW()
                 WHERE id=? AND event_status='ACTIVE'
                 """,day.date().getYear(),cashDate,stockDate,day.cash(),day.stock(),day.cashPayment(),day.stockPayment(),
-                day.source(),day.eventKey(),day.date(),day.snapshotId(),day.resolution(),day.reason(),keeper.id());
+                day.source(),day.eventKey(),day.date(),day.snapshotId(),day.resolution(),day.reason(),
+                keepPrice?keeper.yieldPct():null,keepPrice?keeper.previousClose():null,keepPrice?keeper.fillDays():null,keeper.id());
+            }
         }
         for(Current row:facts.current()) if("ACTIVE".equals(row.status())&&row.cashDate()==null&&row.stockDate()==null
                 &&row.canonicalDate()==null&&!"UNRESOLVED".equals(row.resolution()))

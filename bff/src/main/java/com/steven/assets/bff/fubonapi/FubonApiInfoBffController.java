@@ -62,7 +62,7 @@ public class FubonApiInfoBffController {
             Map.entry("marketdata.rest_client.stock.technical.kdj", List.of("0 40 13 * * MON-FRI", "0 * 9-13 * * MON-FRI")),
             Map.entry("marketdata.rest_client.stock.technical.macd", List.of("0 40 13 * * MON-FRI", "0 * 9-13 * * MON-FRI")),
             Map.entry("marketdata.rest_client.stock.technical.bb", List.of("0 40 13 * * MON-FRI", "0 * 9-13 * * MON-FRI")),
-            Map.entry("marketdata.rest_client.stock.corporate_actions.dividends", List.of("0 0 9 * * MON-FRI", "0 30 13 * * MON-FRI")),
+            Map.entry("marketdata.rest_client.stock.corporate_actions.dividends", List.of("0 0 9 * * *", "0 30 13 * * *")),
             Map.entry("marketdata.rest_client.stock.ownership.etf_holdings", List.of("0 50 8 * * MON-FRI", "0 30 15 * * MON-FRI"))
     );
 
@@ -407,7 +407,7 @@ public class FubonApiInfoBffController {
                     "marketdata.rest_client.stock.corporate_actions.dividends", "POST /internal/market-data/dividends/read",
                     "日期批次取得並只處理雷達交集的除權息現金股利證據；PARTIAL，未包含減資／未核實配股金額，"
                             + "併入既有股利證據，不以不完整結果取消既有事件" + RO,
-                    "external-materials-service（交易日 09:00／13:30，需另啟用設定；"
+                    "external-materials-service（每天 09:00／13:30，休市日也執行，需另啟用設定；"
                             + "POST /internal/dividend/fubon-sync，dryRun 預設 true；capital_changes 仍未串接）",
                     "symbols（今日交易雷達台股）、from／to；SDK 只傳 start_date／end_date 做一次日期批次查詢",
                     "queryDate／observedAt／scopeFrom／scopeTo／provider=FUBON_SDK／rows；逐檔 PARTIAL／FAILED、usable 與現金股利 events，"

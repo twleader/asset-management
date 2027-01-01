@@ -1,6 +1,7 @@
 package com.steven.assets.model.marketdata;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 /** Shared immutable market facts, independent of HTTP adapters. */
@@ -31,7 +32,16 @@ public final class MarketDataResults {
              * 追加在既有欄位之後，供下游 bff／frontend 計算
              * anchorDate = {@code exDividendDate ?? exRightsDate}（357.3e-1／357.3e-2）。
              */
-            String exRightsDate, String quality, String reason, String source, String observedAt) {
+            String exRightsDate, String quality, String reason, String source, String observedAt,
+            /** 除息前依最近收盤價估算；實際值欄位不得混入估算值。 */
+            BigDecimal estimatedPreviousClose, BigDecimal estimatedYieldPct, LocalDate estimatedPriceDate) {
+        /** Compatibility constructor：不含預估欄位的完整形狀。 */
+        public DividendRow(Integer year, BigDecimal cashDividend, BigDecimal stockDividend, String exDividendDate,
+                           BigDecimal yieldPct, String cashPaymentDate, String stockPaymentDate, Integer fillDays,
+                           BigDecimal previousClose, String exRightsDate, String quality, String reason, String source,
+                           String observedAt) {
+            this(year,cashDividend,stockDividend,exDividendDate,yieldPct,cashPaymentDate,stockPaymentDate,fillDays,previousClose,exRightsDate,quality,reason,source,observedAt,null,null,null);
+        }
         public DividendRow(Integer year, BigDecimal cashDividend, BigDecimal stockDividend, String exDividendDate,
                            BigDecimal yieldPct, String cashPaymentDate, String stockPaymentDate, Integer fillDays,
                            BigDecimal previousClose, String exRightsDate) {
@@ -61,5 +71,11 @@ public final class MarketDataResults {
         }
     }
     public record DividendAnnualSummary(Integer year, BigDecimal cashDividend, BigDecimal stockDividend,
-                                        BigDecimal yieldPct, int eventCount, int unavailableCount, String quality) {}
+                                        BigDecimal yieldPct, int eventCount, int unavailableCount, String quality,
+                                        BigDecimal estimatedYieldPct) {
+        public DividendAnnualSummary(Integer year, BigDecimal cashDividend, BigDecimal stockDividend,
+                                     BigDecimal yieldPct, int eventCount, int unavailableCount, String quality) {
+            this(year, cashDividend, stockDividend, yieldPct, eventCount, unavailableCount, quality, null);
+        }
+    }
 }

@@ -41,9 +41,15 @@ public class CanonicalDividendReconciliationService {
         int changes=repository.apply(facts,next.diff());
         if(changes>0&&enrichment!=null&&org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive())
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization(){
-                @Override public void afterCommit(){try{enrichment.enrich(code,market,now);}catch(RuntimeException ex){org.slf4j.LoggerFactory.getLogger(CanonicalDividendReconciliationService.class).warn("配息基礎資料已完成投影；本機價格資訊尚待補齊：{}",ex.getClass().getSimpleName());}}
+                @Override public void afterCommit(){enrichQuietly(code,market,now);}
             });
         return new Applied(false,changes,next);
+    }
+    /** 投影無變更時補算既有缺值；失敗留待下次觀測重試。 */
+    public void enrichMissing(String code,String market){if(enrichment!=null)enrichQuietly(code,market,clock.instant());}
+    private void enrichQuietly(String code,String market,Instant now){
+        try{enrichment.enrich(code,market,now);}
+        catch(RuntimeException ex){org.slf4j.LoggerFactory.getLogger(CanonicalDividendReconciliationService.class).warn("配息基礎資料已完成投影；本機價格資訊尚待補齊：{}",ex.getClass().getSimpleName());}
     }
     private Preview plan(Facts facts,Instant now){
         LocalDate today=now.atZone(ZoneId.of("Asia/Taipei")).toLocalDate();

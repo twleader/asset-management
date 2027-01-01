@@ -10,7 +10,7 @@ import java.util.List;
  * ScheduleListView 專屬 BFF（「公開資訊」分組，Requirement 36）。
  *
  * <p>回傳系統所有自動排程的**人工維護靜態清單**。排程分屬三個服務：
- * {@code business-services}（38 個）、{@code external-materials-service}（45 個）與
+ * {@code business-services}（38 個）、{@code external-materials-service}（46 個）與
  * {@code bff}（1 個；Requirement 143／Task 421 新增的 {@code NginxGatewayFailureLogTailer}，
  * 是 bff 服務有史以來第一個 {@code @Scheduled} 元件）。
  * 此頁為唯讀資訊展示，故不做跨服務反射探索、不入 DB、不設管理端點。
@@ -45,7 +45,7 @@ import java.util.List;
  *       SrppReportRetentionService（Task 707）</li>
 
  *   <li>external-materials-service：TwseIndexPoller、PricePoller、TaiexIndexPoller、TwClosurePoller、
- *       FundDividendPoller、NewsPoller、StockFundamentalPoller、KrStockPoller、FundNavPoller、DividendPersister、
+ *       FundDividendPoller、NewsPoller、StockFundamentalPoller、KrStockPoller、FundNavPoller、DividendPersister、EtfDistributionSyncService、
  *       IntradayTickRefresher、HistoricalBackfillService、ExchangeRatePoller、ClosePersister、UsCompletedEvidenceRetry、
  *       UsValuationDerivationScheduler、CommodityPricePoller、EtfNavPoller、FubonIntradayPriceVolumeSyncService、
  *       FubonHistoricalDailyCandleSyncService、FubonIntradayTechnicalSyncService</li>
@@ -67,7 +67,7 @@ public class SchedulePublicBffController {
     private static final String NYC = "America/New_York";
     private static final String LON = "Europe/London";
 
-    /** 全系統排程清單（84 筆）。順序刻意先業務服務、再外部行情服務、再 BFF 閘道觀測服務，前端再依 category 分組。 */
+    /** 全系統排程清單（85 筆）。順序刻意先業務服務、再外部行情服務、再 BFF 閘道觀測服務，前端再依 category 分組。 */
     private static final List<ScheduledJobDto> JOBS = List.of(
             new ScheduledJobDto(BUSINESS, "資產快照", "每日台美股庫存歷史保存",
                     "每分鐘檢查權威交易日曆；各市場一般交易收盤六小時後保存每位使用者的系統庫存一次，台股19:30、美股紐約22:00（提前收盤日19:00），依市場交易日期歸檔，最多保留3.5年（42個曆月），過期每分鐘清理；清理不限交易日，無日曆或跨當地午夜不補造歷史",
@@ -189,7 +189,7 @@ public class SchedulePublicBffController {
                     "只刪除已 SENT 且超過保留期的 SMTP 寄送收據；不寄信、不重送、不碰任何券商或交易資料",
                     "每日 03:17", "0 17 3 * * *", TPE),
 
-            // ===== external-materials-service（43）=====
+            // ===== external-materials-service（46）=====
             new ScheduledJobDto(EXTERNAL, "即時行情", "富邦已完成分鐘 K 線同步",
                     "交易日 09:00≤時間<13:30，只查雷達台股最多30碼，每分鐘輪轉最多5碼；"
                             + "排除當前與尾棒，完成分鐘與最新採集證據同批入庫，供短線買進保守確認，不下單",
@@ -208,7 +208,7 @@ public class SchedulePublicBffController {
             new ScheduledJobDto(EXTERNAL, "股利", "富邦除權息現金股利證據同步",
                     "日期批次取得、只處理雷達交集，經既有股利證據 store 保存 PARTIAL 現金股利證據；"
                             + "未包含減資／未核實配股金額，不因不完整回應取消既有事件",
-                    "交易日 09:00／13:30", "0 0 9 * * MON-FRI；0 30 13 * * MON-FRI", TPE),
+                    "每天 09:00／13:30", "0 0 9 * * *；0 30 13 * * *", TPE),
             new ScheduledJobDto(EXTERNAL, "即時行情", "富邦日技術指標快取同步",
                     "只處理今日交易雷達台股，以 KDJ(9,3,3)／MACD(12,26,9)／BB(20) 寫獨立 Redis cache；"
                             + "各組依來源日期驗證、最長 7 天，不改本地技術計算或雷達評分",
@@ -317,6 +317,10 @@ public class SchedulePublicBffController {
                     "DividendPersister.retryPendingQuota：僅重試先前已授權的股利quota缺口；memory佇列最多2000股、24小時，"
                             + "每輪最多10股，尊重FinMind共享退避；空佇列或未到期零HTTP/DB，不新增投資、報告或寄信排程",
                     "每60秒技術檢查", "fixedDelay=60000", TPE),
+            new ScheduledJobDto(EXTERNAL, "股利", "證交所 ETF 收益分配發放日同步",
+                    "一次取得證交所整批 ETF 收益分配公告，只保存系統已收錄台股的日期，用來補現金股利發放日；"
+                            + "啟動後也執行一次，失敗不重試，不改變金額、除息日或撤回判斷",
+                    "每天 17:20", "0 20 17 * * *", TPE),
             new ScheduledJobDto(EXTERNAL, "ETF 透視", "ETF 透視成份股回補",
                     "每日重算 ETF 透視前 10 大成份股，並補齊持有美股完成日及有界歷史缺欄",
                     "每日 18:30", "0 30 18 * * *", TPE),
@@ -347,7 +351,7 @@ public class SchedulePublicBffController {
                     "每 15 秒", "fixedDelay=15000ms", "")
     );
 
-    /** GET /api/bff/schedule-list —— 回傳全系統排程清單（84 筆靜態資料）。 */
+    /** GET /api/bff/schedule-list —— 回傳全系統排程清單（85 筆靜態資料）。 */
     @GetMapping
     public List<ScheduledJobDto> list() {
         return JOBS;

@@ -18,10 +18,7 @@ class DividendCashEnrichmentServiceTest {
     LocalDate ex = LocalDate.of(2026, 9, 15);
     Instant completed = Instant.parse("2026-09-15T06:00:00Z");
     @BeforeEach void init() {
-        when(calendar.isTradingDayCachedOnly(anyString(), any())).thenAnswer(inv -> {
-            LocalDate date = inv.getArgument(1);
-            return date == null ? Optional.empty() : Optional.of(date.getDayOfWeek() != DayOfWeek.SATURDAY && date.getDayOfWeek() != DayOfWeek.SUNDAY);
-        });
+        when(calendar.getTwHolidays(anyInt())).thenAnswer(inv -> Map.of(inv.getArgument(0) + "-01-01", "元旦"));
     }
     DividendCurrentStateRepository.ActiveEventDetail event(BigDecimal prior, BigDecimal yield, Integer fill, LocalDate rights) {
         return new DividendCurrentStateRepository.ActiveEventDetail(1,"key",2026,ex,new BigDecimal("2"),null,
@@ -58,7 +55,7 @@ class DividendCashEnrichmentServiceTest {
     }
     @Test void unknownCalendarFailsClosed() {
         fixture(event(null,null,null,null),"101");
-        when(calendar.isTradingDayCachedOnly("台股",ex)).thenReturn(Optional.empty());
+        when(calendar.getTwHolidays(2026)).thenReturn(Map.of());
         service.enrich("2330","台股",completed); verifyNoInteractions(prices);
     }
     @Test void exactPriorAndExBarCannotBeSkipped() {
@@ -76,19 +73,16 @@ class DividendCashEnrichmentServiceTest {
     @Test void exactTwentyCalendarDayFloorAllowedButTwentyOneUnknown() {
         var event=event(null,null,null,null);
         when(events.findActiveEventDetails("2330","台股")).thenReturn(List.of(event));
-        when(calendar.isTradingDayCachedOnly(anyString(),any())).thenAnswer(inv -> {
-            LocalDate date=inv.getArgument(1);
-            return date == null ? Optional.empty() : Optional.of(date.equals(ex) || date.equals(ex.minusDays(20)));
-        });
+        // ex−20 為週三，休市日一路排到除息前一天。
+        when(calendar.getTwHolidays(2026)).thenReturn(closed(ex.minusDays(19),ex.minusDays(1)));
         when(prices.findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc(any(),any(),any(),any()))
                 .thenReturn(List.of(row(ex.minusDays(20),"100"),row(ex,"98")));
         service.enrich("2330","台股",completed);
         verify(events).fillMissingCashEnrichment("2330","台股",event,new BigDecimal("100.0000"),new BigDecimal("2.0000"),null);
         reset(prices,events);
         when(events.findActiveEventDetails("2330","台股")).thenReturn(List.of(event));
-        when(calendar.isTradingDayCachedOnly(anyString(),any())).thenAnswer(inv -> {
-            LocalDate date=inv.getArgument(1); return date == null ? Optional.empty() : Optional.of(date.equals(ex) || date.equals(ex.minusDays(21)));
-        });
+        when(calendar.getTwHolidays(2026)).thenReturn(closed(ex.minusDays(20),ex.minusDays(1)));
+        service = new DividendCashEnrichmentService(events, prices, calendar);
         service.enrich("2330","台股",completed); verifyNoInteractions(prices);
     }
     @Test void sameDayRightsActionAndDifferentExistingBasisRemainUnknown() {
@@ -154,5 +148,61 @@ class DividendCashEnrichmentServiceTest {
         service.enrich("2330","台股",completed);
         verify(events).fillMissingCashEnrichment("2330","台股",cash,new BigDecimal("100.0000"),new BigDecimal("2.0000"),0);
     }
-
+    static Map<String,String> closed(LocalDate from, LocalDate to) {
+        Map<String,String> out=new HashMap<>();
+        for(LocalDate date=from;!date.isAfter(to);date=date.plusDays(1))out.put(date.toString(),"休市");
+        return out;
+    }
+    static DividendCurrentStateRepository.ActiveEventDetail cash(long id, LocalDate date) {
+        return new DividendCurrentStateRepository.ActiveEventDetail(id,"cash-"+id,date.getYear(),date,new BigDecimal("2"),null,
+                null,null,null,null,null,null);
+    }
+    @Test void pastYearAcrossNewYearIsEnrichedUsingThatYearsHolidays() {
+        LocalDate date=LocalDate.of(2024,1,2);var event=cash(5,date);
+        when(events.findActiveEventDetails("2330","台股")).thenReturn(List.of(event));
+        when(prices.findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc("2330","台股",date.minusDays(20),date))
+                .thenReturn(List.of(row(LocalDate.of(2023,12,29),"100"),row(date,"99")));
+        service.enrich("2330","台股",completed);
+        verify(events).fillMissingCashEnrichment("2330","台股",event,new BigDecimal("100.0000"),new BigDecimal("2.0000"),null);
+        verify(calendar).getTwHolidays(2023);verify(calendar).getTwHolidays(2024);verify(calendar).getTwHolidays(2026);
+    }
+    @Test void unknownYearSkipsOnlyItsOwnEvent() {
+        var old=cash(5,LocalDate.of(2020,7,16));var current=event(null,null,null,null);fixture(current,"101");
+        when(events.findActiveEventDetails("2330","台股")).thenReturn(List.of(old,current));
+        when(calendar.getTwHolidays(2020)).thenReturn(Map.of());
+        service.enrich("2330","台股",completed);
+        verify(events).fillMissingCashEnrichment("2330","台股",current,new BigDecimal("100.0000"),new BigDecimal("2.0000"),0);
+        verify(events,never()).fillMissingCashEnrichment(any(),any(),eq(old),any(),any(),any());
+    }
+    @Test void priceOnSupposedHolidayBetweenPriorAndExIsAContradiction() {
+        var event=event(null,null,null,null);fixture(event,"101");
+        when(calendar.getTwHolidays(2026)).thenReturn(closed(ex.minusDays(1),ex.minusDays(1)));
+        when(prices.findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc(any(),any(),any(),any()))
+                .thenReturn(List.of(row(ex.minusDays(4),"100"),row(ex.minusDays(1),"101"),row(ex,"102")));
+        service.enrich("2330","台股",completed);
+        verify(prices).findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc("2330","台股",ex.minusDays(20),ex);
+        verify(events,never()).fillMissingCashEnrichment(any(),any(),any(),any(),any(),any());
+    }
+    @Test void holidaysLoadBeforeLockAreCachedOneHourAndEmptyIsRetried() {
+        fixture(event(null,null,null,null),"101");
+        when(calendar.getTwHolidays(2026)).thenReturn(Map.of()).thenReturn(Map.of("2026-01-01","元旦"));
+        service.enrich("2330","台股",completed);
+        service.enrich("2330","台股",completed);
+        service.enrich("2330","台股",completed.plusSeconds(3599));
+        verify(calendar,times(2)).getTwHolidays(2026);
+        service.enrich("2330","台股",completed.plusSeconds(3600));
+        verify(calendar,times(3)).getTwHolidays(2026);
+        var order=inOrder(events,calendar);
+        order.verify(events,calls(1)).findActiveEventDetails("2330","台股");order.verify(calendar,calls(1)).getTwHolidays(2026);
+        order.verify(events,calls(1)).lockSymbol("2330","台股");order.verify(events,calls(1)).findActiveEventDetails("2330","台股");
+    }
+    @Test void yearAppearingOnlyAfterLockIsUnknownWithoutExternalCall() {
+        var current=event(null,null,null,null);fixture(current,"101");
+        var late=cash(9,LocalDate.of(2019,7,16));
+        when(events.findActiveEventDetails("2330","台股")).thenReturn(List.of(current)).thenReturn(List.of(current,late));
+        service.enrich("2330","台股",completed);
+        verify(calendar,never()).getTwHolidays(2019);
+        verify(events,never()).fillMissingCashEnrichment(any(),any(),eq(late),any(),any(),any());
+        verify(events).fillMissingCashEnrichment(any(),any(),eq(current),any(),any(),any());
+    }
 }

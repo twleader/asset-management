@@ -14,6 +14,7 @@ public final class CanonicalDividendResolver {
     private record Part(Component component, BigDecimal cash, BigDecimal stock) {}
     private record Candidate(Evidence evidence, LocalDate date, List<Part> parts, String problem) {}
     private static final String LEGACY_CASH_CONFIRMATION = "保留既有ACTIVE現金，依完整主表確認股票股利為零";
+    private static final String FUTURE_ESTIMATE = "已公告配息估算，尚未證明未來期間或全年資料完整";
 
     public static String key(Key key, LocalDate date) {
         return sha256("DIVIDEND_CANONICAL_V2|" + key.market() + "|" + key.code() + "|" + date);
@@ -47,7 +48,7 @@ public final class CanonicalDividendResolver {
                 Evidence prior = providers.get(e.provider());
                 if (prior == null || newer(e, prior)) providers.put(e.provider(), e);
             }
-        for (Evidence e : facts.evidence()) if(e.version()==2 && available(e.observedAt(),instant) && available(e.availableAt(),instant))
+        for (Evidence e : facts.evidence()) if(e.version()==2 && !ETF_DISTRIBUTION_PROVIDER.equals(e.provider()) && available(e.observedAt(),instant) && available(e.availableAt(),instant))
             for(Component c:e.components()) if(available(c.availableAt(),instant)) {
                 if(c.cashDate()!=null&&inScope(c.cashDate(),e))incompleteDates.add(c.cashDate());
                 if(c.stockDate()!=null&&inScope(c.stockDate(),e))incompleteDates.add(c.stockDate());
@@ -169,6 +170,8 @@ public final class CanonicalDividendResolver {
                     resolved = unresolved(facts.key(), date, "同等權威來源的日期組相互矛盾"); break;
                 }
             }
+            // 須先補發放日，撤回與 legacy 確認才會與已寫回的結果比對一致。
+            resolved = supplementCashPayment(facts, ranked, selected, resolved, instant, today);
             if (cancelled(facts.current(), date, resolved)) {
                 if (legacyCashContinuation(facts, selected.evidence(), resolved, today)) resolved = confirmationReason(resolved);
                 else resolved = unresolved(facts.key(), date, "既有撤回紀錄未獲足夠證據解除，未由歷史部分資料復活");
@@ -325,8 +328,48 @@ public final class CanonicalDividendResolver {
         return new Day(c.date(), withdrawn ? BigDecimal.ZERO : cash, withdrawn ? BigDecimal.ZERO : stock,
                 cashPay.size() == 1 && !cashPayUnknown ? cashPay.iterator().next() : null, stockPay.size() == 1 && !stockPayUnknown ? stockPay.iterator().next() : null,
                 c.evidence().provider(), c.evidence().snapshotId(), c.evidence().observationId(), c.evidence().observedAt(),
-                withdrawn ? "CANCELLED" : financial ? "RESOLVED" : "FUTURE_PARTIAL", cashPay.size() > 1 || stockPay.size() > 1 || cashPayUnknown || stockPayUnknown ? "發放日有多值或部分未提供，請依分項公告確認" : financial ? null : "已公告配息估算，尚未證明未來期間或全年資料完整",
+                withdrawn ? "CANCELLED" : financial ? "RESOLVED" : "FUTURE_PARTIAL", cashPay.size() > 1 || stockPay.size() > 1 || cashPayUnknown || stockPayUnknown ? "發放日有多值或部分未提供，請依分項公告確認" : financial ? null : FUTURE_ESTIMATE,
                 key(key, c.date()), financial, withdrawn);
+    }
+    /** 單一來源日期組的唯一例外：只補台股現金發放日，金額與來源身分不變。 */
+    private static Day supplementCashPayment(Facts facts, List<Candidate> ranked, Candidate selected, Day day,
+                                             Instant now, LocalDate today) {
+        String market = facts.key().market();
+        if (!"台股".equals(market) || day.withdrawn() || !Set.of("RESOLVED", "FUTURE_PARTIAL").contains(day.resolution())
+                || day.cash() == null || day.cash().signum() <= 0
+                || selected.parts().stream().anyMatch(p -> !p.component().withdrawn() && p.cash().signum() > 0
+                        && p.component().cashPayment() != null)) return day;
+        Map<LocalDate, Set<String>> payments = new TreeMap<>();
+        for (Candidate candidate : ranked) {
+            if (candidate == selected) continue;
+            Day other = aggregate(facts.key(), candidate, today);
+            if (sameAmount(day.cash(), other.cash()) && sameAmount(day.stock(), other.stock()))
+                addPayment(payments, day.date(), other.cashPayment(), other.source());
+        }
+        // 只看最新觀測，避免已被來源撤下的舊發放日回流。
+        facts.evidence().stream().filter(e -> ETF_DISTRIBUTION_PROVIDER.equals(e.provider())
+                        && e.observedAt() != null && !e.observedAt().isAfter(now))
+                .max((a, b) -> newer(a, b) ? 1 : newer(b, a) ? -1 : 0)
+                .ifPresent(e -> e.components().stream()
+                        .filter(c -> day.date().equals(c.cashDate()) && (c.cash() == null || sameAmount(day.cash(), c.cash())))
+                        .forEach(c -> addPayment(payments, day.date(), c.cashPayment(), e.provider())));
+        if (payments.isEmpty()) return day;
+        if (payments.size() > 1) return withCashPayment(day, null, "各來源現金發放日不一致，未採用");
+        var payment = payments.entrySet().iterator().next();
+        String provider = payment.getValue().stream().min(Comparator.comparingInt((String p) -> rank(market, p))
+                .thenComparing(Comparator.naturalOrder())).orElseThrow();
+        String reason = "現金發放日依" + provider + "補充";
+        if (!day.financial()) reason += "；" + FUTURE_ESTIMATE;
+        if (day.stock() != null && day.stock().signum() > 0 && day.stockPayment() == null) reason += "；股票發放日未提供";
+        return withCashPayment(day, payment.getKey(), reason);
+    }
+    private static void addPayment(Map<LocalDate, Set<String>> payments, LocalDate exDate, LocalDate payment, String provider) {
+        if (payment != null && !payment.isBefore(exDate)) payments.computeIfAbsent(payment, x -> new HashSet<>()).add(provider);
+    }
+    private static Day withCashPayment(Day day, LocalDate payment, String reason) {
+        return new Day(day.date(), day.cash(), day.stock(), payment, day.stockPayment(), day.source(),
+                day.snapshotId(), day.observationId(), day.observedAt(), day.resolution(), reason, day.eventKey(),
+                day.financial(), day.withdrawn(), day.yieldPct(), day.previousClose(), day.fillDays());
     }
     private static boolean sameAmount(BigDecimal a, BigDecimal b) { return a == null ? b == null : b != null && a.compareTo(b) == 0; }
     private static Day unresolved(Key key, LocalDate date, String reason) {

@@ -42,6 +42,7 @@ public class JdbcDividendCurrentStateRepository implements DividendCurrentStateR
                   FROM stock_dividend_snapshot s
                   JOIN stock_dividend_fetch_observation o ON o.snapshot_id=s.id
                  WHERE s.stock_code=? AND s.market=?
+                   AND s.provider<>'EXCHANGE_ETF_DISTRIBUTION'
                    AND o.observed_at<=? AND o.complete=true
                    AND o.status IN ('COMPLETE','EMPTY_COMPLETE')
                    AND (o.source_available_at IS NULL OR o.source_available_at<=?)
@@ -78,6 +79,7 @@ public class JdbcDividendCurrentStateRepository implements DividendCurrentStateR
                   FROM stock_dividend_snapshot s
                   JOIN stock_dividend_fetch_observation o ON o.snapshot_id=s.id
                  WHERE s.stock_code=? AND s.market=?
+                   AND s.provider<>'EXCHANGE_ETF_DISTRIBUTION'
                    AND o.observed_at<=? AND o.status='PARTIAL' AND o.complete=false
                    AND (o.source_available_at IS NULL OR o.source_available_at<=?)
                    AND o.scope_from=s.scope_from AND o.scope_to=s.scope_to

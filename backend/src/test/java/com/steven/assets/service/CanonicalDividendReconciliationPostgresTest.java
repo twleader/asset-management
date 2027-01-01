@@ -173,4 +173,40 @@ class CanonicalDividendReconciliationPostgresTest {
         assertThat(new CanonicalDividendReconciliationService(repository,past).preview("AAPL","美股").noOp()).isTrue();
     }
 
+    void etf(int id,String pay){
+        jdbc.update("INSERT INTO stock_dividend_snapshot VALUES(?,'2330','台股','EXCHANGE_ETF_DISTRIBUTION','2025-01-01','2027-12-31',?,2,'NOMINAL_PER_EX_DATE',false)",id,"etf"+id);
+        jdbc.update("INSERT INTO stock_dividend_fetch_observation VALUES(?,?,'PARTIAL',false,?,NULL,'2025-01-01','2027-12-31')",id,id,java.sql.Timestamp.from(CLOCK.instant().minusSeconds(100-id)));
+        jdbc.update("INSERT INTO stock_dividend_snapshot_event(snapshot_id,year,ex_dividend_date,cash_payment_date,upstream_component_id) VALUES(?,2026,'2026-03-17',CAST(? AS date),'etf')",id,pay);
+    }
+    @Test void newSnapshotAndSupplementedPaymentKeepValidPriceFactsAndReplayIsNoOp(){
+        evidence(1,"2330","6");apply(service.preview("2330","台股").planToken());
+        jdbc.update("UPDATE stock_dividend_history SET previous_close=1000,yield_pct=.6,fill_days=0");
+        evidence(2,"2330","6.0");etf(3,"2026-04-09");
+        var plan=service.preview("2330","台股");assertThat(plan.noOp()).isFalse();
+        assertThat(apply(plan.planToken()).changedRows()).isEqualTo(1);
+        var row=jdbc.queryForMap("SELECT * FROM stock_dividend_history WHERE event_status='ACTIVE'");
+        assertThat(row).containsEntry("source_snapshot_id",2L).containsEntry("source","FinMind[TaiwanStockDividend]").containsEntry("cash_payment_date",java.sql.Date.valueOf("2026-04-09")).containsEntry("fill_days",0);
+        assertThat((BigDecimal)row.get("previous_close")).isEqualByComparingTo("1000");assertThat((BigDecimal)row.get("yield_pct")).isEqualByComparingTo(".6");
+        assertThat(service.preview("2330","台股").noOp()).isTrue();
+    }
+    @Test void stockAmountChangeClearsPriceFacts(){
+        evidence(1,"2330","6");apply(service.preview("2330","台股").planToken());
+        jdbc.update("UPDATE stock_dividend_history SET previous_close=1000,yield_pct=.6,fill_days=0");
+        evidence(2,"2330","6");jdbc.update("UPDATE stock_dividend_snapshot_event SET stock_dividend=.5,ex_rights_date='2026-03-17' WHERE snapshot_id=2");
+        apply(service.preview("2330","台股").planToken());
+        assertThat(jdbc.queryForMap("SELECT previous_close,yield_pct,fill_days FROM stock_dividend_history WHERE event_status='ACTIVE'").values()).containsOnlyNulls();
+    }
+    @Test void legacyProjectionQueriesIgnoreEtfDistributionSource(){
+        etf(1,"2026-04-09");var old=new JdbcDividendCurrentStateRepository(jdbc);var date=LocalDate.of(2026,11,5);
+        assertThat(old.findLatestHistorical("2330","台股",CLOCK.instant(),date)).isEmpty();
+        jdbc.update("UPDATE stock_dividend_fetch_observation SET status='COMPLETE',complete=true");
+        assertThat(old.findLatestComplete("2330","台股",CLOCK.instant(),date,date.plusDays(45))).isEmpty();
+    }
+    @Test void enrichMissingSwallowsFailureSoProjectionCanAdvance(){
+        var enrichment=org.mockito.Mockito.mock(DividendCashEnrichmentService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"enrichment",enrichment);
+        org.mockito.Mockito.doThrow(new IllegalStateException("fixture")).when(enrichment).enrich("2330","台股",CLOCK.instant());
+        assertThatCode(()->service.enrichMissing("2330","台股")).doesNotThrowAnyException();
+        org.mockito.Mockito.verify(enrichment).enrich("2330","台股",CLOCK.instant());
+    }
 }

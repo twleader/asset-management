@@ -94,7 +94,7 @@ class FubonApiInfoBffControllerTest {
             Map.entry("marketdata.rest_client.stock.technical.kdj", List.of("0 40 13 * * MON-FRI", "0 * 9-13 * * MON-FRI")),
             Map.entry("marketdata.rest_client.stock.technical.macd", List.of("0 40 13 * * MON-FRI", "0 * 9-13 * * MON-FRI")),
             Map.entry("marketdata.rest_client.stock.technical.bb", List.of("0 40 13 * * MON-FRI", "0 * 9-13 * * MON-FRI")),
-            Map.entry("marketdata.rest_client.stock.corporate_actions.dividends", List.of("0 0 9 * * MON-FRI", "0 30 13 * * MON-FRI")),
+            Map.entry("marketdata.rest_client.stock.corporate_actions.dividends", List.of("0 0 9 * * *", "0 30 13 * * *")),
             Map.entry("marketdata.rest_client.stock.ownership.etf_holdings", List.of("0 50 8 * * MON-FRI", "0 30 15 * * MON-FRI"))
     );
 
@@ -270,7 +270,7 @@ class FubonApiInfoBffControllerTest {
         var dividends = apis().stream().filter(api -> api.sdkReference().endsWith("corporate_actions.dividends")).findFirst().orElseThrow();
         assertThat(dividends.connected()).isTrue();
         assertThat(dividends.description()).contains("PARTIAL", "現金股利", "未包含減資", "未核實配股金額");
-        assertThat(dividends.consumer()).contains("POST /internal/dividend/fubon-sync");
+        assertThat(dividends.consumer()).contains("POST /internal/dividend/fubon-sync", "每天 09:00／13:30", "休市日也執行");
         var capital = apis().stream().filter(api -> api.sdkReference().endsWith("corporate_actions.capital_changes")).findFirst().orElseThrow();
         assertThat(capital.connected()).isFalse(); assertThat(capital.httpEndpoint()).isEmpty();
     }
