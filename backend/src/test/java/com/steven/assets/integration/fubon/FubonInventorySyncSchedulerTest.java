@@ -113,8 +113,7 @@ class FubonInventorySyncSchedulerTest {
         });
         server.start();
         try {
-            MarketDataService realCalendar = new MarketDataService(
-                    new com.steven.assets.integration.marketdata.MarketDataReadHttpAdapter("http://127.0.0.1:" + server.getAddress().getPort()), null, null);
+            MarketDataService realCalendar = calendarBackedBy(server);
             FubonConfigState config = config(FubonConfigState.State.READY);
             FubonInventorySyncService sync = mock(FubonInventorySyncService.class);
 
@@ -129,7 +128,8 @@ class FubonInventorySyncSchedulerTest {
             verify(sync, never()).syncScheduledAfterCalendar(dgpaHoliday);
 
             responseBody.set("{}");
-            new FubonInventorySyncScheduler(config, realCalendar, sync,
+            // 當年度成功結果會被快取沿用，須用全新實例才能代表「從未成功載入行事曆」。
+            new FubonInventorySyncScheduler(config, calendarBackedBy(server), sync,
                     Clock.fixed(Instant.parse("2027-01-05T04:00:00Z"), ZoneOffset.UTC))
                     .scheduledInventorySync();
             verify(sync, never()).syncScheduledAfterCalendar(unknownDay);
@@ -161,6 +161,11 @@ class FubonInventorySyncSchedulerTest {
 
         verify(calendar).isTwTradingDayKnown(TODAY);
         verify(sync).syncScheduledAfterCalendar(TODAY);
+    }
+
+    private MarketDataService calendarBackedBy(HttpServer server) {
+        return new MarketDataService(
+                new com.steven.assets.integration.marketdata.MarketDataReadHttpAdapter("http://127.0.0.1:" + server.getAddress().getPort()), null, null);
     }
 
     private FubonConfigState config(FubonConfigState.State state) {
