@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.steven.assets.externalmaterials.model.DividendDates;
 import com.steven.assets.externalmaterials.model.marketdata.EtfNavData;
+import com.steven.assets.externalmaterials.model.marketdata.StockMarketData.DatedClose;
 import com.steven.assets.externalmaterials.service.port.FubonNormalizedQuotePort;
 import com.steven.assets.externalmaterials.service.port.MarketDataTransportPort;
 import com.steven.assets.externalmaterials.service.port.MarketDataTransportPort.TextResponse;
@@ -270,10 +271,13 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
                 "TaiwanStockDividendResult", "stock_and_cache_dividend");
     }
 
+    private static final int CLOSE_LOOKBACK_DAYS = 14;
+
     private Optional<DividendRateResult> getFinMindFromDataset(
             String stockCode, String dataset, String dividendField) {
         try {
-            String startDate = LocalDate.now().minusYears(4).toString();
+            LocalDate today = LocalDate.ofInstant(clock.instant(), MarketClock.TW_ZONE);
+            LocalDate startDate = today.minusYears(4);
             String url = "https://api.finmindtrade.com/api/v4/data?dataset=" + dataset
                     + "&data_id=" + stockCode + "&start_date=" + startDate;
             TextResponse resp = transport.getFinMind(url, Duration.ofSeconds(10));
@@ -283,6 +287,12 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
             }
             JsonNode data = mapper.readTree(resp.body()).path("data");
             if (!data.isArray() || data.isEmpty()) return Optional.empty();
+
+            // 多取 14 天，讓起始日前後的分割也有前一筆收盤可比；沒有收盤價就無從換算，改走下一個來源
+            List<DatedClose> closes = store.findDatedClosesSince(
+                    stockCode, "台股", startDate.minusDays(CLOSE_LOOKBACK_DAYS));
+            if (closes.isEmpty()) return Optional.empty();
+            DividendSplitAdjustment splits = DividendSplitAdjustment.fromCloses(closes);
 
             java.util.Map<Integer, Double> annualDividend = new java.util.TreeMap<>();
             for (JsonNode item : data) {
@@ -299,11 +309,14 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
                     cash = item.path("stock_and_cache_dividend").asDouble(0);
                 }
                 if (cash <= 0) continue;
-                annualDividend.merge(year, cash, Double::sum);
+                // TaiwanStockDividendResult 沒有此欄，其 date 即除息日
+                LocalDate exDate = parseIsoDateOrNull(item.path("CashExDividendTradingDate").asText("").trim());
+                if (exDate == null) exDate = parseIsoDateOrNull(dateStr.trim());
+                if (exDate == null) continue;
+                annualDividend.merge(year, splits.toCurrentBasis(cash, exDate), Double::sum);
             }
             if (annualDividend.isEmpty()) return Optional.empty();
-            int currentYear = LocalDate.now().getYear();
-            annualDividend.remove(currentYear);
+            annualDividend.remove(today.getYear());
             if (annualDividend.isEmpty()) return Optional.empty();
             List<Double> yearlyDividends = new ArrayList<>(annualDividend.values());
             int fromIdx = Math.max(0, yearlyDividends.size() - 3);
@@ -312,9 +325,7 @@ public class MarketDataFetchService implements TaiwanHolidaySourcePort {
             if (avgAnnualDividend <= 0) return Optional.empty();
 
             // 分母：歷史表最近一筆收盤價（簡化：不再走即時 API，避免雙倍依賴）
-            double price = store.findRecentClose(stockCode, "台股")
-                    .map(BigDecimal::doubleValue).orElse(0.0);
-            if (price <= 0) return Optional.empty();
+            double price = closes.getLast().close().doubleValue();
 
             double yieldRate = avgAnnualDividend / price;
             BigDecimal rate = BigDecimal.valueOf(yieldRate).setScale(6, RoundingMode.HALF_UP);
