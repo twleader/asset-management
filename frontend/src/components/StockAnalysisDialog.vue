@@ -173,19 +173,25 @@
                 <span class="dividend-decimal" :title="dividendRawValue(row.stockDividend)">{{ formatDividendDecimal(row.stockDividend) }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="現金殖利率" width="110" align="right">
+            <el-table-column label="現金殖利率" width="150" align="right">
               <template #default="{ row }">
                 <span v-if="row.yieldPct != null" :title="`${dividendRawValue(row.yieldPct)}%`">
                   {{ formatDividendDecimal(row.yieldPct) }}%
                 </span>
+                <span v-else-if="row.estimatedYieldPct != null" class="dividend-estimate" :title="dividendEstimateTitle(row)">
+                  {{ formatDividendDecimal(row.estimatedYieldPct) }}%<el-tag size="small" type="info">預估</el-tag>
+                </span>
                 <span v-else style="color:#94a3b8">—</span>
               </template>
             </el-table-column>
-            <el-table-column label="除息日昨收價" width="120" align="right">
+            <el-table-column label="除息日昨收價" width="140" align="right">
               <template #default="{ row }">
                 <span v-if="row.isYearSummary" style="color:#94a3b8">—</span>
                 <span v-else-if="row.previousClose != null" :title="dividendRawValue(row.previousClose)">
                   ${{ formatDividendDecimal(row.previousClose) }}
+                </span>
+                <span v-else-if="row.estimatedPreviousClose != null" class="dividend-estimate" :title="dividendEstimateTitle(row)">
+                  ${{ formatDividendDecimal(row.estimatedPreviousClose) }}<el-tag size="small" type="info">預估</el-tag>
                 </span>
                 <span v-else style="color:#94a3b8">—</span>
               </template>
@@ -715,6 +721,11 @@ function formatDividendDecimal(value) {
 
 function dividendRawValue(value) {
   return value == null || value === '' ? '—' : String(value)
+}
+
+function dividendEstimateTitle(row) {
+  const basis = row.isYearSummary ? '最近' : ` ${row.estimatedPriceDate} `
+  return `以${basis}收盤價估算，除息後以實際昨收價為準`
 }
 
 function dividendQualityLabel(quality) {
@@ -1356,6 +1367,7 @@ const chartOption = computed(() => {
 .analysis-loading { display:flex;flex-direction:column;align-items:center;gap:12px;padding:60px 0;color:#64748b;font-size:14px }
 .analysis-empty   { text-align:center;padding:60px 0;color:#94a3b8;font-size:14px }
 .dividend-decimal { display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle }
+.dividend-estimate { display:inline-flex;align-items:center;gap:4px;white-space:nowrap }
 .dividend-history-meta { margin-bottom:8px;color:#64748b;font-size:12px }
 .dividend-evidence-cell { display:flex;align-items:center;gap:6px;min-width:0 }
 .dividend-evidence-cell :deep(.el-tag) { flex-shrink:0 }

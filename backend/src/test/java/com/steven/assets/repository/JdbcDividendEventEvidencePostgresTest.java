@@ -129,4 +129,24 @@ class JdbcDividendEventEvidencePostgresTest {
         }
         return List.copyOf(sessions);
     }
+
+    @Test
+    void etfDistributionSourceNeverChangesRadarEvidence() {
+        Instant observed = Instant.parse("2026-09-10T01:00:00Z");
+        seed(1L, 11L, "0056", "台股", "TW_PROVIDER", LocalDate.of(2026, 9, 16),
+                new BigDecimal("1.23"), observed);
+        seed(2L, 12L, "0056", "台股", "EXCHANGE_ETF_DISTRIBUTION", LocalDate.of(2026, 9, 15),
+                new BigDecimal("9.99"), observed.plusSeconds(60));
+        seed(3L, 13L, "0050", "台股", "EXCHANGE_ETF_DISTRIBUTION", LocalDate.of(2026, 9, 15),
+                new BigDecimal("9.99"), observed);
+        Instant decision = Instant.parse("2026-09-12T06:00:00Z");
+        var repository = new JdbcDividendEventEvidenceRepository(jdbc);
+        var sessions = sessionsAfter(LocalDate.of(2026, 9, 12));
+
+        var resolution = repository.resolve("0056", "台股", decision, sessions);
+        assertThat(resolution.provider()).isEqualTo("TW_PROVIDER");
+        assertThat(resolution.nextEvent().cashDividend()).isEqualByComparingTo("1.23");
+        assertThat(repository.resolve("0050", "台股", decision, sessions).status())
+                .isEqualTo(DividendEventEvidenceResolver.Status.MISSING);
+    }
 }

@@ -20,7 +20,10 @@ public class CanonicalDividendProjectionPoller {
     @Scheduled(fixedDelay=60000) public synchronized void poll(){
         if(!enabled||System.currentTimeMillis()<retryAfter)return;
         try{var batch=repository.observationsAfter(watermark,100);for(var key:batch.keys()){
-            var preview=service.preview(key.code(),key.market());service.apply(key.code(),key.market(),preview.planToken());
+            var preview=service.preview(key.code(),key.market());
+            var applied=service.apply(key.code(),key.market(),preview.planToken());
+            // 有變更時已由 commit 後補算，不重複執行。
+            if(applied.changedRows()==0)service.enrichMissing(key.code(),key.market());
         }watermark=batch.throughId();retryAfter=0;}
         catch(RuntimeException e){retryAfter=System.currentTimeMillis()+120000;log.warn("股利資料投影暫停，水位保留以供重試：{}",e.getClass().getSimpleName());}
     }

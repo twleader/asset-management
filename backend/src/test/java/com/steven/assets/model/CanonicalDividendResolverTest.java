@@ -186,4 +186,71 @@ class CanonicalDividendResolverTest {
         assertThat(CanonicalDividendResolver.exact(n(".1234567890123456789"))).isFalse();
         assertThat(CanonicalDividendResolver.key(KEY,d("2026-03-17"))).hasSize(64);
     }
+
+    static final String TWSE="TWSE_TWT48U_ALL+TPEX_EXRIGHT_PREPOST",FINMIND="FinMind[TaiwanStockDividend]";
+    static Component paid(String id,String date,String cash,String stock,String pay){return new Component(id,2026,d(date),n(stock)!=null&&n(stock).signum()>0?d(date):null,n(cash),n(stock),d(pay),null,null);}
+    static Evidence etf(long id,Component... parts){return new Evidence(id,id,ETF_DISTRIBUTION_PROVIDER,2,"NOMINAL_PER_EX_DATE",false,"PARTIAL",false,d("2025-01-01"),d("2027-12-31"),NOW.minusSeconds(100-id),null,"etf"+id,List.of(parts));}
+    static Evidence futureFubon(String date,String cash,String stock){return new Evidence(1,1,"FUBON_SDK",2,"NOMINAL_PER_EX_DATE",true,"PARTIAL",false,TODAY,TODAY.plusDays(90),NOW.minusSeconds(99),null,"sdk",List.of(component("FUBON_SDK:day",date,cash,stock)));}
+    static Day only(Key key,boolean display,Evidence... events){var days=CanonicalDividendResolver.resolve(new Facts(key,List.of(events),List.of()),NOW,TODAY,display).days();assertThat(days).hasSize(1);return days.getFirst();}
+    @Test void finMindSuppliesPaymentDateWithoutReplacingExchangeIdentityOrAmount(){
+        var day=only(KEY,false,evidence(1,TWSE,component("TWSE:day","2026-10-21","1.5","0")),evidence(2,FINMIND,paid("FINMIND_PRIMARY_DATE:x","2026-10-21","1.50","0","2026-11-11")));
+        assertThat(day.cashPayment()).isEqualTo(d("2026-11-11"));assertThat(day.reason()).isEqualTo("現金發放日依"+FINMIND+"補充");
+        assertThat(day.source()).isEqualTo(TWSE);assertThat(day.snapshotId()).isEqualTo(1);assertThat(day.observationId()).isEqualTo(1);
+        assertThat(day.cash()).isEqualByComparingTo("1.5");assertThat(day.resolution()).isEqualTo("RESOLVED");
+    }
+    @Test void etfAnnouncementWithoutAmountSuppliesFutureFubonPayment(){
+        var day=only(new Key("0056","台股"),true,futureFubon("2026-11-20","1.72","0"),etf(2,paid("e","2026-11-20",null,null,"2026-12-15")));
+        assertThat(day.cashPayment()).isEqualTo(d("2026-12-15"));assertThat(day.cash()).isEqualByComparingTo("1.72");
+        assertThat(day.source()).isEqualTo("FUBON_SDK");assertThat(day.resolution()).isEqualTo("FUTURE_PARTIAL");
+        assertThat(day.reason()).isEqualTo("現金發放日依EXCHANGE_ETF_DISTRIBUTION補充；已公告配息估算，尚未證明未來期間或全年資料完整");
+        var withStock=only(KEY,true,futureFubon("2026-11-20","1.72",".1"),etf(2,paid("e","2026-11-20",null,null,"2026-12-15")));
+        assertThat(withStock.reason()).endsWith("完整；股票發放日未提供");
+    }
+    @Test void differentAmountsOrInvalidPaymentDateLeaveResultUntouched(){
+        var twse=evidence(1,TWSE,component("TWSE:day","2026-10-21","1.5","0"));var plain=only(KEY,false,twse);
+        assertThat(plain.cashPayment()).isNull();
+        assertThat(only(KEY,false,twse,evidence(2,FINMIND,paid("FINMIND_PRIMARY_DATE:x","2026-10-21","1.6","0","2026-11-11")))).isEqualTo(plain);
+        assertThat(only(KEY,false,twse,evidence(2,FINMIND,paid("FINMIND_PRIMARY_DATE:x","2026-10-21","1.5",".1","2026-11-11")))).isEqualTo(plain);
+        assertThat(only(KEY,false,twse,etf(2,paid("e","2026-10-21","1.6",null,"2026-11-11")))).isEqualTo(plain);
+        assertThat(only(KEY,false,twse,etf(2,paid("e","2026-10-21",null,null,"2026-10-20")))).isEqualTo(plain);
+    }
+    @Test void contradictoryPaymentsStayBlankAndAgreeingSourcesNameTheHighestRank(){
+        var twse=evidence(1,TWSE,component("TWSE:day","2026-10-21","1.5","0"));
+        var finMind=evidence(2,FINMIND,paid("FINMIND_PRIMARY_DATE:x","2026-10-21","1.5","0","2026-11-11"));
+        var conflict=only(KEY,false,twse,finMind,etf(3,paid("e","2026-10-21","1.5",null,"2026-11-12")));
+        assertThat(conflict.cashPayment()).isNull();assertThat(conflict.reason()).isEqualTo("各來源現金發放日不一致，未採用");assertThat(conflict.cash()).isEqualByComparingTo("1.5");
+        assertThat(only(KEY,false,twse,finMind,etf(3,paid("e","2026-10-21","1.5",null,"2026-11-11"))).reason()).isEqualTo("現金發放日依"+FINMIND+"補充");
+    }
+    @Test void onlyLatestEtfObservationKnownAtDecisionTimeIsUsed(){
+        var twse=evidence(1,TWSE,component("TWSE:day","2026-10-21","1.5","0"));
+        var old=etf(2,paid("e","2026-10-21","1.5",null,"2026-11-11"));
+        assertThat(only(KEY,false,twse,old,etf(3)).cashPayment()).isNull();
+        var late=new Evidence(4,4,old.provider(),2,old.basis(),false,"PARTIAL",false,old.scopeFrom(),old.scopeTo(),NOW.plusSeconds(1),null,"late",List.of());
+        assertThat(only(KEY,false,twse,old,late).cashPayment()).isEqualTo(d("2026-11-11"));
+    }
+    @Test void existingOrPartiallyKnownPaymentIsNeverSupplemented(){
+        var etf=etf(3,paid("e","2026-10-21",null,null,"2026-11-12"));
+        assertThat(only(KEY,false,evidence(1,FINMIND,paid("FINMIND_PRIMARY_DATE:x","2026-10-21","1.5","0","2026-11-11")),etf).cashPayment()).isEqualTo(d("2026-11-11"));
+        var partial=evidence(1,FINMIND,paid("FINMIND_PRIMARY_ID:a","2026-10-21","1","0","2026-11-11"),paid("FINMIND_PRIMARY_ID:b","2026-10-21",".5","0",null));
+        assertThat(only(KEY,false,partial,etf)).isEqualTo(only(KEY,false,partial));
+    }
+    @Test void etfEvidenceAloneCreatesNoDateAndUsIsNeverSupplemented(){
+        var past=etf(2,paid("e","2026-10-21","1.5",null,"2026-11-11"),paid("f","2026-11-20",null,null,"2026-12-15"));
+        for(boolean display:new boolean[]{true,false})assertThat(CanonicalDividendResolver.resolve(new Facts(KEY,List.of(past),List.of()),NOW,TODAY,display).days()).isEmpty();
+        var us=new Key("AAPL","美股");
+        var calendar=evidence(1,"NASDAQ_DIVIDEND_CALENDAR",component("NASDAQ_CALENDAR:x","2026-10-21","1.5","0"));
+        var day=only(us,false,calendar,evidence(2,"NASDAQ.stocks",paid("NASDAQ:x","2026-10-21","1.5","0","2026-11-11")),past);
+        assertThat(day.cashPayment()).isNull();assertThat(day).isEqualTo(only(us,false,calendar));
+    }
+    @Test void supplementedPaymentPrecedesLegacyConfirmationAndReplaysIdentically(){
+        var key=new Key("00878","台股");String date="2026-08-18",pay="2026-09-11";
+        var evidence=List.of(primary(date,"1.01","0",null),etf(2,paid("e",date,null,null,pay)));
+        var cancelled=legacyRow(2,"CANCELLED",date,"1.01","0",pay,null,null);
+        var first=CanonicalDividendResolver.resolve(new Facts(key,evidence,List.of(legacyRow(1,"ACTIVE",date,"1.01",null,pay,null,null),cancelled)),NOW,TODAY,false).days();
+        assertThat(first).singleElement().satisfies(day->{assertThat(day.cashPayment()).isEqualTo(d(pay));
+            assertThat(day.reason()).isEqualTo("現金發放日依EXCHANGE_ETF_DISTRIBUTION補充；保留既有ACTIVE現金，依完整主表確認股票股利為零");});
+        var day=first.getFirst();
+        var written=new Current(3,2026,day.date(),null,day.cash(),day.stock(),day.cashPayment(),null,day.source(),day.eventKey(),"ACTIVE",day.date(),day.snapshotId(),day.resolution(),day.reason(),null,null,null,"new");
+        assertThat(CanonicalDividendResolver.resolve(new Facts(key,evidence,List.of(cancelled,written)),NOW,TODAY,false).days()).isEqualTo(first);
+    }
 }

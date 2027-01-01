@@ -76,7 +76,7 @@ class DividendCashEnrichmentPostgresTest {
     @Test void springProxyRunsLocalReadsAndWriteInRealNewTransaction() {
         LocalDate ex=LocalDate.of(2026,9,15);
         var calendar=context.getBean(MarketDataService.class);
-        when(calendar.isTradingDayCachedOnly(anyString(),any())).thenReturn(Optional.of(true));
+        when(calendar.getTwHolidays(2026)).thenReturn(Map.of("2026-01-01","元旦"));
         var prices=context.getBean(StockPriceHistoryRepository.class);
         when(prices.findByStockCodeAndMarketAndTradingDateBetweenOrderByTradingDateAsc(any(),any(),any(),any())).thenAnswer(inv->{
             assertTrue(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());

@@ -24,11 +24,11 @@ class SchedulePublicBffControllerTest {
     }
 
     @Test
-    @DisplayName("排程清單完整列出 38 個業務、45 個外部行情與 1 個 BFF 閘道觀測工作")
+    @DisplayName("排程清單完整列出 38 個業務、46 個外部行情與 1 個 BFF 閘道觀測工作")
     void 項目數正確() {
-        assertThat(jobs()).hasSize(84);
+        assertThat(jobs()).hasSize(85);
         assertThat(jobs()).filteredOn(j -> "業務服務".equals(j.service())).hasSize(38);
-        assertThat(jobs()).filteredOn(j -> "外部行情服務".equals(j.service())).hasSize(45);
+        assertThat(jobs()).filteredOn(j -> "外部行情服務".equals(j.service())).hasSize(46);
         assertThat(jobs()).filteredOn(j -> "BFF 閘道觀測服務".equals(j.service())).hasSize(1);
     }
 
@@ -75,6 +75,17 @@ class SchedulePublicBffControllerTest {
             assertThat(job.service()).isEqualTo("外部行情服務");
             assertThat(job.cron()).isEqualTo("fixedDelay=60000");
             assertThat(job.description()).contains("DividendPersister.retryPendingQuota", "2000", "24小時", "最多10股", "零HTTP/DB", "不新增投資");
+        });
+    }
+
+    @Test void etfDistributionSyncRunsDailyAndOnlySuppliesPaymentDates() {
+        assertThat(jobs()).filteredOn(j -> "證交所 ETF 收益分配發放日同步".equals(j.name())).singleElement().satisfies(job -> {
+            assertThat(job.service()).isEqualTo("外部行情服務");
+            assertThat(job.category()).isEqualTo("股利");
+            assertThat(job.schedule()).isEqualTo("每天 17:20");
+            assertThat(job.cron()).isEqualTo("0 20 17 * * *");
+            assertThat(job.zone()).isEqualTo("Asia/Taipei");
+            assertThat(job.description()).contains("整批", "啟動後", "發放日", "不改變金額");
         });
     }
 
@@ -426,7 +437,8 @@ class SchedulePublicBffControllerTest {
     void 新市場資料工作依服務歸屬及真實節拍登錄() {
         assertThat(jobs()).filteredOn(j -> "富邦除權息現金股利證據同步".equals(j.name())).singleElement().satisfies(job -> {
             assertThat(job.service()).isEqualTo("外部行情服務"); assertThat(job.category()).isEqualTo("股利");
-            assertThat(job.cron()).isEqualTo("0 0 9 * * MON-FRI；0 30 13 * * MON-FRI");
+            assertThat(job.cron()).isEqualTo("0 0 9 * * *；0 30 13 * * *");
+            assertThat(job.schedule()).isEqualTo("每天 09:00／13:30"); assertThat(job.zone()).isEqualTo("Asia/Taipei");
             assertThat(job.description()).contains("雷達交集", "PARTIAL", "未包含減資", "未核實配股金額");
         });
         assertThat(jobs()).filteredOn(j -> "富邦個股即時推播訂閱更新".equals(j.name())).singleElement().satisfies(job -> {

@@ -14778,3 +14778,12 @@ D-243 只改 SRPP 規則文件，`model_inputs.json` 與 `execution_policy.py` �
 ### Task 729　台股配息率還原股票分割
 
 FinMind 每股配息在按年平均前換算為目前的股數基準，設計細節見「配息率（殖利率）查詢與計算」段落。新增 `DividendSplitAdjustment` 與 `StockSourceQuery.findDatedClosesSince`，不改 API、資料表與 9090 契約。owner 1 的 2026-12-31 與 2027-01-01 兩筆快照以既有 `PATCH /api/snapshots/{id}/dividend-rates` 更正 0050。
+
+### Task 730　補齊台股股利資料
+
+- **富邦股利：** `FubonDividendEvidenceSyncService` 改為每天執行，改用 `FubonMarketRunGate.reasonForHistoricalRead`，不再檢查交易日曆。本段取代 Requirement 131／Task 396 段落的週一至週五 cron 與交易日閘門。
+- **ETF 分配收益：** `TwseEtfDistributionClient` 一次取得整批公告，`EtfDistributionSyncService` 與 `collectAllStockCodes` 的台股代號取交集後，經既有 `DividendEvidencePort` 保存。provider 為 `EXCHANGE_ETF_DISTRIBUTION`，固定 PARTIAL 且 `dateGroupsComplete=false`。名稱刻意不含 TWSE 或 TPEX，因為既有查詢以這兩個字樣判定最高權威。
+- **隔離：** 舊投影查詢、雷達配息證據查詢與 `CanonicalDividendResolver` 的日期候選都排除此 provider。
+- **發放日補充：** 這是 Task 552「單一來源日期組」的具名例外，只限台股現金發放日。規則放在 `CanonicalDividendResolver`，由投影與未來事件的展示共用。相異日期超過一個就不採用。
+- **昨收價：** 投影更新只在日期或金額改變時清空昨收價、殖利率與填息天數。`DividendCashEnrichmentService` 改用可涵蓋過去年度的假日表，假日表在取得 advisory lock 前載入。`CanonicalDividendProjectionPoller` 在沒有變更的股票上也會補算缺值。
+- **預估值：** `DividendHistoryService` 以 `stock_price_history` 的最近完成收盤價計算，放在 `estimatedPreviousClose`、`estimatedYieldPct` 與 `estimatedPriceDate`。既有實際值欄位的語意不變，BFF 重建 9090 回應時不帶這些欄位。

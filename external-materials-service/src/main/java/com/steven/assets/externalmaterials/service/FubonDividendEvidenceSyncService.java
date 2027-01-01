@@ -30,13 +30,14 @@ public class FubonDividendEvidenceSyncService {
         this.enabled = enabled; this.gate = gate; this.radar = radar; this.client = client;
         this.store = store; this.clock = clock;
     }
-    @Scheduled(cron = "0 0 9 * * MON-FRI", zone = "Asia/Taipei")
-    @Scheduled(cron = "0 30 13 * * MON-FRI", zone = "Asia/Taipei")
+    @Scheduled(cron = "0 0 9 * * *", zone = "Asia/Taipei")
+    @Scheduled(cron = "0 30 13 * * *", zone = "Asia/Taipei")
     public void scheduled() { lastResult = sync(false); }
     public Result lastResult() { return lastResult; }
 
     public Result sync(boolean dryRun) {
-        String reason = gate.reason(enabled, "DIVIDEND_SYNC_DISABLED", false);
+        // 公告可能在休市日更新，因此不檢查交易日曆。
+        String reason = gate.reasonForHistoricalRead(enabled, "DIVIDEND_SYNC_DISABLED");
         if (reason != null) return result(reason, dryRun, reason, 0, 0, 0, 0);
         if (!inFlight.compareAndSet(false, true)) return result("IN_FLIGHT", dryRun, "IN_FLIGHT", 0, 0, 0, 0);
         try { return perform(dryRun); }

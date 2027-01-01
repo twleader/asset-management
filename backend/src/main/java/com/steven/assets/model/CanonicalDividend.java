@@ -8,6 +8,8 @@ import java.util.List;
 /** Persisted public market facts and deterministic reconciliation values. */
 public final class CanonicalDividend {
     private CanonicalDividend() {}
+    /** 證交所 ETF 收益分配；只供補充現金發放日，不得成為日期或金額來源。 */
+    public static final String ETF_DISTRIBUTION_PROVIDER = "EXCHANGE_ETF_DISTRIBUTION";
     public record Key(String code, String market) {}
     public record Component(String id, Integer year, LocalDate cashDate, LocalDate stockDate,
                             BigDecimal cash, BigDecimal stock, LocalDate cashPayment,

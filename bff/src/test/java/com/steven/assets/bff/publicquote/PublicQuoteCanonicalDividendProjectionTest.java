@@ -22,8 +22,9 @@ class PublicQuoteCanonicalDividendProjectionTest {
                 """.replace("2330",code).replace("台股",marketName)))).build();
         String json="""
                 {"stockCode":"2330","market":"台股","source":"FinMind[TaiwanStockDividend]","message":null,
-                 "quality":"QUALITY","annualSummaries":[],"rows":[{"year":2026,"cashDividend":6.00003573,
-                 "stockDividend":0,"exDividendDate":"2026-03-17","previousClose":100,"yieldPct":99,"quality":"QUALITY",
+                 "quality":"QUALITY","annualSummaries":[{"year":2026,"cashDividend":6.00003573,"estimatedYieldPct":7.654321}],"rows":[{"year":2026,"cashDividend":6.00003573,
+                 "stockDividend":0,"exDividendDate":"2026-03-17","previousClose":100,"yieldPct":99,
+                 "estimatedPreviousClose":78.9,"estimatedYieldPct":7.6543,"estimatedPriceDate":"2026-03-16","quality":"QUALITY",
                  "reason":"internal provenance","source":"FinMind[TaiwanStockDividend]","observedAt":"2026-11-05T00:00:00Z"}]}
                 """.replace("QUALITY",quality).replace("2330",code).replace("台股",marketName)
                         .replace("6.00003573",cash).replace("\"previousClose\":100","\"previousClose\":"+previousClose);
@@ -41,6 +42,13 @@ class PublicQuoteCanonicalDividendProjectionTest {
         assertThat(names).containsExactlyInAnyOrder("stockCode","market","source","message","rows","annualSummaries");
         for(String field:List.of("quality","reason","observedAt","sourceSnapshotId"))assertThat(json.path("rows").get(0).has(field)).isFalse();
         assertThat(quote.dividendHistory().annualSummaries()).singleElement().satisfies(year->assertThat(year.cashDividend()).isEqualByComparingTo("6.00003573"));
+    }
+    @Test void publicQuoteJsonNeverExposesEstimatedDividendFields() throws Exception {
+        var mapper=new ObjectMapper().findAndRegisterModules();
+        var json=mapper.valueToTree(read("RESOLVED"));
+        assertThat(json.path("dividendHistory").path("rows")).hasSize(1);
+        assertThat(json.path("dividendHistory").path("annualSummaries")).hasSize(1);
+        assertThat(json.toString()).doesNotContainIgnoringCase("estimated").doesNotContain("7.654321");
     }
     @Test void unresolvedLegacyAndFuturePartialAreNotPublishedAsFinancialRowsOrZeroSummaries(){
         for(String quality:List.of("UNRESOLVED","LEGACY","FUTURE_PARTIAL")){
