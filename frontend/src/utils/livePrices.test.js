@@ -783,8 +783,8 @@ test('Dashboard KPI and category use the BFF cash summary even when broker quote
   assert.deepEqual(pieValues(), [['美股', 25]])
 })
 
-// Task 682：趨勢圖例直接讀 BFF 最新列（已含確認出借），說明只依該列 lentValue／lentWarning。
-test('Dashboard trend legend reads the BFF latest row with lending and the note follows only that row', () => {
+// Task 682、728：趨勢圖例直接讀 BFF 選取列（已含確認出借），說明只依該列 lentValue／lentWarning。
+test('Dashboard trend legend and lending note both follow the selected BFF row', () => {
   const hoveredHistoryDate = ref(null)
   const latest = ref({ id: 15, snapshotDate: today })
   const lentRow = { id: 15, snapshotDate: today, totalAssets: 4200, totalDeposit: 200, totalFundValue: 300,
@@ -814,6 +814,12 @@ test('Dashboard trend legend reads the BFF latest row with lending and the note 
   assert.equal(note(), null)
   trendPayload.value = { history: [] }
   assert.equal(note(), null)
+  trendPayload.value = { history: [{ id: 14, snapshotDate: yesterday, lentValue: 300 }, lentRow] }
+  assert.deepEqual(note(), { lentValue: 400 })
+  hoveredHistoryDate.value = yesterday
+  assert.deepEqual(note(), { lentValue: 300 })
+  trendPayload.value = { history: [{ id: 14, snapshotDate: yesterday, lentWarning: true }, lentRow] }
+  assert.deepEqual(note(), { warning: true })
 })
 
 // 真 SFC、真面板 loader，僅替換時鐘與兩個 GET 邊界。台美英沿用管理頁的合成金額。

@@ -20,10 +20,12 @@ import static com.steven.assets.bff.common.LentTrendFixture.DETAIL;
 import static com.steven.assets.bff.common.LentTrendFixture.HISTORY;
 import static com.steven.assets.bff.common.LentTrendFixture.LENT;
 import static com.steven.assets.bff.common.LentTrendFixture.LIVE;
+import static com.steven.assets.bff.common.LentTrendFixture.OLD_DETAIL;
+import static com.steven.assets.bff.common.LentTrendFixture.OLD_LENT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** Task 682：儀表板趨勢最新列與歷年資產共用同一出借補計。 */
+/** Task 682、728：儀表板趨勢各列與歷年資產共用同一出借補計。 */
 class DashboardTrendLentTest {
     private final LentTrendFixture f = new LentTrendFixture();
 
@@ -46,7 +48,7 @@ class DashboardTrendLentTest {
     void latestRowIncludesConfirmedLoanAndSkipsLiveOverlay() {
         var result = trend();
         assertThat(result.warnings()).isEmpty();
-        assertThat(f.calls).containsExactlyInAnyOrder(HISTORY, LENT, DETAIL, LIVE);
+        assertThat(f.calls).containsExactlyInAnyOrder(HISTORY, LENT, DETAIL, OLD_LENT, LIVE);
         var rows = history(result);
         var latest = rows.getLast();
         assertThat(amount(latest, "totalAssets")).isEqualByComparingTo("4200");
@@ -59,6 +61,40 @@ class DashboardTrendLentTest {
         assertThat(amount(latest, "increase")).isEqualByComparingTo("200");
         assertThat(latest).doesNotContainKey("lentWarning");
         assertThat(rows.getFirst()).doesNotContainKey("lentValue");
+    }
+
+    @Test
+    void everyLentRowIsIncludedWithoutAFalseIncrease() {
+        f.addOldLentRow(14, "2020-01-01");
+        var result = trend();
+        assertThat(result.warnings()).isEmpty();
+        assertThat(history(result)).allSatisfy(row -> {
+            assertThat(amount(row, "totalAssets")).isEqualByComparingTo("4200");
+            assertThat(amount(row, "lentValue")).isEqualByComparingTo("400");
+        });
+        assertThat(amount(history(result).getLast(), "increase")).isZero();
+    }
+
+    @Test
+    void liveOverlayComparesWithTheOldRowIncludingItsLoan() {
+        f.addOldLentRow(14, "2020-01-01");
+        f.loans.put("positions", List.of());
+        var latest = history(trend()).getLast();
+        // 即時台股 99999，加存款 200、基金 300，再減前列 4200。
+        assertThat(amount(latest, "totalAssets")).isEqualByComparingTo("100499");
+        assertThat(amount(latest, "increase")).isEqualByComparingTo("96299");
+    }
+
+    @Test
+    void severalFailedRowsProduceOneWarning() {
+        f.addOldLentRow(14, "2020-01-01");
+        f.overrides.put(OLD_LENT, LentTrendFixture.failure(503));
+        var oldOnly = trend();
+        assertThat(oldOnly.warnings()).containsExactly("LENT_HOLDINGS_UNAVAILABLE");
+        assertThat(history(oldOnly).getFirst()).containsEntry("lentWarning", true);
+        assertThat(history(oldOnly).getLast()).doesNotContainKey("lentWarning");
+        f.overrides.put(LENT, LentTrendFixture.failure(503));
+        assertThat(trend().warnings()).containsExactly("LENT_HOLDINGS_UNAVAILABLE");
     }
 
     @Test
@@ -84,7 +120,7 @@ class DashboardTrendLentTest {
         var result = trend();
         var latest = history(result).getLast();
         assertThat(result.warnings()).isEmpty();
-        assertThat(f.calls).containsExactlyInAnyOrder(HISTORY, LENT, LIVE);
+        assertThat(f.calls).containsExactlyInAnyOrder(HISTORY, LENT, OLD_LENT, LIVE);
         assertThat(latest).doesNotContainKeys("lentValue", "lentWarning");
         assertThat(amount(latest, "totalTwStockValue")).isEqualByComparingTo("99999");
     }
@@ -116,7 +152,8 @@ class DashboardTrendLentTest {
     @ParameterizedTest
     @ValueSource(ints = {401, 403, 404})
     void loanAccessErrorsArePassedThrough(int code) {
-        for (String path : List.of(LENT, DETAIL)) {
+        f.addOldLentRow(14, "2020-01-01");
+        for (String path : List.of(LENT, DETAIL, OLD_LENT, OLD_DETAIL)) {
             f.overrides.clear();
             f.overrides.put(path, LentTrendFixture.failure(code));
             assertThatThrownBy(this::trend).isInstanceOfSatisfying(WebClientResponseException.class,

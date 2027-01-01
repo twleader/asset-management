@@ -146,8 +146,9 @@ class DashboardPanelServiceTest {
         assertThat(rows(trend, "history")).extracting(row -> row.get("id")).containsExactly(13, 14, 15);
         assertThat(h.requests).allSatisfy(request -> assertThat(request.url().getRawQuery()).isNull());
         assertThat(h.service.snapshots().block()).containsExactly(Map.of("id", 15, "snapshotDate", DATE));
-        // Task 682：只讀最新列的出借登錄；無出借部位時不讀 detail。
+        // Task 728：逐列讀取出借登錄；無出借部位時不讀 detail。
         assertThat(h.paths()).containsExactlyInAnyOrder("/api/snapshots/history", LENT_PATH,
+                "/api/snapshots/13/fubon-lent-holdings", "/api/snapshots/14/fubon-lent-holdings",
                 "/api/market-data/live-assets", "/api/snapshots");
     }
 
@@ -592,6 +593,10 @@ class DashboardPanelServiceTest {
             case "/api/snapshots" -> json("[{\"id\":15,\"snapshotDate\":\"" + DATE + "\"}]");
             case "/api/snapshots/15" -> json(detail(DATE));
             case LENT_PATH -> json(EMPTY_LENDING);
+            case "/api/snapshots/13/fubon-lent-holdings" ->
+                    json("{\"snapshotId\":13,\"snapshotDate\":\"2019-12-30\",\"positions\":[]}");
+            case "/api/snapshots/14/fubon-lent-holdings" ->
+                    json("{\"snapshotId\":14,\"snapshotDate\":\"2020-01-01\",\"positions\":[]}");
             case "/api/snapshots/history" -> json(history(DATE, request.url().getRawQuery() != null));
             case "/api/market-data/live-assets" -> json(live(DATE));
             case "/api/market-data/market-status" -> json("{\"twMarketOpen\":false,\"usMarketOpen\":false}");

@@ -53,6 +53,7 @@ class AssetServiceTest {
     @Mock com.steven.assets.security.TenantGuard tenantGuard;
     @Mock AssetSnapshotMutationLock snapshotMutationLock;
     @Mock SnapshotStockScopeOwnershipPort stockScopeOwnershipPort;
+    @Mock FubonLentHoldingRepository lentHoldingRepo;
     @Spy SnapshotAggregateCalculator aggregateCalculator = new SnapshotAggregateCalculator();
 
     @InjectMocks AssetService service;
@@ -451,6 +452,65 @@ class AssetServiceTest {
                         BigDecimal.ONE, BigDecimal.TEN, BigDecimal.TEN, null, null, "TWD", null, null, null, null))));
 
         verify(stockMasterService, never()).upsert(anyString(), anyString(), anyString());
+    }
+
+    // ---- 出借登錄沿用（Task 728） ----
+
+    @Test
+    void createNewerSnapshotCarriesOnlyOutstandingLoansWithTheirConfirmation() {
+        FubonLentHolding pending = lentHolding("TST1", 300, 500, 200, true);
+        FubonLentHolding returned = lentHolding("TST2", 0, 500, 0, false);
+        when(lentHoldingRepo.findBySnapshotIdOrderByStockCodeAscBrokerIdAsc(1L)).thenReturn(List.of(pending, returned));
+
+        createSnapshotAfterLatest(snapshot.getSnapshotDate().plusDays(1));
+
+        ArgumentCaptor<FubonLentHolding> carried = ArgumentCaptor.forClass(FubonLentHolding.class);
+        verify(lentHoldingRepo).save(carried.capture());
+        assertThat(carried.getValue()).isNotSameAs(pending).usingRecursiveComparison()
+                .ignoringFields("snapshotId").isEqualTo(pending);
+        assertThat(carried.getValue().getSnapshotId()).isEqualTo(2L);
+        assertThat(pending.getSnapshotId()).isEqualTo(1L);
+        // 待核對的登錄即使現股等於基準也不自動恢復。
+        assertThat(FubonLentHoldingConfirmation.resolve(carried.getValue(), 500L))
+                .isEqualTo(new FubonLentHoldingConfirmation.State(true, 500, 200, 0));
+    }
+
+    @Test
+    void carriedLoanCountsInFullOnceTheBrokerHasDeductedTheShares() {
+        FubonLentHolding carried = lentHolding("TST1", 300, 500, 200, false).carryTo(2L);
+        assertThat(FubonLentHoldingConfirmation.resolve(carried, 500L).countedLentShares()).isEqualTo(100);
+        assertThat(FubonLentHoldingConfirmation.resolve(carried, 300L))
+                .isEqualTo(new FubonLentHoldingConfirmation.State(false, 300, 0, 300));
+        assertThat(FubonLentHoldingConfirmation.resolve(carried, 400L).requiresReconfirmation()).isTrue();
+    }
+
+    @Test
+    void olderOrFirstSnapshotDoesNotReadLoans() {
+        createSnapshotAfterLatest(snapshot.getSnapshotDate().minusDays(1));
+        when(snapshotMutationLock.lockLatestForOwner(9L)).thenReturn(Optional.empty());
+        service.createSnapshot(emptyRequest(snapshot.getSnapshotDate().plusDays(1)));
+        verifyNoInteractions(lentHoldingRepo);
+    }
+
+    private void createSnapshotAfterLatest(LocalDate date) {
+        when(tenantGuard.requireCurrentUserId()).thenReturn(9L);
+        when(snapshotMutationLock.lockLatestForOwner(9L)).thenReturn(Optional.of(snapshot));
+        when(snapshotRepo.save(any(AssetSnapshot.class))).thenAnswer(call -> {
+            AssetSnapshot created = call.getArgument(0);
+            created.setId(2L);
+            return created;
+        });
+        service.createSnapshot(emptyRequest(date));
+    }
+
+    private static AssetSnapshotDto.CreateSnapshotRequest emptyRequest(LocalDate date) {
+        return new AssetSnapshotDto.CreateSnapshotRequest(date, BigDecimal.ONE, null, List.of(), List.of(), List.of());
+    }
+
+    private static FubonLentHolding lentHolding(String code, long lent, long cash, long undeducted, boolean pending) {
+        FubonLentHolding holding = new FubonLentHolding(1L, 41L, code);
+        holding.replaceConfirmation(lent, cash, undeducted, java.time.Instant.parse("2024-01-15T02:00:00Z"), 4, pending);
+        return holding;
     }
 
     // ---- recalcAllDividends ----

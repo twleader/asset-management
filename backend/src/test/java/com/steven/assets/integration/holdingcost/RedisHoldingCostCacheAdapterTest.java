@@ -126,7 +126,7 @@ class RedisHoldingCostCacheAdapterTest {
         var reader = spy(cache); var master = mock(StockRepository.class);
         when(master.findByCodeAndMarket(any(), any())).thenReturn(Optional.empty());
         var service = new AssetService(null, null, null, null, null, null, null, null, null, master, null, null, null, null,
-                null, null, null, null, null, new com.steven.assets.service.SnapshotAggregateCalculator(), null, reader);
+                null, null, null, null, null, new com.steven.assets.service.SnapshotAggregateCalculator(), null, reader, null);
         var persisted = HoldingCostSnapshot.capture(entity);
         assertThat(cache.publish(persisted)).isTrue();
         assertThat(service.getSnapshotDetail(entity).stocks().getFirst().investmentCost()).isEqualByComparingTo("20120");

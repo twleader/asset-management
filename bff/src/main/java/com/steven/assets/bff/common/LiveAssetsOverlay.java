@@ -62,34 +62,43 @@ public final class LiveAssetsOverlay {
         updateRates(history, stockValue, totalAssets);
     }
 
-    /** 出借快照換掉整列估值，不沿用無前列或分母為零時原本的變動率。 */
-    public static void updateLentRates(List<Map<String, Object>> history) {
-        Map<String, Object> latest = history.getLast();
-        latest.put("increase", null);
-        latest.put("increaseRate", null);
-        latest.put("investmentRate", null);
-        updateRates(history, toBd(latest.get("totalStockValue")), toBd(latest.get("totalAssets")));
+    /** 出借快照換掉整列估值後重算投資比例，分母為零時不沿用原值。 */
+    static void replaceInvestmentRate(Map<String, Object> row) {
+        row.put("investmentRate", null);
+        updateInvestmentRate(row, toBd(row.get("totalStockValue")), toBd(row.get("totalAssets")));
+    }
+
+    /** 以兩列最終總額重算增減，沒有前列或前列為零時不沿用原本的變動率。 */
+    static void replaceIncrease(Map<String, Object> row, Map<String, Object> previous) {
+        row.put("increase", null);
+        row.put("increaseRate", null);
+        BigDecimal totalAssets = toBd(row.get("totalAssets"));
+        if (previous != null && totalAssets != null) updateIncrease(row, previous, totalAssets);
     }
 
     private static void updateRates(List<Map<String, Object>> history, BigDecimal stockValue, BigDecimal totalAssets) {
         Map<String, Object> latest = history.getLast();
-        // 投資比例（基金 + 股票）/ 總資產
-        BigDecimal fund = toBdOr(latest.get("totalFundValue"), BigDecimal.ZERO);
+        updateInvestmentRate(latest, stockValue, totalAssets);
+        if (history.size() >= 2) updateIncrease(latest, history.get(history.size() - 2), totalAssets);
+    }
+
+    /** 投資比例（基金 + 股票）/ 總資產 */
+    private static void updateInvestmentRate(Map<String, Object> row, BigDecimal stockValue, BigDecimal totalAssets) {
+        BigDecimal fund = toBdOr(row.get("totalFundValue"), BigDecimal.ZERO);
         if (totalAssets.compareTo(BigDecimal.ZERO) > 0) {
-            latest.put("investmentRate", fund.add(stockValue)
+            row.put("investmentRate", fund.add(stockValue)
                     .divide(totalAssets, 6, RoundingMode.HALF_UP));
         }
+    }
 
-        // 增加金額 / 增幅 vs 前一筆
-        if (history.size() >= 2) {
-            BigDecimal prevTotal = toBd(history.get(history.size() - 2).get("totalAssets"));
-            if (prevTotal != null) {
-                BigDecimal increase = totalAssets.subtract(prevTotal);
-                latest.put("increase", increase);
-                if (prevTotal.compareTo(BigDecimal.ZERO) != 0) {
-                    latest.put("increaseRate", increase.divide(prevTotal, 6, RoundingMode.HALF_UP));
-                }
-            }
+    /** 增加金額 / 增幅 vs 前一筆 */
+    private static void updateIncrease(Map<String, Object> row, Map<String, Object> previous, BigDecimal totalAssets) {
+        BigDecimal prevTotal = toBd(previous.get("totalAssets"));
+        if (prevTotal == null) return;
+        BigDecimal increase = totalAssets.subtract(prevTotal);
+        row.put("increase", increase);
+        if (prevTotal.compareTo(BigDecimal.ZERO) != 0) {
+            row.put("increaseRate", increase.divide(prevTotal, 6, RoundingMode.HALF_UP));
         }
     }
 

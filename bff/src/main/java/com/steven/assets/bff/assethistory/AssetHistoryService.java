@@ -1,6 +1,6 @@
 package com.steven.assets.bff.assethistory;
 
-import com.steven.assets.bff.common.LatestLentHistory;
+import com.steven.assets.bff.common.LentHistory;
 import com.steven.assets.bff.common.LiveAssetsOverlay;
 import com.steven.assets.bff.common.SnapshotReads;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,7 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 歷年資產按基準日升冪排列，只有最後一列可套用出借快照或即時估值。 */
+/** 歷年資產按基準日升冪排列。各列加計自己的出借登錄，只有最後一列可套用即時估值。 */
 @Service
 public class AssetHistoryService {
     private final WebClient client;
@@ -34,8 +34,8 @@ public class AssetHistoryService {
         return SnapshotReads.history(client).flatMap(history -> {
             if (history.isEmpty()) return Mono.just(history);
             markLastOfYear(history);
-            return LatestLentHistory.read(client, history, optionalBudget).flatMap(values -> {
-                if (LatestLentHistory.apply(history, values)) return Mono.just(history);
+            return LentHistory.read(client, history, optionalBudget).flatMap(values -> {
+                if (LentHistory.apply(history, values)) return Mono.just(history);
                 return SnapshotReads.readMap(client.get().uri("/api/market-data/live-assets"))
                         .timeout(optionalBudget)
                         .onErrorReturn(Map.of())

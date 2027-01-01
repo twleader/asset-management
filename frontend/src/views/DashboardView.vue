@@ -1052,13 +1052,11 @@ const effectiveSnapshotId = computed(() => {
   return selectedSnapshotId.value
 })
 
-// 趨勢最新列的出借說明：BFF 已將確認出借併入該列總額，前端只說明、不另行加總（Task 682）。
+// 趨勢選取列的出借說明：BFF 已將確認出借併入該列總額，前端只說明、不另行加總（Task 682、728）。
 const trendLentNote = computed(() => {
-  const rows = trendPayload.value?.history ?? []
-  const last = rows[rows.length - 1]
-  if (!last || last.snapshotDate !== pieDate.value) return null
-  if (last.lentValue != null) return { lentValue: last.lentValue }
-  return last.lentWarning === true ? { warning: true } : null
+  const row = (trendPayload.value?.history ?? []).find(x => x.snapshotDate === pieDate.value)
+  if (row?.lentValue != null) return { lentValue: row.lentValue }
+  return row?.lentWarning === true ? { warning: true } : null
 })
 
 // 趨勢圖下方自訂 legend：跟著 pieDate（hover 或選中快照）顯示金額與佔比
